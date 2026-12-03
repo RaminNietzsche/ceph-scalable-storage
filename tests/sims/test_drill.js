@@ -95,12 +95,13 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => (n <= 6 ? 1 : n <= 12 ? 2 : n <= 18 ? 3 : 4);
-eq(data.levels.length, 20, 'twenty levels');
+eq(data.levels.length, 24, 'twenty-four levels');
+eq(data.levels.filter((L) => L.rank === 4).length, data.per_rank, 'rank 4 (Corporal) has all its scenarios');
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
@@ -199,6 +200,52 @@ r = play(LV(4));
 ok(/RECENT_CRASH/.test(r.exec('ceph health detail').out) && /\*$/m.test(r.exec('ceph crash ls-new').out), 'level 4: crash ls-new marks the new report');
 r.exec('ceph crash prune 0'); r.tick(1);
 ok(r.wrong === 1 && !r.cluster.crashes.length, 'level 4: prune 0 deletes the report unread');
+
+// scenarios 21-24: the new fault types
+r = play(LV(21));
+ok(/^ 6\s+hdd\s+0\.04883\s+osd\.6\s+DNE\s+0$/m.test(r.exec('ceph osd tree').out), 'level 21: osd tree shows osd.6 as DNE');
+ok(/osd\.6 exists in crush map but not in osdmap/.test(r.exec('ceph health detail').out) && !/^6$/m.test(r.exec('ceph osd ls').out), 'level 21: OSD_ORPHAN, and osd.6 is not in the OSD map');
+ok(/ENOTEMPTY/.test(r.exec('ceph osd crush remove node3').out) && r.wrong === 1, 'level 21: a host with OSDs is not removed from CRUSH');
+r = play(LV(21)); eq(r.exec('ceph osd create').out, '6', 'level 21: osd create hands out the free id 6'); until(r, 0, 20);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 1, 'level 21: re-creating osd.6 hides the warning but is not a fix');
+ok(/^ 6\s+hdd.*osd\.6\s+down\s+0/m.test(r.exec('ceph osd tree').out), 'level 21: the re-created osd.6 is down in the tree');
+r.exec('ceph osd purge 6 --yes-i-really-mean-it'); until(r, 20, 30);
+ok(r.done && r.wrong === 1, 'level 21: purging the empty osd.6 solves it');
+r = play(LV(22));
+ok(/"suspended": 1/.test(r.exec('radosgw-admin user info --uid=shop').out), 'level 22: the user is suspended');
+eq(r.exec("radosgw-admin user info --uid=shop | grep -E 'suspended|access_key'").out.split('\n').length, 3, 'level 22: a quoted pipe in a grep pattern');
+r.exec('radosgw-admin user enable --uid=shop'); until(r, 0, 20);
+ok(!r.done && r.wrong === 1, 'level 22: enabling first lets the leaked key in again and does not solve it');
+eq(r.exec('radosgw-admin key rm --uid=shop --key-type=s3 --access-key=SHOPK3Y0LDV4LU3XX01').cls, 'fix', 'level 22: removing the leaked key afterwards is still the fix');
+until(r, 20, 30); ok(r.done && r.wrong === 1, 'level 22: solved once the leaked key is gone (one wrong command)');
+r = play(LV(22)); r.exec('radosgw-admin key rm --uid=shop --key-type=s3 --access-key=SHOPK3YN3WR0T4T3D02');
+ok(r.wrong === 1, 'level 22: removing the new key is wrong');
+r = play(LV(22));
+ok(/must specify purge data/.test(r.exec('radosgw-admin user rm --uid=shop').out) && !r.failed, 'level 22: a user with buckets is not removed without --purge-data');
+r.exec('radosgw-admin user rm --uid=shop --purge-data'); r.tick(1);
+eq(r.failed, 'user_removed', 'level 22: deleting the user with its data ends the run');
+r = play(LV(23));
+ok(/have 0; want 1 more/.test(r.exec('ceph health detail').out) && /count:1/.test(r.exec('ceph orch ls mds').out), 'level 23: no standby, placement count:1');
+eq(r.exec('ceph fs get cephfs | grep standby').out, 'standby_count_wanted\t1', 'level 23: fs get shows standby_count_wanted');
+r.exec('ceph fs set cephfs standby_count_wanted 0'); until(r, 0, 20);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done, 'level 23: wanting no standby hides the warning but is not a fix');
+r = play(LV(23)); r.exec('ceph fs set cephfs max_mds 2'); r.exec('ceph orch apply mds cephfs --placement=2'); until(r, 0, 30);
+ok(!r.done && r.cluster.activeMds(r.cluster.fs[0]).length === 2 && /MDS_INSUFFICIENT_STANDBY/.test(r.exec('ceph health detail').out), 'level 23: with max_mds 2 the second MDS is active and there is still no standby');
+r.exec('ceph fs set cephfs max_mds 1'); until(r, 30, 40);
+ok(r.done && r.wrong === 1 && /STANDBY MDS/.test(r.exec('ceph fs status').out), 'level 23: max_mds 1 turns it into the standby');
+r = play(LV(24));
+ok(/mon\.node2 has 7% avail/.test(r.exec('ceph health detail').out) && /rl-var\s+48G\s+44G\s+3\.6G\s+93%\s+\/var/.test(r.exec('ssh node2 df -h /var').out), 'level 24: MON_DISK_LOW and df on node2');
+ok(/^41G\t\/var\/log\/journal$/m.test(r.exec('ssh node2 sudo du -sh /var/log/journal /var/lib/ceph').out), 'level 24: du finds the journal');
+r.exec('ceph config set mon mon_data_avail_warn 5'); until(r, 0, 20);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done, 'level 24: a lower warning level hides the warning but is not a fix');
+r.exec('ssh node2 sudo journalctl --vacuum-size=2G'); until(r, 20, 30);
+ok(!r.done, 'level 24: the lowered warning level still keeps the level open');
+r.exec('ceph config rm mon mon_data_avail_warn'); until(r, 30, 40);
+ok(r.done && r.wrong === 1, 'level 24: removing the override solves it');
+r = play(LV(24)); r.exec('ceph mon remove node2'); until(r, 0, 40);
+ok(!r.done && !r.failed && /MON_DISK_LOW/.test(r.exec('ceph health detail').out), 'level 24: cephadm redeploys mon.node2 on the same full disk');
+r.exec('ssh node2 journalctl --vacuum-size=2G'); until(r, 40, 60);
+ok(r.done && r.wrong === 1, 'level 24: vacuuming the journal still solves it after removing the mon');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
