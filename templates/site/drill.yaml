@@ -139,6 +139,7 @@ strings:
     lost_image_purged: "ایمیج داخل سطل زباله برای همیشه پاک شد و داده‌اش از دست رفت."
     lost_osd_removed: "یک OSD از کلاستر حذف شد، در حالی که این سناریو به آن نیاز داشت."
     lost_pool_deleted: "یک pool همراه با داده‌هایش حذف شد."
+    lost_user_removed: "کاربر S3 همراه با سطل‌ها و داده‌هایش حذف شد."
   en:
     title: "Ceph incident drill"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
@@ -208,6 +209,7 @@ strings:
     lost_image_purged: "The image in the trash was purged for good and its data is gone."
     lost_osd_removed: "An OSD was removed from the cluster while this scenario needed it."
     lost_pool_deleted: "A pool was deleted together with its data."
+    lost_user_removed: "The S3 user was deleted together with its buckets and their data."
 
 levels:
   - id: 1
@@ -1348,3 +1350,239 @@ levels:
     debrief:
       fa: "سهمیه‌ی pool جلوی بلعیده شدن کل کلاستر به دست یک کار را می‌گیرد. افزایش آن باید آگاهانه و با نگاه به `MAX AVAIL` باشد."
       en: "A pool quota keeps one job from eating the cluster. Raising it should be deliberate, with an eye on `MAX AVAIL`."
+
+  - id: 21
+    rank: 4
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "10:10"
+    cluster:
+      fsid: 9ff7650f-202a-40dc-a5e4-0d62260e9c4d
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 89
+    faults:
+      - {type: crush_orphan, osd: 6, host: node3}
+    diagnose: ["ceph health detail", "ceph osd tree"]
+    root_cause: ["ceph osd crush tree", "ceph osd ls"]
+    fix: ["ceph osd crush remove osd.6"]
+    traps:
+      - {cmd: "ceph osd crush remove node3", fa: "یک میزبان کامل را از CRUSH بیرون می‌کشد (اگر خالی نباشد رد می‌شود).", en: "Tries to pull a whole host out of CRUSH (refused while it is not empty)."}
+      - {cmd: "ceph osd create", fa: "شناسه‌ی آزاد ۶ را دوباره در نقشه‌ی OSD می‌سازد: هشدار می‌رود، ولی یک OSD خالی که هیچ‌وقت بالا نمی‌آید در درخت می‌ماند.", en: "Puts the free id 6 back in the OSD map: the warning goes, but an empty OSD that never boots stays in the tree."}
+    title:
+      fa: "روح در نقشه"
+      en: "A ghost in the map"
+    story:
+      fa: "ساعت ۱۰:۱۰ است. هفته‌ی پیش یک OSD آزمایشی با دست حذف شد، ولی چیزی از آن جا مانده و کلاستر هشدار می‌دهد."
+      en: "It's 10:10. A test OSD was removed by hand last week, but something of it remained and the cluster warns."
+    story_ref: {ref: "08-under-the-hood#sec-08-3-1", fa: "فصل ۸ · سلسله‌مراتب", en: "Chapter 8 · The hierarchy"}
+    complaints:
+      - {who: "audit", fa: "ممیزی: OSD با وضعیت DNE در درخت چه می‌کند؟", en: "Audit: what is a DNE OSD doing in the tree?"}
+      - {who: "capacity", fa: "ظرفیت: وزن میزبان node3 اشتباه نشان داده می‌شود.", en: "Capacity: node3's weight looks wrong."}
+    hints:
+      - fa: "`DNE` یعنی «وجود ندارد»؛ فقط CRUSH آن را می‌شناسد."
+        en: "`DNE` means 'does not exist'; only CRUSH knows it."
+        ref: "08-under-the-hood#sec-08-3-1"
+        ref_t: {fa: "فصل ۸ · سلسله‌مراتب", en: "Chapter 8 · The hierarchy"}
+      - fa: "حذف OSD چند مرحله دارد؛ یکی جا مانده."
+        en: "Removing an OSD has several steps; one was skipped."
+        ref: "07-cluster-operations#sec-07-4-4"
+        ref_t: {fa: "فصل ۷ · حذف OSD", en: "Chapter 7 · Removing an OSD"}
+      - fa: "`ceph osd crush remove osd.6`."
+        en: "`ceph osd crush remove osd.6`."
+        ref: "07-cluster-operations#sec-07-4-4"
+        ref_t: {fa: "فصل ۷ · حذف OSD", en: "Chapter 7 · Removing an OSD"}
+    debrief:
+      fa: "`ceph osd purge` همه‌ی مراحل حذف را با هم انجام می‌دهد: CRUSH، کلید و نقشه‌ی OSD. حذف دستی مرحله‌به‌مرحله به‌راحتی یکی را جا می‌اندازد."
+      en: "`ceph osd purge` does every removal step at once: CRUSH, key and OSD map. Removing by hand step by step easily skips one."
+
+  - id: 22
+    rank: 4
+    time: 420
+    record: 130
+    par: 4
+    host: node1
+    clock: "09:50"
+    cluster:
+      fsid: c6318b4e-710e-47c2-8f43-5714b756ffa9
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 211, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 41, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 184310, app: rgw, stored_gib: 31}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 97
+      rgw: {service: s3, port: 8080, placement: [node2, node3], daemons: [{host: node2, id: tbxqle}, {host: node3, id: mzrkdu}]}
+      buckets:
+        - {name: shop-images, owner: shop, objects: 182904}
+        - {name: shop-invoices, owner: shop, objects: 1203}
+        - {name: logs, owner: ops, objects: 203}
+      users:
+        - {uid: shop, name: "Shop app"}
+        - {uid: ops, name: "Ops team"}
+    faults:
+      - {type: rgw_user_suspended, uid: shop, leaked_key: SHOPK3Y0LDV4LU3XX01, new_key: SHOPK3YN3WR0T4T3D02}
+    diagnose: ["radosgw-admin user info --uid=shop", "radosgw-admin user list"]
+    root_cause: ["radosgw-admin user info --uid=shop"]
+    fix: ["radosgw-admin key rm --uid=shop --key-type=s3 --access-key=SHOPK3Y0LDV4LU3XX01", "radosgw-admin user enable --uid=shop"]
+    traps:
+      - {cmd: "radosgw-admin user enable --uid=shop (before removing the leaked key)", by_model: true, fa: "کلید لو رفته را هم دوباره فعال می‌کند.", en: "Re-enables the leaked key as well."}
+      - {cmd: "radosgw-admin user rm --uid=shop", fa: "کاربر و دسترسی به همه‌ی سطل‌هایش از بین می‌رود.", en: "Deletes the user and access to all its buckets."}
+    title:
+      fa: "کاربری که تعلیق شد"
+      en: "A suspended user"
+    story:
+      fa: "ساعت ۰۹:۵۰ است. اپلیکیشن فروشگاه از صبح برای هر درخواستی `403 UserSuspended` می‌گیرد. دیشب تیم امنیت هنگام بررسی یک نشت کلید کاری کرده."
+      en: "It's 09:50. Since this morning the shop app gets `403 UserSuspended` for every request. Last night security did something while checking a key leak."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-4-1", fa: "فصل ۴ · ساختن کاربر radosgw", en: "Chapter 4 · Creating a radosgw user"}
+    complaints:
+      - {who: "shop", fa: "فروشگاه: هر درخواست ۴۰۳ می‌گیرد.", en: "Shop: every request returns 403."}
+      - {who: "security", fa: "امنیت: کلید قدیمی نباید دوباره کار کند.", en: "Security: the old key must not work again."}
+    hints:
+      - fa: "`radosgw-admin user info` فیلد `suspended` و کلیدها را نشان می‌دهد."
+        en: "`radosgw-admin user info` shows `suspended` and the keys."
+        ref: "04-object-storage-rgw#sec-04-4-1"
+        ref_t: {fa: "فصل ۴ · ساختن کاربر radosgw", en: "Chapter 4 · Creating a radosgw user"}
+      - fa: "ترتیب مهم است: اول کلید لو رفته، بعد فعال‌سازی."
+        en: "Order matters: leaked key first, then re-enable."
+        ref: "04-object-storage-rgw#sec-04-12-1"
+        ref_t: {fa: "فصل ۴ · دستورهای پرکاربرد", en: "Chapter 4 · Frequently used commands"}
+      - fa: "`radosgw-admin key rm --uid=shop --key-type=s3 --access-key=SHOPK3Y0LDV4LU3XX01` و سپس `radosgw-admin user enable --uid=shop`."
+        en: "`radosgw-admin key rm --uid=shop --key-type=s3 --access-key=SHOPK3Y0LDV4LU3XX01`, then `radosgw-admin user enable --uid=shop`."
+        ref: "04-object-storage-rgw#sec-04-4-1"
+        ref_t: {fa: "فصل ۴ · ساختن کاربر radosgw", en: "Chapter 4 · Creating a radosgw user"}
+    debrief:
+      fa: "تعلیق کاربر ابزار درست یک حادثه‌ی امنیتی است؛ بازگشت از آن باید با حذف کلید لو رفته باشد، وگرنه حادثه فقط عقب افتاده."
+      en: "Suspending is the right tool in a security incident; coming back must include removing the leaked key, or the incident is only postponed."
+
+  - id: 23
+    rank: 4
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "14:00"
+    cluster:
+      fsid: 9ebea11c-2043-4ff3-ba10-7f1e2a13f85b
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 31, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 412, app: cephfs}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 101
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: qhvzra}
+    faults:
+      - {type: mds_no_standby, fs: cephfs}
+    diagnose: ["ceph fs status", "ceph orch ls mds", "ceph health detail"]
+    root_cause: ["ceph fs get cephfs"]
+    fix: ["ceph orch apply mds cephfs --placement=2"]
+    traps:
+      - {cmd: "ceph fs set cephfs standby_count_wanted 0", fa: "هشدار را خاموش می‌کند و خطر را نگه می‌دارد.", en: "Silences the warning, keeps the risk."}
+      - {cmd: "ceph fs set cephfs max_mds 2", fa: "MDS دوم را active می‌کند؛ باز هم بی‌ذخیره.", en: "Makes a second MDS active; still no standby."}
+    title:
+      fa: "بدون ذخیره"
+      en: "No substitute on the bench"
+    story:
+      fa: "ساعت ۱۴:۰۰ است. ماه پیش برای صرفه‌جویی در حافظه، MDS ذخیره حذف شد. حالا کلاستر هشدار می‌دهد و مدیر می‌خواهد بداند چرا."
+      en: "It's 14:00. Last month the standby MDS was removed to save memory. Now the cluster warns and the manager wants to know why."
+    story_ref: {ref: "06-cephfs#sec-06-2-4", fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: اگر همین یک MDS بمیرد چه می‌شود؟", en: "Shift lead: what happens if this one MDS dies?"}
+      - {who: "design", fa: "طراحی: دفعه‌ی قبل دو ساعت بی‌فایل ماندیم.", en: "Design: last time we were without files for two hours."}
+    hints:
+      - fa: "`standby_count_wanted` می‌گوید چند ذخیره لازم است."
+        en: "`standby_count_wanted` says how many standbys are wanted."
+        ref: "06-cephfs#sec-06-2-4"
+        ref_t: {fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+      - fa: "تعداد daemonها را spec سرویس در cephadm تعیین می‌کند."
+        en: "The cephadm service spec decides the number of daemons."
+        ref: "11-deployment#sec-11-8-1"
+        ref_t: {fa: "فصل ۱۱ · انتخاب میزبان: HostAssignment", en: "Chapter 11 · Choosing hosts: HostAssignment"}
+      - fa: "`ceph orch apply mds cephfs --placement=2`."
+        en: "`ceph orch apply mds cephfs --placement=2`."
+        ref: "06-cephfs#sec-06-2-4"
+        ref_t: {fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+    debrief:
+      fa: "یک MDS ذخیره حافظه می‌گیرد ولی زمان قطعی را از ساعت به ثانیه می‌رساند. صرفه‌جویی روی ذخیره، صرفه‌جویی روی دسترس‌پذیری است."
+      en: "A standby MDS costs memory but turns an outage from hours into seconds. Saving on standbys is saving on availability."
+
+  - id: 24
+    rank: 4
+    time: 480
+    record: 140
+    par: 3
+    host: node1
+    clock: "05:30"
+    cluster:
+      fsid: 076ac447-7b35-4592-b004-cb605c4128c2
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 103
+    faults:
+      - {type: mon_disk_low, host: node2, avail_pct: 7}
+    diagnose: ["ceph health detail", "ssh node2 df"]
+    root_cause: ["ssh node2 du", "ssh node2 journalctl --disk-usage"]
+    fix: ["ssh node2 sudo journalctl --vacuum-size=2G"]
+    traps:
+      - {cmd: "ceph mon remove node2", fa: "به جای آزاد کردن فضا، یک MON را از دست می‌دهی.", en: "Loses a MON instead of freeing space."}
+      - {cmd: "ceph config set mon mon_data_avail_warn 5", fa: "هشدار را دیرتر می‌کند؛ دیسک پرتر می‌شود.", en: "Delays the warning while the disk keeps filling."}
+    title:
+      fa: "دیسک MON نفس ندارد"
+      en: "The MON disk cannot breathe"
+    story:
+      fa: "ساعت ۰۵:۳۰ صبح است. هشدار کمبود فضای MON آمده. اگر فضا به حد بحرانی برسد، MON خودش را خاموش می‌کند."
+      en: "It's 05:30 AM. A MON low-space alert came in. If space reaches the critical level, the MON shuts itself down."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "monitoring", fa: "پایش: فضای /var روی node2 هر ساعت یک درصد کم می‌شود.", en: "Monitoring: /var on node2 loses one percent an hour."}
+      - {who: "on-call", fa: "مدیر شیفت: پیش از خاموش شدن MON جلویش را بگیر.", en: "Shift lead: stop it before the MON shuts down."}
+    hints:
+      - fa: "MON در `/var/lib/ceph` می‌نویسد؛ چه چیز دیگری در `/var` جا گرفته؟"
+        en: "The MON writes under `/var/lib/ceph`; what else is taking `/var`?"
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "`du` روی شاخه‌های `/var` مقصر را پیدا می‌کند."
+        en: "`du` on the `/var` folders finds the culprit."
+        ref: "20-monitoring#sec-20-9"
+        ref_t: {fa: "فصل ۲۰ · log و رویدادها", en: "Chapter 20 · Logs and events"}
+      - fa: "`journalctl --vacuum-size=2G` لاگ‌های قدیمی را پاک می‌کند؛ بعد سقف دائمی بگذار."
+        en: "`journalctl --vacuum-size=2G` drops old logs; then set a permanent cap."
+        ref: "01-introduction-and-first-cluster#sec-01-5-2"
+        ref_t: {fa: "فصل ۱ · سخت‌افزار: هر daemon چه می‌خواهد؟", en: "Chapter 1 · Hardware: what does each daemon need?"}
+    debrief:
+      fa: "MON به دیسک سریع با فضای آزاد نیاز دارد. وقتی لاگ و پایگاه MON یک پارتیشن دارند، یکی دیگری را خفه می‌کند؛ برای journald سقف بگذار یا پارتیشن را جدا کن."
+      en: "A MON needs a fast disk with free space. When logs and the MON store share a partition, one chokes the other; cap journald or split the partition."
