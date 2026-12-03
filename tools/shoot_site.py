@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -31,6 +32,7 @@ ap.add_argument('--sims-only', action='store_true', help='only the interactive l
 ap.add_argument('--bookmarks-only', action='store_true', help='only the heading-bookmark section (file:// and http)')
 ap.add_argument('--paths-only', action='store_true', help='only the reading-paths section (paths.html and the on-page hint)')
 ap.add_argument('--ui-only', action='store_true', help='only the UI consistency section (fonts, equal cards)')
+ap.add_argument('--drill-only', action='store_true', help='only the incident drill (drill.html): briefing, time-out with hints, solved')
 a = ap.parse_args()
 SITE = os.path.abspath(a.site)
 OUT = os.path.abspath(a.out)
@@ -334,6 +336,113 @@ def paths_section(browser):
             ctx.close()
 
 
+def drill_section(browser):
+    """drill.html in fa and en, desktop and phone: a full-viewport app (no site header or sidebar), the briefing,
+    the time-out (hints and user messages open), the solved level (HEALTH_OK in the terminal and the status bar,
+    score, medals, rank), the medal and rank tabs, the box-language toggle and the fullscreen button.
+    The clock is moved with window.__drillSkip."""
+    for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
+        where = f'drill {lang} {tag}'
+        ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
+        page = ctx.new_page()
+        page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
+        page.on('pageerror', lambda e, wh=where: problems.append(f'[{wh}] pageerror: {e}'))
+        page.goto(url(lang, 'drill'))
+        page.evaluate("localStorage.removeItem('ceph-drill')")
+        page.goto(url(lang, 'drill'))
+        if not page.locator('#dr-start').count():
+            problems.append(f'[{where}] no briefing box')
+            ctx.close()
+            continue
+        if page.locator('.topbar').is_visible() or page.locator('.sidebar').is_visible():
+            problems.append(f'[{where}] the site header or sidebar is still visible')
+        if tag == 'desktop':
+            box = page.locator('.dr-wrap').bounding_box()
+            if abs(box['height'] - h) > 2 or abs(box['width'] - w) > 2:
+                problems.append(f'[{where}] the drill does not fill the viewport: {box}')
+            if page.evaluate('document.documentElement.scrollHeight') > h + 2:
+                problems.append(f'[{where}] the full-screen page scrolls')
+
+        def snap(name, full=False):
+            p = os.path.join(OUT, f'drill-{lang}-{tag}-{name}.png')
+            page.screenshot(path=p, full_page=full)
+            shots.append(p)
+
+        def cmd(line):
+            page.fill('#dr-in', line)
+            page.press('#dr-in', 'Enter')
+
+        def overflow(what):
+            if page.evaluate('document.documentElement.scrollWidth') > w + 2:
+                problems.append(f'[{where}] {what}: the page overflows a {w} px screen')
+
+        overflow('briefing')
+        snap('1-briefing')
+        page.click('#dr-start')
+        if page.evaluate('document.activeElement.id') != 'dr-in':
+            problems.append(f'[{where}] the terminal input is not focused after the start')
+        cmd('ceph -s')
+        cmd('ceph health detail')
+        if 'osd.2 (root=default,host=node2) is down' not in page.locator('#dr-out').inner_text():
+            problems.append(f'[{where}] ceph health detail does not name osd.2')
+        page.evaluate('window.__drillSkip(430)')
+        page.wait_for_timeout(500)
+        cmd('ceph orch ps --daemon-type osd')
+        page.wait_for_timeout(300)
+        overflow('wide terminal output')
+        if page.locator('.dr-hl li.open').count() != 3 or page.locator('.dr-msgs li').count() < 2:
+            problems.append(f'[{where}] after the time-out: {page.locator(".dr-hl li.open").count()} hints, {page.locator(".dr-msgs li").count()} messages')
+        snap('2-timeout-hints')
+        if tag == 'mobile':
+            page.locator('#dr-hints').scroll_into_view_if_needed()
+            snap('2b-timeout-hints-panel')
+            page.evaluate('window.scrollTo(0, 0)')
+        cmd('ceph orch daemon start osd.2')
+        try:
+            page.wait_for_selector('#dr-result', timeout=60000)
+        except Exception:
+            problems.append(f'[{where}] the level did not finish after the fix')
+            ctx.close()
+            continue
+        hud = page.locator('#dr-hud').inner_text()
+        if 'HEALTH_OK' not in hud or not page.locator('.dr-hud-t.solved').count():
+            problems.append(f'[{where}] the status bar does not show the solved state: {hud!r}')
+        snap('3-solved-result')
+        page.click('#dr-close')
+        cmd('ceph -s')
+        page.wait_for_timeout(400)
+        if 'HEALTH_OK' not in page.locator('#dr-out').inner_text():
+            problems.append(f'[{where}] no HEALTH_OK in the terminal at the end')
+        snap('4-solved-terminal')
+        page.click('#dr-t-med')
+        if tag == 'mobile':
+            page.locator('#dr-medals').scroll_into_view_if_needed()
+        snap('5-medals-tab')
+        page.click('#dr-t-rank')
+        if tag == 'mobile':
+            page.locator('#dr-ladder').scroll_into_view_if_needed()
+        snap('6-ranks-tab')
+        page.evaluate('window.scrollTo(0, 0)')
+        if lang == 'fa' and tag == 'desktop':
+            page.click('[data-lang="en"]')
+            if page.locator('.dr-wrap').get_attribute('dir') != 'ltr':
+                problems.append(f'[{where}] the language toggle did not switch the boxes to English')
+            texts = {k: page.locator(k).inner_text() for k in ('#dr-ladder', '#dr-medals', '#dr-hints', '#dr-feed', '#dr-hud', '.dr-top')}
+            for k, want in (('#dr-ladder', 'Rank ladder'), ('#dr-medals', 'Medals of this level'), ('#dr-hints', 'Hints'), ('#dr-feed', 'User messages'), ('#dr-hud', 'Solved'), ('.dr-top', 'Back to the book')):
+                if want not in texts[k] or re.search('[\u0600-\u06FF]', texts[k].replace('فارسی', '')):
+                    problems.append(f'[{where}] {k} did not switch to English: {texts[k][:80]!r}')
+            page.click('#dr-t-inc')
+            page.click('[data-lang="en"]')
+            snap('7-fa-edition-english-boxes')
+            if page.locator('#dr-fs').count():
+                page.click('#dr-fs')
+                page.wait_for_timeout(400)
+                notes.append(f'[{where}] fullscreen after the button: {page.evaluate("!!document.fullscreenElement")}')
+                snap('8-fullscreen-api')
+        ctx.close()
+
+
 def finish():
     json.dump({'screenshots': shots, 'problems': problems, 'notes': notes}, open(os.path.join(OUT, 'report.json'), 'w'), indent=1, ensure_ascii=False)
     for p in problems:
@@ -353,9 +462,14 @@ with sync_playwright() as pw:
         bookmark_section(browser)
         browser.close()
         finish()
+    if a.drill_only:
+        drill_section(browser)
+        browser.close()
+        finish()
     if not (a.ui_only or a.sims_only):
         bookmark_section(browser)
         paths_section(browser)
+        drill_section(browser)
     if a.ui_only:
         ui_section(browser)
         browser.close()
