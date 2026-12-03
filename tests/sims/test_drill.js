@@ -180,6 +180,8 @@ data.levels.forEach((L) => {
   ok(PT.length >= 25 && new Set(PT.map((x) => x.key)).size === PT.length, `practice: ${PT.length} distinct fault types`);
   eq(Object.keys(data.practice).sort(), PT.map((x) => x.key).sort(), 'practice: a name for every fault type, and no extra');
   PT.forEach((x) => {
+    const first = data.levels.find((L) => D.practiceKey(L) === x.key);
+    eq(x.level.id, first.id, `practice ${x.key} is introduced by the first scenario that has it`);
     const e = data.practice[x.key];
     ok(e && e.fa.n && e.fa.d && e.en.n && e.en.d, `practice ${x.key}: name and description in fa and en`);
     [1, 2].forEach((n) => {
@@ -192,6 +194,13 @@ data.levels.forEach((L) => {
       ok(q.done && q.wrong === 0, `${tag} solved by the fix of its scenario, with its details changed`);
     });
   });
+  const intro = (k) => PT.find((x) => x.key === k).level.id;
+  eq(intro('daemon_stopped'), 1, 'practice daemon_stopped is introduced by scenario 1');
+  eq(intro('flag_set'), 2, 'practice flag_set is introduced by scenario 2, not a later flag');
+  eq(intro('rbd_in_trash'), 17, 'practice rbd_in_trash is introduced by scenario 17');
+  eq(intro('clock_skew'), 19, 'practice clock_skew is introduced by scenario 19');
+  eq(intro('daemon_failed:up'), 26, 'practice daemon_failed:up is introduced by scenario 26');
+  eq(intro('rbd_watcher'), 30, 'practice rbd_watcher is introduced by scenario 30');
 }
 // the medal for back-to-back solving
 r = play(LV(2)); r.exec('ceph osd unset noout'); until(r, 0, 60);
