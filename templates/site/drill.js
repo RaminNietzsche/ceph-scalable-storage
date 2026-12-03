@@ -2709,6 +2709,17 @@
 
   // ---- state of the current play-through
   var level = pickLevel(), run = null, timer = null, t0 = 0, paused = 0, pauseAt = null, started = false, hist = [], hpos = 0;
+  // free practice: mode 'prac' plays a fault type on a practice cluster; scen is the scenario to come back to
+  var mode = 'scen', scen = null, pracKey = null, pracN = 0, PT = Core.practiceTypes(D.levels);
+  function cur() { return mode === 'prac' && scen ? scen : level; }
+  // a replay of a solved scenario changes one detail (host names or an OSD id); the first play is the catalog version
+  function prep(l) {
+    var rec = P.lv[l.id];
+    if (!isSolved(l.id)) return l;
+    return Core.vary(l, rec.plays || 1) || l;
+  }
+  function pracName(k) { var e = D.practice && D.practice[k]; return e ? e[lang].n : k; }
+  function pracDesc(k) { var e = D.practice && D.practice[k]; return e ? e[lang].d : ''; }
   var shownComplaints = 0;
 
   // ---- skeleton: a full-viewport app (the site header, sidebar and footer are hidden by drill.css)
@@ -2721,6 +2732,7 @@
     '<div class="dr-rank" id="dr-rank"></div>' +
     '<div class="dr-lang" role="group" id="dr-lang-g"><span id="dr-lang-l"></span>' +
     '<button type="button" data-lang="fa" lang="fa">فارسی</button><button type="button" data-lang="en" lang="en">English</button></div>' +
+    '<button type="button" class="dr-fs dr-prac" id="dr-prac" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span></span></button>' +
     (canFs ? '<button type="button" class="dr-fs" id="dr-fs" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span></span></button>' : '') +
     '</header>' +
     '<div class="dr-hud" id="dr-hud"></div>' +
@@ -2801,6 +2813,7 @@
     out.scrollTop = out.scrollHeight;
   }
   function ps1() { return 'root@' + level.host + ':~#'; }
+  var KTAG = { diag: 'read-only', fix: 'fix', noop: 'no effect', wrong: 'wrong' };   // the terminal stays English
   function onKey(e) {
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       if (!hist.length) return;
@@ -2828,9 +2841,10 @@
     print('<span class="ps">' + esc(ps1()) + '</span> ' + esc(line), 'cmd');
     if (line.trim()) { hist.push(line.trim()); hpos = hist.length; }
     tick();
-    var r = run.exec(line);
+    var n0 = run.log.length, r = run.exec(line);
     if (r.clear) out.innerHTML = '';
     else if (r.out) print(r.out, r.err ? 'e' : '');
+    if (run.practice && run.log.length > n0) { var k = run.log[run.log.length - 1].kind; print('[' + KTAG[k] + ']', 'k k-' + k); }
     tick();
   });
   rootEl.querySelector('.dr-screen').addEventListener('click', function (e) {
@@ -2845,8 +2859,8 @@
     hud();
     hints(false);
     feed();
-    if (run.done && timer) finish();
-    else if (run.failed && timer) fail();
+    if (run.done && timer) { if (run.practice) pracEnd(); else finish(); }
+    else if (run.failed && timer) { if (run.practice) pracEnd(); else fail(); }
   }
   document.addEventListener('visibilitychange', function () {
     if (!run || !started || run.done || run.failed) return;
@@ -2856,6 +2870,17 @@
 
   // ---- HUD, hints, user messages
   function hud() {
+    $('dr-hud').classList.toggle('prac', mode === 'prac');
+    if (mode === 'prac') {
+      var st = run ? run.cluster.health().status : 'HEALTH_OK', ok = !!(run && run.done);
+      $('dr-hud').innerHTML =
+        '<div class="dr-hud-t prac' + (ok ? ' solved' : '') + '"><span class="dr-lv">' + esc(S('practice')) + (ok ? ' · ' + esc(S('solved_label')) : '') + '</span><b>' + esc(pracKey ? pracName(pracKey) : S('prac_pick')) + '</b></div>' +
+        '<div class="dr-g dr-nocount"><span>' + esc(S('score')) + '</span><b>—</b><small>' + esc(S('prac_nocount')) + '</small></div>' +
+        '<div class="dr-g"><span>' + esc(S('commands')) + '</span><b>' + digits(run ? run.commands : 0) + '</b></div>' +
+        '<div class="dr-g"><span>' + esc(S('wrong')) + '</span><b>' + digits(run ? run.wrong : 0) + '</b></div>' +
+        '<div class="dr-g dr-state"><span>ceph health</span><b class="' + (st === 'HEALTH_OK' ? 'ok' : st === 'HEALTH_ERR' ? 'err' : 'warn') + '" dir="ltr">' + (run ? st : '—') + '</b></div>';
+      return;
+    }
     var T = level.time, t = run ? (run.done ? run.doneAt : run.t) : 0, left = T - t, sat = run ? run.satisfaction() : 100;
     var state = run ? run.cluster.health().status : 'HEALTH_WARN', solved = !!(run && run.done);
     $('dr-hud').innerHTML =
@@ -2875,6 +2900,13 @@
   }
   var lastHintHtml = '';
   function hints(force) {
+    if (mode === 'prac') {
+      var ph = '<h2>' + esc(S('practice')) + '</h2>' + (pracKey ? '<p><b>' + esc(S('prac_fault')) + ':</b> ' + esc(pracName(pracKey)) + '</p><p>' + esc(pracDesc(pracKey)) + '</p>' : '<p>' + esc(S('prac_intro')) + '</p>') +
+        '<p class="dr-meta">' + esc(S('prac_nocount')) + '</p><p class="dr-res-act"><button type="button" class="btn" data-prac-pick>' + esc(S('prac_other')) + '</button>' +
+        '<button type="button" class="btn" data-prac-exit>' + esc(S('prac_exit')) + '</button></p>';
+      if (force || ph !== lastHintHtml) { $('dr-hints').innerHTML = ph; lastHintHtml = ph; }
+      return;
+    }
     if (run && !run.done) run.hints = Math.max(run.hints, hintsDue());
     var shown = run ? run.hints : 0, h = '<h2>' + esc(S('hints')) + '</h2>';
     if (run && run.t >= level.time && !run.done) h += '<p class="dr-auto">' + esc(S('hint_auto')) + '</p>';
@@ -2893,6 +2925,8 @@
   }
   var lastFeed = '';
   function feed() {
+    $('dr-feed').hidden = mode === 'prac';
+    if (mode === 'prac') return;
     var n = run ? (run.t < level.time ? 0 : Math.min(level.complaints.length, 1 + Math.floor((run.t - level.time) / 40))) : 0;
     if (run && run.done) n = Math.min(n, shownComplaints);
     shownComplaints = n;
@@ -2917,10 +2951,13 @@
     ov.setAttribute('lang', lang); ov.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
   }
   function story() {
+    level = prep(byId(level.id) || level);
+    $('dr-ps1').textContent = ps1();
     ovMode = 'story'; card();
     ov.innerHTML = '<div class="dr-card" role="dialog" aria-labelledby="dr-story-h"><div class="dr-tag">' + esc(S('incident')) + ' · ' + esc(S('level', { n: digits(level.id) })) + ' · ' + esc(D.ranks[lvRank(level) - 1][lang]) + '</div>' +
       '<h2 id="dr-story-h">' + esc(L(level.title)) + '</h2><p>' + rich(L(level.story)) + '</p>' +
       (level.story_ref ? '<p class="dr-sref"><a data-read href="' + esc(refHref(level.story_ref.ref)) + '" target="_blank" rel="noopener">' + esc(S('story_ref')) + ': ' + esc(L(level.story_ref)) + '</a></p>' : '') +
+      (level.variant ? '<p class="dr-variant">' + esc(S('variant_note')) + '</p>' : '') +
       '<p class="dr-meta">' + esc(S('timer')) + ': ' + mmss(level.time) + '</p>' +
       '<button type="button" class="btn primary" id="dr-start">' + esc(S('start')) + '</button></div>';
     $('dr-start').addEventListener('click', start);
@@ -2930,13 +2967,17 @@
     started = true; t0 = performance.now(); paused = 0; pauseAt = null; shownComplaints = 0; result = null;
     hist = []; hpos = 0; out.innerHTML = '';
     run.tick(0);
-    print('Last login: ' + new Date().toDateString() + ' ' + level.clock + ' from 10.0.0.5\n' + ps1().replace('#', '') + ' — type help for the commands this drill understands.');
+    if (level.practice) run.practice = true;
+    print('Last login: ' + new Date().toDateString() + ' ' + level.clock + ' from 10.0.0.5\n' + ps1().replace('#', '') + ' — type help for the commands this drill understands.' +
+      (level.practice ? '\nFree practice (' + level.practice + '): no timer, no score; every command is labelled read-only, fix, no effect or wrong.' : ''));
     ov.hidden = true; ov.innerHTML = ''; ovMode = null;
     inp.disabled = false; inp.focus();
     clearInterval(timer);
     timer = setInterval(tick, 250);
-    P.lv[level.id] = P.lv[level.id] || { plays: 0, solves: 0, best: 0, bestTime: null, medals: [] };
-    P.lv[level.id].plays++; save();
+    if (!level.practice) {
+      P.lv[level.id] = P.lv[level.id] || { plays: 0, solves: 0, best: 0, bestTime: null, medals: [] };
+      P.lv[level.id].plays++; save();
+    }
     lastHintHtml = ''; lastFeed = '';
     setTab('inc');
     tick();
@@ -2969,7 +3010,7 @@
         var md = D.medals.filter(function (x) { return x.id === m; })[0];
         return '<li>' + medalSvg(m, true) + '<span>' + esc(md[lang].n) + (r.fresh.indexOf(m) >= 0 ? ' <em>' + esc(S('medal_new')) + '</em>' : '') + '</span></li>';
       }).join('') + '</ul>' +
-      '<h3>' + esc(S('debrief')) + '</h3><p>' + rich(L(level.debrief)) + '</p>' +
+      '<h3>' + esc(S('debrief')) + '</h3><p>' + rich(L(level.debrief)) + '</p>' + reviewHtml(false) +
       '<div class="dr-res-act">' + (nx ? '<button type="button" class="btn primary" id="dr-next">' + esc(S('next')) + '</button>' : '') +
       '<button type="button" class="btn' + (nx ? '' : ' primary') + '" id="dr-again">' + esc(S('replay')) + '</button>' +
       '<button type="button" class="btn" id="dr-close">' + esc(S('to_terminal')) + '</button></div></div>';
@@ -2977,6 +3018,18 @@
     $('dr-close').addEventListener('click', function () { ov.hidden = true; ovMode = null; inp.focus(); });
     if (nx) $('dr-next').addEventListener('click', function () { choose(nx.id); });
     if (first) $(nx ? 'dr-next' : 'dr-again').focus({ preventScroll: true });
+  }
+  // the commands of the run, each marked: read-only (diagnosis), a fix, a change with no effect, or wrong (with the trap's note)
+  function reviewHtml(open) {
+    var lg = run ? run.review() : [];
+    if (!lg.length) return '';
+    var n = { diag: 0, fix: 0, noop: 0, wrong: 0 };
+    lg.forEach(function (e) { n[e.kind]++; });
+    var chips = ['diag', 'fix', 'noop', 'wrong'].filter(function (k) { return n[k]; }).map(function (k) { return '<span class="dr-k k-' + k + '">' + esc(S('k_' + k)) + ' ' + digits(n[k]) + '</span>'; }).join('');
+    return '<details class="dr-review" id="dr-review"' + (open ? ' open' : '') + '><summary><b>' + esc(S('review')) + '</b>' + chips + '</summary>' +
+      '<p class="dr-meta">' + esc(S('review_note')) + '</p><ol class="dr-rv">' + lg.slice(-40).map(function (e) {
+        return '<li class="k-' + e.kind + '"><span class="dr-k k-' + e.kind + '">' + esc(S('k_' + e.kind)) + '</span><code dir="ltr">' + esc(e.line) + '</code>' + (e.trap ? '<small>' + esc(L(e.trap)) + '</small>' : '') + '</li>';
+      }).join('') + '</ol></details>';
   }
   function fail() {
     clearInterval(timer); timer = null;
@@ -2986,17 +3039,90 @@
   function showFail(first) {
     ovMode = 'fail'; card();
     ov.innerHTML = '<div class="dr-card dr-result dr-failed" role="dialog" aria-labelledby="dr-fail-h"><h2 id="dr-fail-h">' + esc(S('failed')) + '</h2>' +
-      '<p>' + esc(S('lost_' + run.failed)) + '</p><p class="dr-res-meta">' + esc(S('failed_note')) + '</p>' +
+      '<p>' + esc(S('lost_' + run.failed)) + '</p><p class="dr-res-meta">' + esc(S('failed_note')) + '</p>' + reviewHtml(true) +
       '<div class="dr-res-act"><button type="button" class="btn primary" id="dr-again">' + esc(S('replay')) + '</button>' +
       '<button type="button" class="btn" id="dr-close">' + esc(S('to_terminal')) + '</button></div></div>';
     $('dr-again').addEventListener('click', function () { story(); $('dr-start').focus(); });
     $('dr-close').addEventListener('click', function () { ov.hidden = true; ovMode = null; inp.focus(); });
     if (first) $('dr-again').focus({ preventScroll: true });
   }
+  // ---- free practice: no timer, no score, nothing saved
+  function pracBtn() {
+    var b = $('dr-prac'), on = mode === 'prac';
+    b.setAttribute('aria-pressed', String(on));
+    b.querySelector('span').textContent = on ? S('prac_exit') : S('practice');
+  }
+  function enterPractice() {
+    if (run && started && !run.done && !run.failed && !confirm(S('switch_confirm'))) return;
+    clearInterval(timer); timer = null;
+    if (mode !== 'prac') scen = level;
+    mode = 'prac'; pracKey = null;
+    run = null; started = false; inp.disabled = true; out.innerHTML = ''; result = null;
+    lastHintHtml = ''; lastFeed = '';
+    pracBtn(); setTab('inc'); hud(); hints(true); feed();
+    showPracPick();
+  }
+  function exitPractice() {
+    clearInterval(timer); timer = null;
+    mode = 'scen'; pracKey = null;
+    level = scen || pickLevel();
+    run = null; started = false; inp.disabled = true; out.innerHTML = ''; result = null;
+    lastHintHtml = ''; lastFeed = '';
+    pracBtn(); hud(); hints(true); feed(); medalsSec(); ladder();
+    story(); $('dr-start').focus();
+  }
+  function showPracPick() {
+    ovMode = 'ppick'; card();
+    ov.innerHTML = '<div class="dr-card dr-pcard" role="dialog" aria-labelledby="dr-prac-h"><div class="dr-tag">' + esc(S('practice')) + '</div>' +
+      '<h2 id="dr-prac-h">' + esc(S('prac_title')) + '</h2><p>' + esc(S('prac_intro')) + '</p><h3>' + esc(S('prac_pick')) + '</h3><ul class="dr-pgrid">' +
+      PT.map(function (x) { return '<li><button type="button" data-prac="' + esc(x.key) + '"' + (x.key === pracKey ? ' aria-current="true"' : '') + '><b>' + esc(pracName(x.key)) + '</b><small>' + esc(pracDesc(x.key)) + '</small></button></li>'; }).join('') +
+      '</ul><div class="dr-res-act"><button type="button" class="btn" data-prac-exit>' + esc(S('prac_exit')) + '</button></div></div>';
+  }
+  function startPractice(key) {
+    var it = PT.filter(function (x) { return x.key === key; })[0];
+    if (!it) return;
+    clearInterval(timer); timer = null;
+    pracKey = key; pracN++;
+    level = Core.practiceLevel(it.level, pracN);
+    $('dr-ps1').textContent = ps1();
+    lastHintHtml = '';
+    start();
+    hints(true);
+  }
+  function pracEnd() {
+    clearInterval(timer); timer = null;
+    if (run.done) print('\n' + run.cluster.healthText(false) + '\n');
+    showPracEnd(true);
+    hud(); hints(true);
+  }
+  function showPracEnd(first) {
+    ovMode = 'pend'; card();
+    var okd = run.done;
+    ov.innerHTML = '<div class="dr-card dr-result' + (okd ? '' : ' dr-failed') + (first && !reduce ? ' pop' : '') + '" id="dr-presult" role="dialog" aria-labelledby="dr-pres-h">' +
+      '<div class="dr-tag">' + esc(S('practice')) + ' · ' + esc(pracName(pracKey)) + '</div><h2 id="dr-pres-h">' + esc(okd ? S('prac_done') : S('failed')) + '</h2>' +
+      (okd ? '' : '<p>' + esc(S('lost_' + run.failed)) + '</p>') +
+      '<p class="dr-res-meta">' + esc(S('commands')) + ': ' + digits(run.commands) + ' · ' + esc(S('wrong')) + ': ' + digits(run.wrong) + ' · ' + esc(S('prac_nocount')) + '</p>' +
+      reviewHtml(true) +
+      '<div class="dr-res-act"><button type="button" class="btn primary" id="dr-pagain">' + esc(S('prac_again')) + '</button>' +
+      '<button type="button" class="btn" data-prac-pick>' + esc(S('prac_other')) + '</button>' +
+      '<button type="button" class="btn" id="dr-close">' + esc(S('to_terminal')) + '</button>' +
+      '<button type="button" class="btn" data-prac-exit>' + esc(S('prac_exit')) + '</button></div></div>';
+    $('dr-pagain').addEventListener('click', function () { startPractice(pracKey); });
+    $('dr-close').addEventListener('click', function () { ov.hidden = true; ovMode = null; inp.focus(); });
+    if (first) $('dr-pagain').focus({ preventScroll: true });
+  }
+  $('dr-prac').addEventListener('click', function () { if (mode === 'prac') exitPractice(); else enterPractice(); });
+  rootEl.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-prac]');
+    if (b) { startPractice(b.dataset.prac); return; }
+    if (e.target.closest('[data-prac-pick]')) { if (run && started && !run.done && !run.failed) { clearInterval(timer); timer = null; } showPracPick(); return; }
+    if (e.target.closest('[data-prac-exit]')) exitPractice();
+  });
   // open another scenario (from the ladder or the next button)
   function choose(id) {
     var l = byId(id);
     if (!l || !playable(l)) return;
+    if (mode === 'prac') { mode = 'scen'; pracKey = null; run = null; pracBtn(); }
     if (run && started && !run.done && !run.failed && l.id !== level.id && !confirm(S('switch_confirm'))) return;
     clearInterval(timer); timer = null;
     level = l; P.cur = l.id; save();
@@ -3007,30 +3133,30 @@
     story(); $('dr-start').focus();
   }
   document.addEventListener('keydown', function (e) {   // Esc closes the result card (and the browser leaves fullscreen by itself)
-    if (e.key === 'Escape' && (ovMode === 'result' || ovMode === 'fail')) { ov.hidden = true; ovMode = null; inp.focus(); }
+    if (e.key === 'Escape' && (ovMode === 'result' || ovMode === 'fail' || ovMode === 'pend')) { ov.hidden = true; ovMode = null; inp.focus(); }
   });
   function medalsSec() {
-    var rec = P.lv[level.id] || { medals: [] };
-    $('dr-medals').innerHTML = '<h2>' + esc(S('medals_level')) + ' · ' + esc(S('level', { n: digits(level.id) })) + ' <small>' + digits(rec.medals.length) + '/' + digits(D.medals.length) + '</small></h2><ul class="dr-mgrid">' + D.medals.map(function (m) {
-      var on = rec.medals.indexOf(m.id) >= 0, later = m.id === 'streak' && level.id === 1;
+    var lv = cur(), rec = P.lv[lv.id] || { medals: [] };
+    $('dr-medals').innerHTML = '<h2>' + esc(S('medals_level')) + ' · ' + esc(S('level', { n: digits(lv.id) })) + ' <small>' + digits(rec.medals.length) + '/' + digits(D.medals.length) + '</small></h2><ul class="dr-mgrid">' + D.medals.map(function (m) {
+      var on = rec.medals.indexOf(m.id) >= 0, later = m.id === 'streak' && lv.id === 1;
       return '<li class="' + (on ? 'on' : later ? 'later' : '') + '">' + medalSvg(m.id, on) + '<b>' + esc(m[lang].n) + '</b><span>' + esc(m[lang].d) + '</span>' + (later ? '<small>' + esc(S('medal_later')) + '</small>' : '') + '</li>';
     }).join('') + '</ul>';
   }
   function ladder() {
-    var per = D.per_rank || 6;
+    var per = D.per_rank || 6, cl = cur();
     $('dr-ladder').innerHTML = '<h2>' + esc(S('ladder')) + '</h2><ol class="dr-ranks">' + D.ranks.map(function (r, i) {
       var n = i + 1, won = P.rank >= n, ls = D.levels.filter(function (l) { return lvRank(l) === n; });
       var done = ls.filter(function (l) { return isSolved(l.id); }).length, open = ls.some(playable);
       var cls = won ? 'won' : open ? 'next' : 'locked';
       var stat = !ls.length ? S('soon') : S('rank_progress', { a: digits(done), b: digits(ls.length) }) + (ls.length < per ? ' · ' + S('more_soon', { n: digits(per - ls.length) }) : '');
       var list = ls.length ? '<ol class="dr-scen">' + ls.map(function (l) {
-        var rec = P.lv[l.id], ok = isSolved(l.id), can = playable(l), cur = l.id === level.id;
+        var rec = P.lv[l.id], ok = isSolved(l.id), can = playable(l), cur = l.id === cl.id;
         var meta = ok ? S('best', { s: digits(rec.best) }) + ' · ' + digits(rec.medals.length) + '/' + digits(D.medals.length) : can ? S('play') : S('scen_locked');
         var inner = '<span class="dr-sn" dir="ltr">' + digits(l.id) + '</span><span class="dr-st"><b>' + esc(L(l.title)) + '</b><small>' + esc(meta) + '</small></span>';
         return '<li class="' + (ok ? 'won' : can ? 'next' : 'locked') + '"' + (cur ? ' aria-current="step"' : '') + '>' +
           (can ? '<button type="button" class="dr-pick" data-pick="' + l.id + '">' + inner + '</button>' : '<span class="dr-pick" aria-disabled="true">' + inner + '</span>') + '</li>';
       }).join('') + '</ol>' : '';
-      return '<li class="' + cls + (ls.length ? ' built' : '') + '"' + (n === lvRank(level) ? ' aria-current="step"' : '') + '>' + insignia(n) + '<span class="dr-rn"><b>' + esc(r[lang]) + '</b><small dir="ltr">' + esc(r.abbr) + '</small></span>' +
+      return '<li class="' + cls + (ls.length ? ' built' : '') + '"' + (n === lvRank(cl) ? ' aria-current="step"' : '') + '>' + insignia(n) + '<span class="dr-rn"><b>' + esc(r[lang]) + '</b><small dir="ltr">' + esc(r.abbr) + '</small></span>' +
         '<span class="dr-rs">' + esc(stat) + '</span>' + list + '</li>';
     }).join('') + '</ol>';
   }
@@ -3058,12 +3184,14 @@
     $('dr-reset').textContent = S('reset');
     inp.setAttribute('aria-label', S('term_input') + '. ' + S('term_help'));
     out.setAttribute('aria-label', S('term_label'));
-    fsLabel(); tabLabels();
+    fsLabel(); tabLabels(); pracBtn();
     rank(); hud(); hints(true); lastFeed = ''; feed(); medalsSec(); ladder();
     var hadFocus = ov.contains(document.activeElement);
     if (ovMode === 'story') { story(); if (hadFocus) $('dr-start').focus(); }
     if (ovMode === 'result') { showResult(false); if (hadFocus) $('dr-again').focus(); }
     if (ovMode === 'fail') { showFail(false); if (hadFocus) $('dr-again').focus(); }
+    if (ovMode === 'ppick') showPracPick();
+    if (ovMode === 'pend') { showPracEnd(false); if (hadFocus) $('dr-pagain').focus(); }
   }
   rootEl.querySelectorAll('[data-lang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.dataset.lang); }); });
   $('dr-reset').addEventListener('click', function () {
@@ -3071,6 +3199,7 @@
     try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
     P = load(); P.lang = lang; save();
     clearInterval(timer); timer = null; run = null; started = false; inp.disabled = true; out.innerHTML = '';
+    mode = 'scen'; pracKey = null; pracBtn(); lastHintHtml = ''; lastFeed = '';
     level = pickLevel(); $('dr-ps1').textContent = ps1();
     setLang(lang); story();
   });

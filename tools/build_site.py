@@ -1833,7 +1833,7 @@ emit(LAB, f'<article class="content app app-lab" id="top"><header class="page-he
 
 
 def drill_data():
-    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (20 ranks, 10 medals, level ids and ranks, fa/en parity, hint links)."""
+    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (20 ranks, 10 medals, level ids and ranks, fa/en parity, hint links, practice names)."""
     d = DRILL
     if len(d['ranks']) != 20 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
         sys.exit('build_site: drill.yaml needs 20 ranks, each with fa, en and abbr')
@@ -1866,7 +1866,9 @@ def drill_data():
                 sys.exit(f'build_site: drill.yaml level {i}: {k} needs fa and en')
         if any(not (x.get('fa') and x.get('en')) for x in lv['hints'] + lv['complaints'] + [h['ref_t'] for h in lv['hints']]):
             sys.exit(f'build_site: drill.yaml level {i}: every hint and complaint needs fa and en')
-    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels']}
+    if any(not all(isinstance(e.get(l), dict) and e[l].get('n') and e[l].get('d') for l in ('fa', 'en')) for e in d.get('practice', {}).values()):
+        sys.exit('build_site: drill.yaml practice entries need fa and en, each with n and d')
+    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels'], 'practice': d.get('practice', {})}
     open(os.path.join(LOUT, 'drill-data.js'), 'w', encoding='utf-8').write(
         'window.__DRILL__=' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n')
 

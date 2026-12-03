@@ -141,6 +141,23 @@ strings:
     lost_pool_deleted: "یک pool همراه با داده‌هایش حذف شد."
     lost_user_removed: "کاربر S3 همراه با سطل‌ها و داده‌هایش حذف شد."
     lost_auth_deleted: "کلید کلاینت حذف شد؛ همه‌ی ماشین‌هایی که با آن کار می‌کردند قطع شدند."
+    variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
+    review: "مرور دستورها"
+    k_diag: "تشخیص"
+    k_fix: "رفع"
+    k_noop: "بی‌اثر"
+    k_wrong: "اشتباه"
+    review_note: "دستورهای فقط‌خواندنی (تشخیص) چیزی را عوض نمی‌کنند؛ بقیه تغییرند: رفع، بی‌اثر یا اشتباه."
+    practice: "تمرین آزاد"
+    prac_title: "تمرین آزاد روی کلاستر شبیه‌سازی‌شده"
+    prac_intro: "یک نوع خرابی انتخاب کن و هر دستوری خواستی امتحان کن. زمان‌سنج و امتیازی در کار نیست و هیچ‌چیز اینجا روی درجه و مدال‌ها اثر نمی‌گذارد. ترمینال کنار هر دستور می‌نویسد که خواندنی بود، رفع کرد، بی‌اثر بود یا اشتباه."
+    prac_pick: "نوع خرابی"
+    prac_exit: "برگشت به سناریوها"
+    prac_other: "خرابی دیگر"
+    prac_again: "دوباره، با جزئیات تازه"
+    prac_done: "کلاستر سالم شد (تمرین)"
+    prac_nocount: "در درجه و مدال حساب نمی‌شود"
+    prac_fault: "خرابی"
   en:
     title: "Ceph incident drill"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
@@ -212,6 +229,109 @@ strings:
     lost_pool_deleted: "A pool was deleted together with its data."
     lost_user_removed: "The S3 user was deleted together with its buckets and their data."
     lost_auth_deleted: "The client key was deleted; every machine that used it is cut off."
+    variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
+    review: "Command review"
+    k_diag: "Diagnosis"
+    k_fix: "Fix"
+    k_noop: "No effect"
+    k_wrong: "Wrong"
+    review_note: "Read-only commands (diagnosis) change nothing; the rest are changes: a fix, no effect, or wrong."
+    practice: "Free practice"
+    prac_title: "Free practice on the simulated cluster"
+    prac_intro: "Pick a fault type and try any command you like. There is no timer and no score, and nothing here changes your rank or medals. The terminal notes after each command whether it was read-only, a fix, no effect or wrong."
+    prac_pick: "Fault type"
+    prac_exit: "Back to the scenarios"
+    prac_other: "Another fault"
+    prac_again: "Again, with new details"
+    prac_done: "The cluster is healthy (practice)"
+    prac_nocount: "Does not count for rank or medals"
+    prac_fault: "Fault"
+
+# Free practice: one entry per fault type the engine models (the key is the type of the first fault of
+# a level that is not a flag, plus ":<map_state>" when set). The practice cluster is that level's cluster
+# with changed details, without its story, hints or traps; nothing played there counts towards ranks or medals.
+practice:
+  daemon_stopped:
+    fa: {n: "سرویس متوقف", d: "یکی از سرویس‌های کلاستر متوقف شده است."}
+    en: {n: "Stopped daemon", d: "One of the cluster's daemons has stopped."}
+  flag_set:
+    fa: {n: "پرچم کلاستر", d: "یک پرچم کلاستر بعد از نگهداری جا مانده است."}
+    en: {n: "Cluster flag", d: "A cluster flag was left behind after maintenance."}
+  pool_app_missing:
+    fa: {n: "pool بدون برچسب", d: "یک pool برچسب application ندارد."}
+    en: {n: "Pool without application", d: "A pool has no application tag."}
+  recent_crash:
+    fa: {n: "گزارش crash تازه", d: "یک سرویس اخیراً crash کرده و گزارشش بررسی نشده است."}
+    en: {n: "New crash report", d: "A daemon crashed recently and its report has not been looked at."}
+  daemon_failed:
+    fa: {n: "سرویس در حالت error", d: "cephadm یکی از سرویس‌ها را در حالت error می‌بیند."}
+    en: {n: "Failed daemon", d: "cephadm sees one of the daemons in error state."}
+  osd_new:
+    fa: {n: "OSDهای تازه و داده‌ی منتظر", d: "OSDهای تازه اضافه شده‌اند ولی داده به آن‌ها نمی‌رود."}
+    en: {n: "New OSDs, data waiting", d: "New OSDs were added but data does not move to them."}
+  scrub_overdue:
+    fa: {n: "scrub عقب‌افتاده", d: "PGها مدت‌هاست scrub نشده‌اند."}
+    en: {n: "Overdue scrubs", d: "The PGs have not been scrubbed for a long time."}
+  pool_size:
+    fa: {n: "pool کم‌نسخه", d: "یک pool نسخه‌های کمتری از حد امن نگه می‌دارد."}
+    en: {n: "Pool with too few copies", d: "A pool keeps fewer copies than is safe."}
+  mon_msgr2_disabled:
+    fa: {n: "MON بدون msgr2", d: "MONها فقط روی پروتکل قدیمی گوش می‌دهند."}
+    en: {n: "MONs without msgr2", d: "The MONs listen only on the old protocol."}
+  orch_paused:
+    fa: {n: "orchestrator متوقف", d: "cephadm کاری انجام نمی‌دهد و سرویس‌های تازه منتظر مانده‌اند."}
+    en: {n: "Paused orchestrator", d: "cephadm does nothing and new services are waiting."}
+  host_maintenance:
+    fa: {n: "میزبان در نگهداری", d: "یک میزبان هنوز در حالت نگهداری cephadm است."}
+    en: {n: "Host in maintenance", d: "A host is still in cephadm maintenance mode."}
+  osd_flag:
+    fa: {n: "پرچم روی یک OSD", d: "یک OSD پرچم خودش را دارد و داده نمی‌گیرد."}
+    en: {n: "Flag on one OSD", d: "One OSD carries its own flag and gets no data."}
+  config_set:
+    fa: {n: "تنظیم خطرناک", d: "یک مقدار در پایگاه تنظیمات مرکزی رفتار کلاستر را خراب کرده است."}
+    en: {n: "Risky config override", d: "A value in the central config database breaks how the cluster behaves."}
+  rbd_in_trash:
+    fa: {n: "ایمیج در سطل زباله", d: "یک ایمیج RBD به اشتباه به سطل زباله رفته است."}
+    en: {n: "Image in the trash", d: "An RBD image was moved to the trash by mistake."}
+  rgw_bucket_quota:
+    fa: {n: "سهمیه‌ی سطل پر", d: "یک سطل S3 به سقف سهمیه‌اش رسیده است."}
+    en: {n: "Bucket at its quota", d: "An S3 bucket has reached its quota."}
+  clock_skew:
+    fa: {n: "ساعت ناهمگام", d: "ساعت یک میزبان از بقیه جلو یا عقب افتاده است."}
+    en: {n: "Clock skew", d: "One host's clock has drifted from the others."}
+  pool_quota_full:
+    fa: {n: "سهمیه‌ی pool پر", d: "یک pool به سقف سهمیه‌اش رسیده و نوشتن متوقف شده است."}
+    en: {n: "Pool at its quota", d: "A pool has reached its quota and writes have stopped."}
+  crush_orphan:
+    fa: {n: "ورودی یتیم در CRUSH", d: "یک OSD نیمه‌کاره حذف شده و در نقشه‌ی CRUSH مانده است."}
+    en: {n: "Orphan CRUSH entry", d: "An OSD was removed halfway and stays in the CRUSH map."}
+  rgw_user_suspended:
+    fa: {n: "کاربر S3 معلق", d: "یک کاربر S3 معلق شده و کلیدهایش باید مرتب شوند."}
+    en: {n: "Suspended S3 user", d: "An S3 user is suspended and its keys need sorting out."}
+  mds_no_standby:
+    fa: {n: "MDS بدون پشتیبان", d: "سیستم فایل فقط یک MDS دارد و پشتیبانی آماده نیست."}
+    en: {n: "MDS without standby", d: "The file system has one MDS and no standby ready."}
+  mon_disk_low:
+    fa: {n: "دیسک MON کم‌جا", d: "فضای دیسک یکی از MONها رو به اتمام است."}
+    en: {n: "MON disk running low", d: "The disk of one MON is running out of space."}
+  osd_down_running:
+    fa: {n: "OSD روشن ولی down", d: "سرویس OSD اجرا می‌شود، ولی نقشه آن را down نشان می‌دهد."}
+    en: {n: "OSD running but down", d: "The OSD daemon runs, yet the map shows it down."}
+  "daemon_failed:up":
+    fa: {n: "OSD مرده ولی up", d: "یک OSD از کار افتاده، ولی نقشه هنوز آن را up نشان می‌دهد."}
+    en: {n: "Dead OSD shown up", d: "An OSD has died, yet the map still shows it up."}
+  mgr_module_failed:
+    fa: {n: "ماژول MGR خراب", d: "یک ماژول MGR بالا نمی‌آید."}
+    en: {n: "Failed MGR module", d: "An MGR module does not come up."}
+  rgw_ratelimit:
+    fa: {n: "محدودیت نرخ S3", d: "درخواست‌های یک کاربر S3 کند شده‌اند."}
+    en: {n: "S3 rate limit", d: "One S3 user's requests are being slowed down."}
+  client_caps:
+    fa: {n: "دسترسی ناقص کلاینت", d: "یک کلاینت به یکی از poolها دسترسی ندارد."}
+    en: {n: "Missing client caps", d: "A client cannot reach one of the pools."}
+  rbd_watcher:
+    fa: {n: "ایمیج در حال استفاده", d: "یک ایمیج RBD که باید حذف شود هنوز watcher دارد."}
+    en: {n: "Image still watched", d: "An RBD image to delete still has a watcher."}
 
 levels:
   - id: 1
