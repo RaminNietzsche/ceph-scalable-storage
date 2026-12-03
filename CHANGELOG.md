@@ -14,6 +14,7 @@ restructures the book.
 ### Added
 
 - Badge gallery (`badges.html`, «تالار نشان‌ها» / "Badge gallery", both editions): every badge by category with category and status filters, progress to the next tier and the unlock date; linked from the sidebar, the dashboard and each lab medal.
+- Ceph incident drill (`drill.html`, «شبیه‌ساز حادثه‌ی Ceph» / "Ceph incident drill", both editions): a troubleshooting game on a simulated cephadm cluster in the browser. A monitor holds an English terminal that answers `ceph`, `ceph orch`, `rados`, `rbd` and `radosgw-admin`; the story, hints (linked to the book) and user messages are in Persian and English with a toggle. Each level has a timer and a user-satisfaction bar; when time runs out, complaints appear and the hints open. Its own 20 military ranks and 10 medals per level, saved only in the browser. Level 1 (Private: a stopped OSD) is playable; the other ranks are listed as coming soon. Levels are data in `templates/site/drill.yaml` (see `docs/DRILL.md`); `make check-sims` tests the rules and `make shoot-site` plays the page.
 - `tools/check_badges.py` (`make check-badges`, part of `make check`): the badge art matches the 52 badges of game.js (tiers, hidden flags, lab medals) and every badge has fa and en names; `make shoot-site` tests the gallery and the unlock toast.
 
 ## [1.8] - 2026-11-28
