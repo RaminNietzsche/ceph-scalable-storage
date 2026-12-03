@@ -140,6 +140,7 @@ strings:
     lost_osd_removed: "یک OSD از کلاستر حذف شد، در حالی که این سناریو به آن نیاز داشت."
     lost_pool_deleted: "یک pool همراه با داده‌هایش حذف شد."
     lost_user_removed: "کاربر S3 همراه با سطل‌ها و داده‌هایش حذف شد."
+    lost_auth_deleted: "کلید کلاینت حذف شد؛ همه‌ی ماشین‌هایی که با آن کار می‌کردند قطع شدند."
   en:
     title: "Ceph incident drill"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
@@ -210,6 +211,7 @@ strings:
     lost_osd_removed: "An OSD was removed from the cluster while this scenario needed it."
     lost_pool_deleted: "A pool was deleted together with its data."
     lost_user_removed: "The S3 user was deleted together with its buckets and their data."
+    lost_auth_deleted: "The client key was deleted; every machine that used it is cut off."
 
 levels:
   - id: 1
@@ -1586,3 +1588,351 @@ levels:
     debrief:
       fa: "MON به دیسک سریع با فضای آزاد نیاز دارد. وقتی لاگ و پایگاه MON یک پارتیشن دارند، یکی دیگری را خفه می‌کند؛ برای journald سقف بگذار یا پارتیشن را جدا کن."
       en: "A MON needs a fast disk with free space. When logs and the MON store share a partition, one chokes the other; cap journald or split the partition."
+
+  - id: 25
+    rank: 5
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "07:40"
+    cluster:
+      fsid: 83b7f9d0-491c-469d-9fca-439110048a34
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 286, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 107
+      down_for: 180
+    faults:
+      - {type: flag_set, flag: noup}
+      - {type: osd_down_running, osd: 3}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph -s"]
+    root_cause: ["ceph orch ps", "ceph osd dump"]
+    fix: ["ceph osd unset noup"]
+    traps:
+      - {cmd: "ceph orch daemon restart osd.3", fa: "تا پرچم هست، ری‌استارت هر بار همین نتیجه را می‌دهد.", en: "While the flag stays, every restart ends the same way."}
+      - {cmd: "ceph osd out 3", fa: "بازیابی کوتاه را به جابه‌جایی کامل داده تبدیل می‌کند.", en: "Turns a short recovery into a full data move."}
+    title:
+      fa: "OSDی که اجازه‌ی بالا آمدن ندارد"
+      en: "An OSD that is not allowed up"
+    story:
+      fa: "ساعت ۰۷:۴۰ است، گروهبان. `osd.3` را برای اعمال یک تنظیم ری‌استارت کرده‌ای. پروسه در حال اجراست، ولی OSD در نقشه down مانده."
+      en: "It's 07:40, Sergeant. You restarted `osd.3` to apply a setting. The process is running, yet the OSD stays down in the map."
+    story_ref: {ref: "07-cluster-operations#sec-07-9-1", fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+    complaints:
+      - {who: "web-app", fa: "وب: تأخیر نوشتن بیشتر شده.", en: "Web: write latency went up."}
+      - {who: "on-call", fa: "مدیر شیفت: ری‌استارت ساده بود، چرا هنوز down است؟", en: "Shift lead: it was a simple restart, why is it still down?"}
+    hints:
+      - fa: "پروسه running است ولی نقشه down می‌گوید. چه کسی تصمیم می‌گیرد OSD up است؟"
+        en: "The process is running but the map says down. Who decides an OSD is up?"
+        ref: "07-cluster-operations#sec-07-9-1"
+        ref_t: {fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+      - fa: "خط `flags` را ببین؛ `noup` یعنی هیچ OSDی up نمی‌شود."
+        en: "Check the `flags` line; `noup` means no OSD can be marked up."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "`ceph osd unset noup`."
+        en: "`ceph osd unset noup`."
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+    debrief:
+      fa: "`noup` برای جلوگیری از بالا آمدن OSDهای مشکوک در یک طوفان است. همراه با ری‌استارت، OSD را بیرون نگه می‌دارد و PGها degraded می‌مانند."
+      en: "`noup` keeps suspect OSDs from joining during a storm. Combined with a restart, it keeps the OSD out of play and PGs stay degraded."
+
+  - id: 26
+    rank: 5
+    time: 480
+    record: 140
+    par: 4
+    host: node1
+    clock: "22:15"
+    cluster:
+      fsid: 8b6d6390-8507-482b-ba07-bc132219f227
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 109
+      down_for: 412
+    faults:
+      - {type: flag_set, flag: nodown}
+      - {type: daemon_failed, daemon: osd.5, map_state: up}
+    diagnose: ["ceph health detail", "ceph orch ps"]
+    root_cause: ["ceph osd blocked-by"]
+    fix: ["ceph osd unset nodown", "ceph orch daemon restart osd.5"]
+    traps:
+      - {cmd: "ceph config set osd osd_op_complaint_time 600", fa: "هشدار slow ops را پنهان می‌کند؛ کاربر هنوز منتظر است.", en: "Hides the slow ops warning; users still wait."}
+      - {cmd: "ceph osd set noout", fa: "به حل گیر I/O کمکی نمی‌کند.", en: "Does nothing for the hung I/O."}
+    title:
+      fa: "پرچمی که مرده را زنده نشان می‌دهد"
+      en: "The flag that makes the dead look alive"
+    story:
+      fa: "ساعت ۲۲:۱۵ است. پایگاه داده‌ی اصلی مدام timeout می‌دهد. `ceph -s` می‌گوید همه‌ی OSDها up هستند، ولی چیزی درست نیست."
+      en: "It's 22:15. The main database keeps timing out. `ceph -s` says every OSD is up, yet something is wrong."
+    story_ref: {ref: "17-troubleshooting#sec-17-9", fa: "فصل ۱۷ · slow ops: دنبال کردن یک عملیات", en: "Chapter 17 · slow ops: following an operation"}
+    complaints:
+      - {who: "dba", fa: "DBA: کوئری‌ها ۳۰ ثانیه timeout می‌خورند.", en: "DBA: queries time out after 30 seconds."}
+      - {who: "web-app", fa: "وب: بعضی صفحه‌ها اصلاً باز نمی‌شوند.", en: "Web: some pages never load."}
+      - {who: "on-call", fa: "مدیر شیفت: همه up است؟ پس چرا قطعیم؟", en: "Shift lead: everything is up? Then why are we down?"}
+    hints:
+      - fa: "نقشه و واقعیت با هم نمی‌خوانند: `ceph orch ps` چه می‌گوید؟"
+        en: "The map and reality disagree: what does `ceph orch ps` say?"
+        ref: "17-troubleshooting#sec-17-9"
+        ref_t: {fa: "فصل ۱۷ · slow ops: دنبال کردن یک عملیات", en: "Chapter 17 · slow ops: following an operation"}
+      - fa: "`nodown` گزارش‌های خرابی را نادیده می‌گیرد؛ PG منتظر OSD مرده می‌ماند."
+        en: "`nodown` ignores failure reports; a PG keeps waiting on a dead OSD."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "اول `ceph osd unset nodown` تا I/O به نسخه‌های دیگر برود، بعد `osd.5` را راه بینداز."
+        en: "First `ceph osd unset nodown` so I/O moves to other copies, then restart `osd.5`."
+        ref: "07-cluster-operations#sec-07-9-1"
+        ref_t: {fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+    debrief:
+      fa: "`nodown` فقط برای چند دقیقه در شبکه‌ی ناپایدار است. با آن، یک OSD مرده می‌تواند کل I/O را گروگان بگیرد؛ down شدن سریع برای دسترس‌پذیری لازم است."
+      en: "`nodown` is for a few minutes on a shaky network. With it set, one dead OSD can hold all I/O hostage; marking down quickly is what keeps service available."
+
+  - id: 27
+    rank: 5
+    time: 480
+    record: 140
+    par: 5
+    host: node1
+    clock: "10:20"
+    cluster:
+      fsid: 9df5a7e9-f7c6-4d45-9cee-d9cfef2e0e95
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, mgr: hpzkrd}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], mgr: ruvwyb}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 113
+    faults:
+      - {type: mgr_module_failed, module: prometheus, reason: port_in_use, port: 9283, unit: acme-agent}
+    diagnose: ["ceph health detail", "ceph mgr services"]
+    root_cause: ["ssh node1 ss", "ssh node1 netstat"]
+    fix: ["ssh node1 sudo systemctl disable --now acme-agent", "ceph mgr module disable prometheus", "ceph mgr module enable prometheus"]
+    traps:
+      - {cmd: "ceph mgr module disable prometheus", by_model: true, fa: "به‌تنهایی هشدار را می‌برد ولی پایش را هم.", en: "Alone it clears the warning and the monitoring with it."}
+      - {cmd: "ceph orch daemon rm mgr.node2.ruvwyb --force", fa: "MGR ذخیره را حذف می‌کند؛ بی‌ربط.", en: "Removes the standby MGR; unrelated."}
+    title:
+      fa: "پایشی که کور شد"
+      en: "Monitoring went blind"
+    story:
+      fa: "ساعت ۱۰:۲۰ است. داشبورد Grafana از دیشب نمودار ندارد. تیم سیستم دیشب یک agent پایش تازه روی `node1` نصب کرده."
+      en: "It's 10:20. The Grafana dashboard has had no graphs since last night. Sysadmins installed a new monitoring agent on `node1` last night."
+    story_ref: {ref: "20-monitoring#sec-20-6-4", fa: "فصل ۲۰ · دو مسیر رسیدن به Prometheus", en: "Chapter 20 · Two paths to Prometheus"}
+    complaints:
+      - {who: "monitoring", fa: "پایش: Prometheus می‌گوید target down است.", en: "Monitoring: Prometheus says the target is down."}
+      - {who: "on-call", fa: "مدیر شیفت: بدون نمودار نمی‌توانیم شیفت را تحویل دهیم.", en: "Shift lead: we cannot hand over the shift without graphs."}
+    hints:
+      - fa: "`Address already in use` یعنی پروسه‌ی دیگری پورت را گرفته."
+        en: "`Address already in use` means another process holds the port."
+        ref: "20-monitoring#sec-20-6-4"
+        ref_t: {fa: "فصل ۲۰ · دو مسیر رسیدن به Prometheus", en: "Chapter 20 · Two paths to Prometheus"}
+      - fa: "`ss -ltnp` روی میزبان MGR فعال، صاحب پورت را می‌گوید."
+        en: "`ss -ltnp` on the active MGR host names the port owner."
+        ref: "20-monitoring#sec-20-2"
+        ref_t: {fa: "فصل ۲۰ · معماری پشته‌ی پایش", en: "Chapter 20 · Architecture of the monitoring stack"}
+      - fa: "agent را خاموش کن (یا پورتش را عوض کن) و ماژول را disable/enable کن."
+        en: "Stop the agent (or move its port) and disable/enable the module."
+        ref: "20-monitoring#sec-20-2-1"
+        ref_t: {fa: "فصل ۲۰ · Prometheus بیرونی", en: "Chapter 20 · External Prometheus"}
+    debrief:
+      fa: "ماژول‌های MGR مثل هر سرویس دیگری به پورت نیاز دارند. پورت‌های Ceph را در فهرست پورت‌های رزرو میزبان‌ها بنویس تا ابزار دیگری رویشان ننشیند."
+      en: "MGR modules need ports like any other service. Put Ceph's ports in the hosts' reserved-port list so no other tool sits on them."
+
+  - id: 28
+    rank: 5
+    time: 480
+    record: 140
+    par: 3
+    host: node1
+    clock: "12:30"
+    cluster:
+      fsid: 049838fa-db37-41ea-ab73-750ace69b6ab
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 127
+      rgw: {service: s3, port: 8080, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912, growth: 4}
+        - {name: carts, owner: shop, objects: 1004}
+        - {name: logs, owner: ops, objects: 202}
+      users:
+        - {uid: shop, name: "Shop app"}
+        - {uid: ops, name: "Ops team"}
+    faults:
+      - {type: rgw_ratelimit, uid: shop, max_read_ops: 50, max_write_ops: 10}
+    diagnose: ["radosgw-admin user info --uid=shop"]
+    root_cause: ["radosgw-admin ratelimit get --ratelimit-scope=user --uid=shop"]
+    fix: ["radosgw-admin ratelimit disable --ratelimit-scope=user --uid=shop"]
+    traps:
+      - {cmd: "ceph orch daemon restart rgw.s3.node2.kqzvhm", fa: "ری‌استارت محدودیت را برنمی‌دارد.", en: "A restart does not lift the limit."}
+      - {cmd: "radosgw-admin ratelimit disable --ratelimit-scope=bucket --bucket=photos", fa: "محدودیت روی کاربر است، نه سطل.", en: "The limit is on the user, not the bucket."}
+    title:
+      fa: "درگاهی که می‌گوید آهسته‌تر"
+      en: "A gateway that says slow down"
+    story:
+      fa: "ساعت ۱۲:۳۰ است. در اوج فروش، اپلیکیشن فروشگاه پیام `503 SlowDown` می‌گیرد. RGWها بیکارند و کلاستر سالم است."
+      en: "It's 12:30. At peak sales the shop app gets `503 SlowDown`. The RGWs are idle and the cluster is healthy."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-12-2", fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    complaints:
+      - {who: "shop", fa: "فروشگاه: سبد خرید ذخیره نمی‌شود؛ ۵۰۳!", en: "Shop: carts will not save; 503!"}
+      - {who: "sales", fa: "فروش: هر دقیقه پول از دست می‌دهیم.", en: "Sales: we lose money every minute."}
+    hints:
+      - fa: "`SlowDown` پاسخ عمدی RGW است، نه نشانه‌ی کندی RADOS."
+        en: "`SlowDown` is a deliberate RGW answer, not a sign of slow RADOS."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+      - fa: "محدودیت نرخ می‌تواند روی کاربر، سطل یا سراسری باشد."
+        en: "Rate limits can be per user, per bucket or global."
+        ref: "04-object-storage-rgw#sec-04-4-2"
+        ref_t: {fa: "فصل ۴ · سهمیه و محدودیت نرخ", en: "Chapter 4 · Quotas and rate limits"}
+      - fa: "`radosgw-admin ratelimit disable --ratelimit-scope=user --uid=shop`."
+        en: "`radosgw-admin ratelimit disable --ratelimit-scope=user --uid=shop`."
+        ref: "04-object-storage-rgw#sec-04-4-2"
+        ref_t: {fa: "فصل ۴ · سهمیه و محدودیت نرخ", en: "Chapter 4 · Quotas and rate limits"}
+    debrief:
+      fa: "محدودیت نرخ ابزار خوبی برای جلوگیری از همسایه‌ی پرسروصداست؛ ولی بعد از هر آزمون، تنظیمات آزمایشی را با یک چک‌لیست برگردان."
+      en: "Rate limits are good against noisy neighbours; after every test, roll back test settings with a checklist."
+
+  - id: 29
+    rank: 5
+    time: 480
+    record: 140
+    par: 3
+    host: node1
+    clock: "09:15"
+    cluster:
+      fsid: c2a8cb32-f2e2-4c9c-9dd2-124f08b84339
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: vms, pgs: 32, size: 3, min_size: 2, objects: 0, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 131
+      auth:
+        - {entity: client.app, mon: "profile rbd", osd: "profile rbd pool=rbd"}
+    faults:
+      - {type: client_caps, client: client.app, missing_pool: vms, keep_pools: [rbd]}
+    diagnose: ["ceph auth get client.app", "ceph auth ls"]
+    root_cause: ["ceph osd pool ls detail"]
+    fix: ["ceph auth caps client.app mon 'profile rbd' osd 'profile rbd pool=rbd, profile rbd pool=vms'"]
+    traps:
+      - {cmd: "ceph auth caps client.app osd 'profile rbd pool=rbd, profile rbd pool=vms'", fa: "`auth caps` همه را جایگزین می‌کند؛ قابلیت mon پاک می‌شود و کلاینت دیگر وصل نمی‌شود.", en: "`auth caps` replaces everything; the mon cap is dropped and the client can no longer connect."}
+      - {cmd: "ceph auth caps client.app mon 'allow *' osd 'allow *'", fa: "دسترسی کامل به کل کلاستر؛ نقض اصل کمترین دسترسی.", en: "Full access to the whole cluster; breaks least privilege."}
+    title:
+      fa: "اجازه نداری"
+      en: "Permission denied"
+    story:
+      fa: "ساعت ۰۹:۱۵ است. تیم مجازی‌سازی دیسک ماشین‌های تازه را در pool `vms` می‌سازد، ولی ساخت با خطای دسترسی شکست می‌خورد. در pool `rbd` همه‌چیز کار می‌کند."
+      en: "It's 09:15. The virtualisation team creates new VM disks in pool `vms`, but creation fails with a permission error. In pool `rbd` everything works."
+    story_ref: {ref: "08-under-the-hood#sec-08-8-2", fa: "فصل ۸ · کاربران و capabilityها", en: "Chapter 8 · Users and capabilities"}
+    complaints:
+      - {who: "virt", fa: "مجازی‌سازی: ۲۰ ماشین تازه منتظر دیسک‌اند.", en: "Virtualisation: 20 new VMs are waiting for disks."}
+      - {who: "security", fa: "امنیت: لطفاً دسترسی ادمین به app ندهید.", en: "Security: please do not give app admin rights."}
+    hints:
+      - fa: "`ceph auth get client.app` را بخوان؛ کدام poolها مجازند؟"
+        en: "Read `ceph auth get client.app`; which pools are allowed?"
+        ref: "08-under-the-hood#sec-08-8-2"
+        ref_t: {fa: "فصل ۸ · کاربران و capabilityها", en: "Chapter 8 · Users and capabilities"}
+      - fa: "`ceph auth caps` همه‌ی قابلیت‌ها را با هم جایگزین می‌کند، پس mon را هم دوباره بنویس."
+        en: "`ceph auth caps` replaces all caps together, so restate the mon cap too."
+        ref: "02-block-device-rbd#sec-02-3-1"
+        ref_t: {fa: "فصل ۲ · ساختن کاربر با دسترسی حداقلی", en: "Chapter 2 · Creating a least-privilege user"}
+      - fa: "`ceph auth caps client.app mon 'profile rbd' osd 'profile rbd pool=rbd, profile rbd pool=vms'`."
+        en: "`ceph auth caps client.app mon 'profile rbd' osd 'profile rbd pool=rbd, profile rbd pool=vms'`."
+        ref: "08-under-the-hood#sec-08-8-1"
+        ref_t: {fa: "فصل ۸ · cephx", en: "Chapter 8 · cephx"}
+    debrief:
+      fa: "profile rbd هر چیزی را که RBD لازم دارد، از جمله blocklist برای شکستن قفل، به‌صورت محدود می‌دهد. با هر pool تازه، قابلیت‌های کلاینت را هم به‌روز کن."
+      en: "profile rbd grants exactly what RBD needs, including blocklisting to break locks. Every new pool needs a matching cap update."
+
+  - id: 30
+    rank: 5
+    time: 480
+    record: 140
+    par: 4
+    host: node1
+    clock: "18:05"
+    cluster:
+      fsid: 04aada87-15bf-4c09-9d7f-c2b9d672c695
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd}
+      images: [vm-disk-01, vm-disk-02, old-db]
+      seed: 137
+      clients:
+        - {name: hv3, addr: "10.0.0.53"}
+    faults:
+      - {type: rbd_watcher, image: old-db, client: hv3, addr: "10.0.0.53:0/2861103711"}
+    diagnose: ["rbd status rbd/old-db", "rbd status old-db"]
+    root_cause: ["ssh hv3 rbd showmapped", "ssh 10.0.0.53 rbd showmapped"]
+    fix: ["ssh hv3 sudo rbd unmap /dev/rbd0", "rbd rm rbd/old-db"]
+    traps:
+      - {cmd: "ceph osd blocklist add 10.0.0.53:0/2861103711", fa: "اگر چیزی هنوز روی آن دیسک بنویسد، با خطای I/O قطع می‌شود؛ اول بررسی کن.", en: "If something still writes to it, it dies with I/O errors; check first."}
+      - {cmd: "rados -p rbd rm rbd_header.<id>", fa: "دستکاری مستقیم شیءهای RBD؛ تصویر را نیمه‌کاره خراب می‌کند.", en: "Touching RBD objects directly; leaves a half-broken image."}
+    title:
+      fa: "تماشاگری که نمی‌رود"
+      en: "A watcher that will not leave"
+    story:
+      fa: "ساعت ۱۸:۰۵ است. پایگاه داده‌ی قدیمی بازنشسته شده و باید دیسکش `old-db` را پاک کنی تا جا آزاد شود. حذف شکست می‌خورد."
+      en: "It's 18:05. The old database is retired and you must delete its disk `old-db` to free space. The removal fails."
+    story_ref: {ref: "02-block-device-rbd#sec-02-7-3", fa: "فصل ۲ · exclusive lock و ManagedLock", en: "Chapter 2 · Exclusive lock and ManagedLock"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: ۵۰۰ گیگ برای پروژه‌ی تازه لازم داریم.", en: "Capacity: we need 500 GiB for the new project."}
+      - {who: "dba", fa: "DBA: old-db را هفته‌ی پیش خاموش کردیم، مطمئنیم.", en: "DBA: we shut old-db down last week, we're sure."}
+    hints:
+      - fa: "`rbd status` می‌گوید چه کسی هنوز تصویر را باز نگه داشته."
+        en: "`rbd status` says who still holds the image open."
+        ref: "02-block-device-rbd#sec-02-7-3"
+        ref_t: {fa: "فصل ۲ · exclusive lock و ManagedLock", en: "Chapter 2 · Exclusive lock and ManagedLock"}
+      - fa: "نشانی watcher را به میزبان برگردان و `rbd showmapped` بزن."
+        en: "Match the watcher address to a host and run `rbd showmapped`."
+        ref: "02-block-device-rbd#sec-02-4-2"
+        ref_t: {fa: "فصل ۲ · map کردن با krbd", en: "Chapter 2 · Mapping with krbd"}
+      - fa: "روی hv3 `rbd unmap` کن، بعد `rbd rm`."
+        en: "`rbd unmap` on hv3, then `rbd rm`."
+        ref: "02-block-device-rbd#sec-02-5-5"
+        ref_t: {fa: "فصل ۲ · سطل زباله و حذف امن", en: "Chapter 2 · Trash and safe deletion"}
+    debrief:
+      fa: "«خاموش کردن پایگاه داده» با «جدا کردن دیسک» فرق دارد. blocklist ابزار درستی برای کلاینت مرده یا ناپاسخ‌گوست، نه برای کلاینت زنده‌ای که می‌شود با آن حرف زد."
+      en: "Shutting the database down is not unmapping its disk. Blocklisting is for a dead or unresponsive client, not for a live one you can simply talk to."
