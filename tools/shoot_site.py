@@ -442,6 +442,7 @@ def drill_section(browser):
                 snap('8-fullscreen-api')
         ctx.close()
     drill_scenarios(browser)
+    drill_play(browser)
 
 
 def drill_scenarios(browser):
@@ -606,6 +607,136 @@ def drill_scenarios(browser):
             if ('به‌زودی' if lang == 'fa' else 'soon') in st or r5.locator('button.dr-pick').count() != 6:
                 problems.append(f'[{where}] rank 5 on the ladder is not complete: {st!r}, {r5.locator("button.dr-pick").count()} scenarios')
             snap('23-ladder-rank5')
+        ctx.close()
+
+
+def drill_play(browser):
+    """The play features of the drill: the command review on the result card (scenario 1, with a trap) and on the
+    failure card (scenario 17), a replay of a solved scenario with changed details (the memorised fix does not
+    solve it; the one for the new details does), and free practice (pick a fault type, labelled commands, a
+    solved card) that leaves the saved progress exactly as it was."""
+    for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile')):
+        where = f'drill play {lang} {tag}'
+        ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
+        page = ctx.new_page()
+        page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
+        page.on('pageerror', lambda e, wh=where: problems.append(f'[{wh}] pageerror: {e}'))
+
+        def snap(name, full=False):
+            p = os.path.join(OUT, f'drill-{lang}-{tag}-{name}.png')
+            page.screenshot(path=p)
+            shots.append(p)
+
+        def cmd(line):
+            page.fill('#dr-in', line)
+            page.press('#dr-in', 'Enter')
+
+        def card(sel, n, timeout=20000):
+            try:
+                page.wait_for_selector(sel, timeout=timeout)
+                page.wait_for_timeout(900)
+                return True
+            except Exception:
+                problems.append(f'[{where}] {n}: no card {sel}')
+                return False
+
+        def review_open():
+            page.evaluate("""() => { const d = document.getElementById('dr-review'); if (d) { d.open = true; d.scrollIntoView({block: 'start'}); } }""")
+            page.wait_for_timeout(300)
+
+        page.goto(url(lang, 'drill'))
+        page.evaluate('localStorage.removeItem("ceph-drill")')
+        page.goto(url(lang, 'drill'))
+        # 1) the command review after scenario 1 (one trap, one invalid line)
+        page.click('#dr-start')
+        cmd('ceph health detail')
+        cmd('ceph osd tree')
+        cmd('ceph osd out 2')
+        cmd('ceph orch ps | grep osd')
+        cmd('ceph osd in 2')
+        cmd('ceph orch daemon start osd.2')
+        page.evaluate('window.__drillSkip(60)')
+        if card('#dr-result', 'scenario 1'):
+            kinds = page.eval_on_selector_all('#dr-review .dr-rv li', 'els => els.map(e => e.className)')
+            if kinds != ['k-diag', 'k-diag', 'k-wrong', 'k-diag', 'k-fix', 'k-fix'] and kinds[:4] != ['k-diag', 'k-diag', 'k-wrong', 'k-diag']:
+                problems.append(f'[{where}] review of scenario 1: {kinds}')
+            if page.locator('#dr-review .dr-rv li.k-wrong small').count() != 1:
+                problems.append(f'[{where}] review of scenario 1: the trap has no note')
+            review_open()
+            snap('30-review-solved')
+        before = page.evaluate('localStorage.getItem("ceph-drill")')
+        # 2) replay of scenario 1: changed details; the memorised fix does not work
+        page.click('#dr-again')
+        if page.locator('.dr-variant').count() != 1:
+            problems.append(f'[{where}] replaying a solved scenario shows no changed-details note')
+        snap('31-replay-story')
+        page.click('#dr-start')
+        cmd('ceph orch daemon start osd.2')
+        page.evaluate('window.__drillSkip(45)')
+        if page.locator('#dr-result').count():
+            problems.append(f'[{where}] the memorised fix solved the replay')
+        cmd('ceph health detail')
+        down = page.evaluate("""() => { const t = [...document.querySelectorAll('#dr-out pre')].map(e => e.textContent).join('\\n'); const m = t.match(/daemon (osd\\.\\d+) on \\w+ is stopped/) || t.match(/(osd\\.\\d+) \\(root=default/); return m ? m[1] : null; }""")
+        page.wait_for_timeout(300)
+        snap('32-replay-health')
+        if not down or down == 'osd.2':
+            problems.append(f'[{where}] the replay did not move the stopped OSD: {down}')
+        else:
+            cmd('ceph orch daemon start ' + down)
+            page.evaluate('window.__drillSkip(60)')
+            if card('#dr-result', 'replay of scenario 1'):
+                review_open()
+                snap('33-replay-solved')
+        # 3) the review on the failure card (scenario 17: purging the trash)
+        seed = {'v': 1, 'rank': 2, 'lang': lang, 'last': None, 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 800, 'bestTime': 90, 'medals': ['clean']} for i in range(1, 17)}}
+        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-start')
+        cmd('rbd trash ls rbd --long')
+        cmd('rbd trash purge rbd')
+        if card('.dr-failed', 'scenario 17'):
+            if page.locator('#dr-review[open] .dr-rv li').count() != 2:
+                problems.append(f'[{where}] failure card: the review does not list the two commands')
+            snap('34-review-failed')
+        # 4) free practice: pick a fault, commands are labelled, solving shows a card, progress is untouched
+        saved = page.evaluate('localStorage.getItem("ceph-drill")')
+        page.click('#dr-close')
+        page.click('#dr-prac')
+        card('.dr-pcard', 'practice pick')
+        n_types = page.locator('.dr-pgrid button').count()
+        if n_types < 25:
+            problems.append(f'[{where}] practice offers {n_types} fault types')
+        snap('35-practice-pick')
+        page.click('[data-prac="clock_skew"]')
+        page.wait_for_timeout(300)
+        if page.locator('#dr-in').is_disabled():
+            problems.append(f'[{where}] practice: the terminal is not open')
+        cmd('ceph health detail')
+        skew = page.evaluate("""() => { const t = [...document.querySelectorAll('#dr-out pre')].map(e => e.textContent).join('\\n'); const m = t.match(/mon\\.(node\\d) clock skew/); return m ? m[1] : null; }""")
+        cmd('ceph osd set noout')
+        cmd('ceph osd unset noout')
+        if skew:
+            cmd(f'ssh {skew} timedatectl')
+        page.wait_for_timeout(300)
+        labels = page.eval_on_selector_all('#dr-out pre.k', 'els => els.map(e => e.textContent)')
+        if '[read-only]' not in labels or '[wrong]' not in labels and '[no effect]' not in labels:
+            problems.append(f'[{where}] practice: command labels {labels}')
+        snap('36-practice-terminal')
+        if not skew:
+            problems.append(f'[{where}] practice: no clock skew in ceph health detail')
+        else:
+            cmd(f'ssh {skew} sudo systemctl enable --now chronyd')
+            cmd(f'ssh {skew} sudo chronyc makestep')
+            page.evaluate('window.__drillSkip(60)')
+            if card('#dr-presult', 'practice'):
+                snap('37-practice-solved')
+        if page.evaluate('localStorage.getItem("ceph-drill")') != saved:
+            problems.append(f'[{where}] practice changed the saved progress')
+        page.click('#dr-presult [data-prac-exit]') if page.locator('#dr-presult [data-prac-exit]').count() else None
+        page.wait_for_timeout(300)
+        if page.locator('#dr-story-h').count() != 1 or page.locator('#dr-prac[aria-pressed="true"]').count():
+            problems.append(f'[{where}] leaving practice does not bring back the scenario briefing')
         ctx.close()
 
 
