@@ -441,6 +441,117 @@ def drill_section(browser):
                 notes.append(f'[{where}] fullscreen after the button: {page.evaluate("!!document.fullscreenElement")}')
                 snap('8-fullscreen-api')
         ctx.close()
+    drill_scenarios(browser)
+
+
+def drill_scenarios(browser):
+    """Later scenarios of the drill, with saved progress put in place first: the scenario list on the rank tab,
+    scenario 7 (backfill held by flags), 17 (a trap that purges the trash ends the run; then the restore),
+    19 (a host shell over ssh) and 20 (the last built scenario of rank 4, which promotes the player)."""
+    def seed(page, upto):
+        prog = {'v': 1, 'rank': 0, 'lang': None, 'last': None,
+                'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 700 + (i * 37) % 280, 'bestTime': 60 + i * 7, 'medals': ['nohint', 'clean']} for i in range(1, upto + 1)}}
+        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', prog)
+
+    for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
+        where = f'drill scenarios {lang} {tag}'
+        ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
+        page = ctx.new_page()
+        page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
+        page.on('pageerror', lambda e, wh=where: problems.append(f'[{wh}] pageerror: {e}'))
+
+        def snap(name):
+            p = os.path.join(OUT, f'drill-{lang}-{tag}-{name}.png')
+            page.screenshot(path=p)
+            shots.append(p)
+
+        def cmd(line):
+            page.fill('#dr-in', line)
+            page.press('#dr-in', 'Enter')
+
+        def solved(n, timeout=20000):
+            try:
+                page.wait_for_selector('#dr-result', timeout=timeout)
+                page.wait_for_timeout(900)
+                return True
+            except Exception:
+                problems.append(f'[{where}] scenario {n} did not finish after its fix')
+                return False
+
+        def ranktab():
+            page.click('#dr-t-rank')
+            if tag == 'mobile':
+                page.locator('#dr-ladder').scroll_into_view_if_needed()
+
+        page.goto(url(lang, 'drill'))
+        seed(page, 6)
+        page.goto(url(lang, 'drill'))
+        if 'dr-story-h' not in page.content() or page.locator('.dr-tag').inner_text().find('7') < 0 and page.locator('.dr-tag').inner_text().find('۷') < 0:
+            problems.append(f'[{where}] with scenarios 1-6 solved the briefing is not scenario 7: {page.locator(".dr-tag").inner_text()!r}')
+        if 'PVT' not in page.locator('#dr-rank').inner_html() and page.locator('#dr-rank .dr-ins').count() == 0:
+            problems.append(f'[{where}] rank 1 not shown after scenarios 1-6')
+        ranktab()
+        n_pick = page.locator('#dr-ladder button.dr-pick').count()
+        if n_pick != 7:
+            problems.append(f'[{where}] {n_pick} playable scenarios in the list, want 7 (1-6 solved, 7 open)')
+        snap('10-scenario-list')
+        page.evaluate('window.scrollTo(0, 0)')
+        page.click('#dr-start')
+        cmd('ceph -s')
+        cmd('ceph pg ls remapped | head -5')
+        page.wait_for_timeout(300)
+        snap('11-s07-remapped')
+        cmd('ceph osd unset norebalance')
+        cmd('ceph osd unset nobackfill')
+        page.evaluate('window.__drillSkip(40)')
+        if solved(7):
+            snap('12-s07-solved')
+            if not page.locator('#dr-next').count():
+                problems.append(f'[{where}] no next-scenario button after scenario 7')
+
+        seed(page, 16)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-start')
+        cmd('rbd trash ls rbd --long')
+        cmd('rbd trash purge rbd')
+        try:
+            page.wait_for_selector('.dr-failed', timeout=5000)
+            page.wait_for_timeout(900)
+            snap('13-s17-trap-failed')
+        except Exception:
+            problems.append(f'[{where}] purging the trash in scenario 17 did not end the run')
+        page.click('#dr-again')
+        page.click('#dr-start')
+        cmd('rbd trash ls rbd')
+        cmd('rbd trash restore rbd/5e2a91c3d7b4')
+        if solved(17):
+            snap('14-s17-restored')
+
+        seed(page, 18)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-start')
+        cmd('ceph health detail')
+        cmd('ssh node3 timedatectl')
+        cmd('ssh node3 systemctl status chronyd')
+        page.wait_for_timeout(300)
+        snap('15-s19-ssh')
+        cmd('ssh node3 sudo systemctl enable --now chronyd')
+        cmd('ssh node3 sudo chronyc makestep')
+        if solved(19):
+            page.click('#dr-next')
+            page.click('#dr-start')
+            cmd('ceph osd pool get-quota backups')
+            cmd('ceph osd pool set-quota backups max_bytes 429496729600')
+            if solved(20):
+                promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
+                if ('ارتقا' if lang == 'fa' else 'Promoted') not in promo:
+                    problems.append(f'[{where}] scenario 20 (the last built one of rank 4) did not promote')
+                snap('16-s20-promoted')
+                page.click('#dr-close')
+                ranktab()
+                snap('17-ladder-rank4')
+        ctx.close()
 
 
 def finish():
