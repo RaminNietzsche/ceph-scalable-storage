@@ -447,7 +447,9 @@ def drill_section(browser):
 def drill_scenarios(browser):
     """Later scenarios of the drill, with saved progress put in place first: the scenario list on the rank tab,
     scenario 7 (backfill held by flags), 17 (a trap that purges the trash ends the run; then the restore),
-    19 (a host shell over ssh) and 20 (the last built scenario of rank 4, which promotes the player)."""
+    19 (a host shell over ssh), 20 (rank 4 not earned yet), 22 (enabling a suspended user before its leaked
+    key is gone is wrong) and 24 (df/du/journalctl over ssh; the last scenario of rank 4, which promotes the
+    player and leaves rank 4 complete on the ladder)."""
     def seed(page, upto):
         prog = {'v': 1, 'rank': 0, 'lang': None, 'last': None,
                 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 700 + (i * 37) % 280, 'bestTime': 60 + i * 7, 'medals': ['nohint', 'clean']} for i in range(1, upto + 1)}}
@@ -545,12 +547,41 @@ def drill_scenarios(browser):
             cmd('ceph osd pool set-quota backups max_bytes 429496729600')
             if solved(20):
                 promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
-                if ('ارتقا' if lang == 'fa' else 'Promoted') not in promo:
-                    problems.append(f'[{where}] scenario 20 (the last built one of rank 4) did not promote')
-                snap('16-s20-promoted')
-                page.click('#dr-close')
-                ranktab()
-                snap('17-ladder-rank4')
+                if ('ارتقا' if lang == 'fa' else 'Promoted') in promo:
+                    problems.append(f'[{where}] scenario 20 promoted, but rank 4 also needs scenarios 21-24')
+                snap('16-s20-solved')
+
+        seed(page, 21)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-start')
+        cmd("radosgw-admin user info --uid=shop | grep -E 'suspended|access_key'")
+        cmd('radosgw-admin user enable --uid=shop')
+        page.wait_for_timeout(300)
+        snap('17-s22-enable-first')
+        cmd('radosgw-admin key rm --uid=shop --key-type=s3 --access-key=SHOPK3Y0LDV4LU3XX01')
+        solved(22)
+
+        seed(page, 23)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-start')
+        cmd('ceph health detail')
+        cmd('ssh node2 df -h /var')
+        cmd('ssh node2 sudo du -sh /var/log/journal /var/lib/ceph')
+        page.wait_for_timeout(300)
+        snap('18-s24-df-du')
+        cmd('ssh node2 sudo journalctl --vacuum-size=2G')
+        if solved(24):
+            promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
+            if ('ارتقا' if lang == 'fa' else 'Promoted') not in promo:
+                problems.append(f'[{where}] scenario 24 (the last scenario of rank 4) did not promote')
+            snap('19-s24-promoted')
+            page.click('#dr-close')
+            ranktab()
+            r4 = page.locator('#dr-ladder .dr-ranks > li').nth(3)
+            st = r4.locator('.dr-rs').inner_text()
+            if ('به‌زودی' if lang == 'fa' else 'soon') in st or r4.locator('button.dr-pick').count() != 6:
+                problems.append(f'[{where}] rank 4 on the ladder is not complete: {st!r}, {r4.locator("button.dr-pick").count()} scenarios')
+            snap('20-ladder-rank4')
         ctx.close()
 
 
