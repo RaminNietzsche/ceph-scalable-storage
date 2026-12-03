@@ -1,0 +1,238 @@
+# The Ceph incident drill of the web edition (tools/build_site.py -> <lang>/drill-data.js, templates/site/drill.js).
+# A simulated cluster runs in the browser; nothing is sent anywhere and no real cluster is involved.
+# The terminal, the commands and their output are English in both editions; the story, the hints,
+# the complaints and the debrief are written in both languages and the reader picks one on the page.
+#
+# Adding a level: append an entry to `levels` (id = its rank number, 1..20). The cluster model in
+# drill.js reads `cluster` (hosts, OSDs, pools) and applies `faults`; a level is solved when the
+# model reports HEALTH_OK with every OSD up and in. Hint `ref` is "<page slug>#<section id>" and
+# must resolve in both editions (tools/build_site.py stops the build otherwise).
+
+# 20 ranks, lowest first; level n promotes the player to rank n.
+ranks:
+  - {fa: "سرباز", en: "Private", abbr: "PVT"}
+  - {fa: "سرباز دوم", en: "Private Second Class", abbr: "PV2"}
+  - {fa: "سرباز یکم", en: "Private First Class", abbr: "PFC"}
+  - {fa: "سرجوخه", en: "Corporal", abbr: "CPL"}
+  - {fa: "گروهبان سوم", en: "Sergeant", abbr: "SGT"}
+  - {fa: "گروهبان دوم", en: "Staff Sergeant", abbr: "SSG"}
+  - {fa: "گروهبان یکم", en: "Sergeant First Class", abbr: "SFC"}
+  - {fa: "استوار دوم", en: "Warrant Officer", abbr: "WO1"}
+  - {fa: "استوار یکم", en: "Chief Warrant Officer", abbr: "CW2"}
+  - {fa: "ستوان سوم", en: "Third Lieutenant", abbr: "3LT"}
+  - {fa: "ستوان دوم", en: "Second Lieutenant", abbr: "2LT"}
+  - {fa: "ستوان یکم", en: "First Lieutenant", abbr: "1LT"}
+  - {fa: "سروان", en: "Captain", abbr: "CPT"}
+  - {fa: "سرگرد", en: "Major", abbr: "MAJ"}
+  - {fa: "سرهنگ دوم", en: "Lieutenant Colonel", abbr: "LTC"}
+  - {fa: "سرهنگ", en: "Colonel", abbr: "COL"}
+  - {fa: "سرتیپ دوم", en: "Brigadier General, Second Class", abbr: "BG2"}
+  - {fa: "سرتیپ", en: "Brigadier General", abbr: "BG"}
+  - {fa: "سرلشکر", en: "Major General", abbr: "MG"}
+  - {fa: "سپهبد", en: "Lieutenant General", abbr: "LTG"}
+
+# The same 10 medals can be earned once on every level.
+medals:
+  - id: nohint
+    fa: {n: "بدون راهنما", d: "مرحله را بدون باز کردن هیچ راهنمایی حل کن."}
+    en: {n: "No hints", d: "Solve the level without opening a hint."}
+  - id: half
+    fa: {n: "نصف زمان", d: "مرحله را در نیمه‌ی اول زمانش حل کن."}
+    en: {n: "Half time", d: "Solve the level in the first half of its time."}
+  - id: diagnose
+    fa: {n: "تشخیص درست", d: "پیش از هر تغییری، با دستورهای تشخیصی مشکل را پیدا کن."}
+    en: {n: "Correct diagnosis", d: "Find the problem with diagnostic commands before changing anything."}
+  - id: clean
+    fa: {n: "بدون دستور اشتباه", d: "هیچ دستور نامعتبر یا تغییر نابه‌جایی نزن."}
+    en: {n: "No wrong commands", d: "Run no invalid command and make no needless change."}
+  - id: fewest
+    fa: {n: "کمترین دستور", d: "مرحله را با کمترین تعداد دستور ممکن حل کن."}
+    en: {n: "Fewest commands", d: "Solve the level within the minimum number of commands."}
+  - id: rootcause
+    fa: {n: "علت ریشه‌ای", d: "علت اصلی را ببین، نه فقط نشانه‌ی آن را."}
+    en: {n: "Root cause", d: "See the underlying cause, not only its symptom."}
+  - id: reader
+    fa: {n: "کتاب‌خوان", d: "از کادر داستان یا راهنما، بخش مربوط کتاب را باز کن."}
+    en: {n: "Book reader", d: "Open the related section of the book from the story or a hint."}
+  - id: streak
+    fa: {n: "پشت سر هم", d: "این مرحله و مرحله‌ی قبلی را پشت سر هم و پیش از پایان زمان حل کن. از مرحله‌ی ۲ به بعد."}
+    en: {n: "Back to back", d: "Solve this level and the previous one in a row, each before its time runs out. From level 2 on."}
+  - id: perfect
+    fa: {n: "امتیاز کامل", d: "۱۰۰۰ امتیاز کامل بگیر."}
+    en: {n: "Perfect score", d: "Score the full 1000 points."}
+  - id: record
+    fa: {n: "رکورد زمان", d: "مرحله را زیر زمان رکورد آن حل کن."}
+    en: {n: "Time record", d: "Solve the level under its record time."}
+
+strings:
+  fa:
+    title: "شبیه‌ساز حادثه‌ی Ceph"
+    intro: "یک کلاستر Ceph شبیه‌سازی‌شده در همین مرورگر، که هر مرحله در آن با یک حادثه شروع می‌شود. با دستورهای ceph، rados، rbd، radosgw-admin و ceph orch علت را پیدا کن و کلاستر را به HEALTH_OK برگردان. کلاستر واقعی نیست و چیزی به جایی فرستاده نمی‌شود."
+    noscript: "شبیه‌ساز به JavaScript نیاز دارد."
+    lang_label: "زبان کادرها"
+    level: "مرحله‌ی {n}"
+    rank: "درجه"
+    rank_none: "تازه‌وارد"
+    rank_of: "درجه‌ی {r}"
+    start: "شروع شیفت"
+    restart: "شروع دوباره"
+    timer: "زمان"
+    overtime: "زمان تمام شد"
+    satisfaction: "رضایت کاربران"
+    score: "امتیاز"
+    commands: "دستورها"
+    wrong: "دستور اشتباه"
+    hints: "راهنماها"
+    hint_n: "راهنمای {n}"
+    hint_locked: "پس از پایان زمان باز می‌شود"
+    hint_ask: "راهنمای زودهنگام (−۳۵ امتیاز)"
+    hint_auto: "زمان تمام شد؛ راهنماها یکی‌یکی باز می‌شوند."
+    read_more: "بیشتر بخوانید"
+    complaints: "پیام‌های کاربران"
+    no_complaints: "فعلاً کسی شکایتی نکرده است."
+    incident: "حادثه"
+    story_ref: "پیش‌زمینه در کتاب"
+    solved: "کلاستر سالم شد!"
+    promoted: "ارتقا به درجه‌ی {r}"
+    debrief: "گزارش پس از حادثه"
+    medals: "مدال‌ها"
+    medals_level: "مدال‌های این مرحله"
+    medal_new: "مدال تازه"
+    medal_later: "از مرحله‌ی ۲ به بعد"
+    ladder: "نردبان درجه‌ها"
+    locked: "قفل"
+    soon: "به‌زودی"
+    current: "مرحله‌ی فعلی"
+    best: "بهترین امتیاز: {s}"
+    best_time: "بهترین زمان: {t}"
+    time_used: "زمان: {t}"
+    play: "بازی"
+    replay: "بازی دوباره"
+    reset: "پاک کردن پیشرفت شبیه‌ساز"
+    reset_confirm: "پیشرفت شبیه‌ساز حادثه (درجه، مدال‌ها و رکوردها) پاک شود؟ پیشرفت کتاب دست نمی‌خورد."
+    term_label: "ترمینال کلاستر شبیه‌سازی‌شده"
+    term_input: "دستور را بنویس و Enter بزن"
+    term_help: "Tab برای کامل کردن، ↑ و ↓ برای دستورهای قبلی، help برای فهرست دستورها."
+    paused: "شبیه‌ساز تا برگشتن به این زبانه متوقف است."
+    store_note: "پیشرفت شبیه‌ساز فقط در همین مرورگر ذخیره می‌شود و از نشان‌ها و سطح‌های کتاب جداست."
+    back: "بازگشت به کتاب"
+    fs_enter: "تمام‌صفحه"
+    fs_exit: "خروج از تمام‌صفحه"
+    tab_incident: "حادثه"
+    tab_new: "پیام تازه"
+    solved_label: "حل شد"
+    time_label: "زمان حل"
+    to_terminal: "برگشت به ترمینال"
+    min_sec: "{m}:{s}"
+  en:
+    title: "Ceph incident drill"
+    intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
+    noscript: "The drill needs JavaScript."
+    lang_label: "Box language"
+    level: "Level {n}"
+    rank: "Rank"
+    rank_none: "Recruit"
+    rank_of: "Rank: {r}"
+    start: "Start the shift"
+    restart: "Start over"
+    timer: "Time"
+    overtime: "Time is up"
+    satisfaction: "User satisfaction"
+    score: "Score"
+    commands: "Commands"
+    wrong: "Wrong commands"
+    hints: "Hints"
+    hint_n: "Hint {n}"
+    hint_locked: "Unlocks when the time is up"
+    hint_ask: "Early hint (−35 points)"
+    hint_auto: "Time is up; the hints open one by one."
+    read_more: "Read more"
+    complaints: "User messages"
+    no_complaints: "No complaints yet."
+    incident: "Incident"
+    story_ref: "Background in the book"
+    solved: "The cluster is healthy!"
+    promoted: "Promoted to {r}"
+    debrief: "Post-incident debrief"
+    medals: "Medals"
+    medals_level: "Medals of this level"
+    medal_new: "New medal"
+    medal_later: "From level 2 on"
+    ladder: "Rank ladder"
+    locked: "Locked"
+    soon: "Coming soon"
+    current: "Current level"
+    best: "Best score: {s}"
+    best_time: "Best time: {t}"
+    time_used: "Time: {t}"
+    play: "Play"
+    replay: "Play again"
+    reset: "Reset drill progress"
+    reset_confirm: "Reset the incident drill progress (rank, medals and records)? Your reading progress is not touched."
+    term_label: "Terminal of the simulated cluster"
+    term_input: "Type a command and press Enter"
+    term_help: "Tab completes, Up and Down recall earlier commands, help lists the commands."
+    paused: "The drill is paused until you come back to this tab."
+    store_note: "Drill progress is stored only in this browser and is separate from the book's badges and levels."
+    back: "Back to the book"
+    fs_enter: "Full screen"
+    fs_exit: "Exit full screen"
+    tab_incident: "Incident"
+    tab_new: "New message"
+    solved_label: "Solved"
+    time_label: "Solved in"
+    to_terminal: "Back to the terminal"
+    min_sec: "{m}:{s}"
+
+levels:
+  - id: 1
+    time: 300          # seconds before the users start complaining
+    record: 90         # the "Time record" medal
+    par: 3             # the "Fewest commands" medal: commands typed, fix included
+    host: node1        # where the prompt runs
+    clock: "02:10"
+    cluster:
+      fsid: 5f3c2a7e-91d4-4b6a-8e0f-2c7d9b1a4e63
+      hosts:
+        - {name: node1, addr: 10.0.0.11, osds: [0, 1], labels: _admin}
+        - {name: node2, addr: 10.0.0.12, osds: [2, 3]}
+        - {name: node3, addr: 10.0.0.13, osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: .mgr, pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 7
+      down_for: 260    # seconds the faulty OSD has been down when the level starts
+    faults:
+      - {type: daemon_stopped, daemon: osd.2}
+    diagnose: ["ceph health detail", "ceph osd tree"]
+    root_cause: ["ceph orch ps"]
+    title:
+      fa: "شیفت شب: یک OSD خاموش"
+      en: "Night shift: one OSD is down"
+    story:
+      fa: "ساعت ۰۲:۱۰ بامداد است. سامانه‌ی پایش هشدار داده که کلاستر در وضعیت `HEALTH_WARN` است. اولین شیفت توست، سرباز. بفهم چه شده و کلاستر را سالم کن."
+      en: "It's 02:10 AM. Monitoring has raised an alert: the cluster is in `HEALTH_WARN`. This is your first shift, Private. Find out what happened and make the cluster healthy."
+    story_ref: {ref: "17-troubleshooting#sec-17-2", fa: "فصل ۱۷ · روش عیب‌یابی", en: "Chapter 17 · The troubleshooting method"}
+    complaints:
+      - {who: "web-app", fa: "نوشتن روی دیسک ماشین‌های مجازی کند شده.", en: "Writes to our VM disks have slowed down."}
+      - {who: "backup", fa: "پشتیبان‌گیری شبانه از برنامه عقب افتاده.", en: "The nightly backup is falling behind schedule."}
+      - {who: "on-call", fa: "مدیر شیفت: وضعیت کلاستر چه شد؟ تیکت هنوز باز است.", en: "Shift lead: any news on the cluster? The ticket is still open."}
+      - {who: "customer", fa: "مشتری: سرویس ما ناپایدار است، چه خبر است؟", en: "Customer: our service is unstable, what is going on?"}
+    hints:
+      - fa: "اول وضعیت کلی را ببین. `ceph -s` و `ceph health detail` به تو می‌گویند کدام بخش مشکل دارد."
+        en: "First look at the overall status. `ceph -s` and `ceph health detail` tell you which part has a problem."
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+      - fa: "درخت OSDها را ببین و بررسی کن سرویس `osd.2` روی میزبانش در چه وضعی است."
+        en: "Look at the OSD tree and check what state the osd.2 service is in on its host."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+      - fa: "سرویس `osd.2` متوقف شده. آن را با `ceph orch daemon start osd.2` راه بینداز."
+        en: "The osd.2 service is stopped. Start it with `ceph orch daemon start osd.2`."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+    debrief:
+      fa: "سرویس `osd.2` روی `node2` متوقف شده بود. OSD از کلاستر down شد ولی هنوز in بود، پس PGهایی که یک نسخه‌شان روی آن بود با دو نسخه به کار ادامه دادند (undersized و degraded) و داده‌ای از دست نرفت. با راه‌اندازی دوباره‌ی سرویس، OSD برگشت، نسخه‌های جاافتاده بازیابی شدند و کلاستر به HEALTH_OK رسید. اگر OSD زودتر out می‌شد، کلاستر به جای بازیابی کوتاه، داده‌ها را جابه‌جا می‌کرد."
+      en: "The `osd.2` service on `node2` had stopped. The OSD went down but stayed in, so the PGs with a copy on it kept serving from two copies (undersized and degraded) and no data was lost. Starting the service brought the OSD back, the missing copies were recovered and the cluster returned to HEALTH_OK. Had the OSD been marked out, the cluster would have moved data instead of running a short recovery."

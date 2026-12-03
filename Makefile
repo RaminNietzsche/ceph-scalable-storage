@@ -160,9 +160,10 @@ check-refs: ## figure/ALGO/section/answer cross-references resolve
 check-parity: ## fa and en have the same chapters, figure ids, ALGO ids, anchors
 	$(PYTHON) tools/check_parity.py
 
-check-sims: ## simulator math (CRUSH, autoscaler, Striper, ...) against Ceph's own code (tests/sims/golden.json, golden-labs.json)
+check-sims: ## simulator math (CRUSH, autoscaler, Striper, ...) against Ceph's own code (tests/sims/golden.json, golden-labs.json) and the incident drill rules
 	node tests/sims/test_core.js
 	node tests/sims/test_labs.js
+	node tests/sims/test_drill.js
 
 check-paths: ## references/reading-paths.yaml: every step resolves (fa + en), times, text rules
 	$(PYTHON) tools/check_paths.py
