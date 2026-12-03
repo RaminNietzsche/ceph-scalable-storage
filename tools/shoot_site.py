@@ -699,15 +699,45 @@ def drill_play(browser):
             if page.locator('#dr-review[open] .dr-rv li').count() != 2:
                 problems.append(f'[{where}] failure card: the review does not list the two commands')
             snap('34-review-failed')
-        # 4) free practice: pick a fault, commands are labelled, solving shows a card, progress is untouched
-        saved = page.evaluate('localStorage.getItem("ceph-drill")')
+        # 4) free practice: types of unsolved scenarios stay visible but locked; a locked type cannot be started
         page.click('#dr-close')
+        seed6 = {'v': 1, 'rank': 1, 'lang': lang, 'last': None,
+                 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 800, 'bestTime': 90, 'medals': ['clean']} for i in range(1, 7)}}
+        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed6)
+        page.goto(url(lang, 'drill'))
         page.click('#dr-prac')
         card('.dr-pcard', 'practice pick')
-        n_types = page.locator('.dr-pgrid button').count()
+        n_types = page.locator('.dr-pgrid > li').count()
+        n_open = page.locator('.dr-pgrid button[data-prac]').count()
+        n_lock = page.locator('.dr-pgrid li.locked').count()
         if n_types < 25:
             problems.append(f'[{where}] practice offers {n_types} fault types')
+        if n_open != 5 or n_lock != n_types - 5:
+            problems.append(f'[{where}] practice after scenarios 1-6: {n_open} open, {n_lock} locked, want 5 open')
+        if page.locator('[data-prac="clock_skew"]').count() or not page.locator('.dr-pgrid li.locked').count():
+            problems.append(f'[{where}] a later fault type is startable before its scenario is solved')
+        later = S_later = ('پس از حل یک سناریوی بعدی باز می‌شود' if lang == 'fa' else 'Unlocks after a later scenario is solved')
+        named = ('با حل سناریوی ۷' if lang == 'fa' else 'Unlocks when you solve scenario 7')
+        lock_txt = page.locator('.dr-pgrid li.locked').nth(0).inner_text()
+        far_txt = page.locator('.dr-pgrid li.locked').nth(2).inner_text() if n_lock > 2 else ''
+        if named not in lock_txt:
+            problems.append(f'[{where}] the next locked type does not name the open scenario: {lock_txt!r}')
+        if later not in far_txt:
+            problems.append(f'[{where}] a later locked type should not name its scenario: {far_txt!r}')
+        page.locator('.dr-pgrid li.locked').nth(0).click()
+        if not page.locator('.dr-pcard').count() or not page.locator('#dr-in').is_disabled():
+            problems.append(f'[{where}] clicking a locked type left the picker or opened the terminal')
+        page.locator('.dr-pgrid li.locked').nth(0).scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
         snap('35-practice-pick')
+        # an unlocked type (clock_skew, after its scenario is solved): labelled commands, a solved card, progress untouched
+        seed19 = {'v': 1, 'rank': 3, 'lang': lang, 'last': None,
+                  'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 800, 'bestTime': 90, 'medals': ['clean']} for i in range(1, 20)}}
+        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed19)
+        page.goto(url(lang, 'drill'))
+        saved = page.evaluate('localStorage.getItem("ceph-drill")')
+        page.click('#dr-prac')
+        card('.dr-pcard', 'practice pick after 19')
         page.click('[data-prac="clock_skew"]')
         page.wait_for_timeout(300)
         if page.locator('#dr-in').is_disabled():
