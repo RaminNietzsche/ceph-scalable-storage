@@ -7,6 +7,8 @@
  * commands are counted, and the score and medal rules hold. Then every level: it does not start solved (nor
  * solve itself), its fix list solves it in time, each trap counts as a wrong command, the read-only
  * diagnostic commands do not, and a few traps that only hide a warning or destroy data behave as they should.
+ * The same checks run on three replay variants of each level (changed host names or OSD id), then the command
+ * review and every free practice entry.
  */
 'use strict';
 const path = require('path');
@@ -106,8 +108,7 @@ used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} ex
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
 function until(q, from, upto) { let t = from; while (!q.done && !q.failed && t < upto) q.tick(++t); return t; }
-data.levels.forEach((L) => {
-  const tag = `level ${L.id}`;
+function checkLevel(L, tag) {
   ok(L.traps && L.traps.length >= 2 && L.traps.every((t) => t.cmd && t.fa && t.en), `${tag} traps with fa and en`);
   ok(L.fix && L.fix.length >= 1, `${tag} fix list`);
   ok(L.hints.every((h) => h.ref_t && h.ref_t.fa && h.ref_t.en), `${tag} hint link titles in fa and en`);
@@ -133,8 +134,65 @@ data.levels.forEach((L) => {
     ok(w.wrong === 1 && x.cls !== 'read', `${tag} trap "${t.cmd}" counts as wrong (${x.cls})`);
   });
   ok(play(L).cluster.health().checks.every((k) => k.summary && k.code), `${tag} health checks are well formed`);
-});
+}
 const LV = (n) => data.levels[n - 1];
+data.levels.forEach((L) => checkLevel(L, `level ${L.id}`));
+// a replay changes one surface detail (host names rotated or the faulty OSD's id swapped); every variant plays like the original
+const solvedBy = (L, cmds) => { const q = play(L); cmds.forEach((c) => q.exec(sub(q, c))); until(q, 0, 40 + L.time); return q.done; };
+data.levels.forEach((L) => {
+  [1, 2, 3].forEach((n) => {
+    const V = D.vary(L, n), tag = `level ${L.id} variant ${n}`;
+    ok(V && V.variant && V.id === L.id, `${tag} exists`);
+    if (!V) return;
+    ok(JSON.stringify(V.cluster) !== JSON.stringify(L.cluster), `${tag} changes the cluster (${V.variant.kind} ${V.variant.from} -> ${V.variant.to})`);
+    checkLevel(V, tag);
+    if (JSON.stringify(V.fix) !== JSON.stringify(L.fix)) ok(!solvedBy(V, L.fix), `${tag}: the memorised fix of the original does not solve it`);
+  });
+  eq(JSON.stringify(D.vary(L, 2)), JSON.stringify(D.vary(L, 2)), `level ${L.id} variants are repeatable`);
+});
+{
+  const V = D.vary(LV(1), 1);
+  ok(V.variant.kind === 'osd' && V.fix[0] !== LV(1).fix[0] && V.debrief.en.indexOf(V.variant.to + '` service on `node2') >= 0 && V.debrief.fa.indexOf(V.variant.to) >= 0, 'level 1 variant: another OSD is down, and the debrief says which');
+  const H = D.vary(LV(19), 1);
+  ok(H.variant.kind === 'host' && H.fix[0] !== LV(19).fix[0] && H.hints[2].en !== LV(19).hints[2].en, 'level 19 variant: the skewed clock is on another host, and the hints follow');
+  ok(H.cluster.hosts.every((h, i) => h.addr === '10.0.0.1' + h.name.slice(4)), 'level 19 variant: the addresses follow the host names');
+  eq(D.vary(LV(4), 1).faults[0].daemon, 'mgr.node3.ruvwyb', 'level 4 variant: the crashed mgr is named after its new host');
+  eq(LV(1).fix, ['ceph orch daemon start osd.2'], 'vary does not change the catalog level');
+}
+// the command review: every counted command with its kind, and the note of a trap
+{
+  const q = play(LV(1));
+  ['ceph health detail', 'ceph osd out 2', 'help', 'ceph osd in 2', 'ceph osd unset noout', 'cpeh -s', 'ceph orch daemon start osd.2'].forEach((c) => q.exec(c));
+  const R = q.review();
+  eq(R.map((e) => e.kind), ['diag', 'wrong', 'fix', 'noop', 'wrong', 'fix'], 'review: kinds of the commands (help is not listed)');
+  ok(R[1].trap && R[1].trap.fa && R[1].trap.en && R[1].trap.en === LV(1).traps[0].en, 'review: a trap carries its note');
+  ok(R.every((e, i) => i === 1 || !e.trap), 'review: only traps carry notes');
+  until(q, 0, 60);
+  q.exec('ceph osd out 3');
+  eq(q.review().length, R.length, 'review: nothing after the end is listed');
+  const f = play(LV(17));
+  f.exec('rbd trash purge rbd');
+  ok(f.failed && f.review().slice(-1)[0].lost && f.review().slice(-1)[0].kind === 'wrong', 'review: the command that ended the run is the last, marked wrong');
+}
+// free practice: one entry per fault type, each with a name in fa and en, each playable and solvable, and without traps or scoring data
+{
+  const PT = D.practiceTypes(data.levels);
+  ok(PT.length >= 25 && new Set(PT.map((x) => x.key)).size === PT.length, `practice: ${PT.length} distinct fault types`);
+  eq(Object.keys(data.practice).sort(), PT.map((x) => x.key).sort(), 'practice: a name for every fault type, and no extra');
+  PT.forEach((x) => {
+    const e = data.practice[x.key];
+    ok(e && e.fa.n && e.fa.d && e.en.n && e.en.d, `practice ${x.key}: name and description in fa and en`);
+    [1, 2].forEach((n) => {
+      const P = D.practiceLevel(x.level, n), tag = `practice ${x.key} #${n}`;
+      ok(P.id === 0 && P.practice === x.key && !P.traps.length && !P.hints.length && !P.story && !P.debrief, `${tag}: no story, hints, traps or debrief`);
+      const q = play(P);
+      ok(!q.done, `${tag} does not start solved`);
+      P.fix.forEach((c) => q.exec(sub(q, c)));
+      until(q, 0, 40 + x.level.time);
+      ok(q.done && q.wrong === 0, `${tag} solved by the fix of its scenario, with its details changed`);
+    });
+  });
+}
 // the medal for back-to-back solving
 r = play(LV(2)); r.exec('ceph osd unset noout'); until(r, 0, 60);
 ok(r.medals({ lastSolvedLevel: 1, lastInTime: true }).includes('streak'), 'streak medal after the previous scenario in time');
