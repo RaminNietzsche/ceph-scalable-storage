@@ -92,10 +92,14 @@ stored as `cur`.
   traps work the same and a memorised command line does not. The story card says the details changed, not
   which. A level can set `vary: host`, `vary: osd` or `vary: none`. Progress keeps its format (`ceph-drill`, `v: 1`).
 - **Free practice** (تمرین آزاد, the header button). One entry per fault type (`practice` in `drill.yaml`, a
-  name and a line in fa and en; the key is the first fault of a level that is not a flag). The practice
-  cluster is the first such level's cluster and faults with changed details, without story, hints, traps,
-  timer or score; the terminal labels each command `[read-only]`, `[fix]`, `[no effect]` or `[wrong]`.
-  Nothing is saved: rank, medals and records stay as they were.
+  name and a line in fa and en; the key is the first fault of a level that is not a flag). That first level
+  is the scenario that introduces the type. Every type stays visible in the picker, but a type is locked
+  until the player has solved its introducing scenario: if that scenario is already open on the ladder, the
+  lock names it (number and title, already visible there); if it is still ahead, the lock only says it
+  unlocks after a later scenario is solved, and does not name it. The picker never shows a scenario's
+  story, hints or fix. The practice cluster is that level's cluster and faults with changed details,
+  without story, hints, traps, timer or score; the terminal labels each command `[read-only]`, `[fix]`,
+  `[no effect]` or `[wrong]`. Nothing is saved: rank, medals and records stay as they were.
 
 The tests replay every level's fix, diagnose, root cause and traps on three variants, check that the
 memorised fix of the original does not solve a variant whose fix changed, and play every practice entry.
