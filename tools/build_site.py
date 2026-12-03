@@ -971,7 +971,7 @@ open(os.path.join(ASSETS, 'fonts', 'README.txt'), 'w', encoding='utf-8').write(
     'Vazirmatn (github.com/rastikerdar/vazirmatn), Inter (github.com/rsms/inter) and JetBrains Mono\n'
     '(github.com/JetBrains/JetBrainsMono) are subset copies licensed under the SIL Open Font License 1.1\n'
     '(openfontlicense.org). They are not covered by the book\'s CC BY-NC-SA 4.0 licence.\n')
-for f in ('site.css', 'site.js', 'game.js', 'ask.js', 'paths.js', 'cliref.js'):
+for f in ('site.css', 'site.js', 'game.js', 'ask.js', 'paths.js', 'cliref.js', 'drill.js', 'drill.css'):
     shutil.copy2(os.path.join(TPL, f), os.path.join(ASSETS, f))
 import render_badges  # noqa: E402  badge art: references/badges.yaml -> assets/badges.js (templates/site/badges.js renders it)
 render_badges.write_asset(ASSETS)
@@ -1058,6 +1058,7 @@ ICON['list'] = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 1
 ICON['flask'] = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5.6 9.6A1.6 1.6 0 0 0 5.8 21h12.4a1.6 1.6 0 0 0 1.4-2.4L14 9V3M7.2 15h9.6"/></svg>'
 ICON['route'] = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/></svg>'
 ICON['terminal'] = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5"/></svg>'
+ICON['monitor'] = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4M12 7v4M12 13.2v.1"/></svg>'
 GROUPS = [('front', S['front']), ('chapters', S['chapters']), ('appendices', S['appendices']), ('lists', S['lists'])]
 order = [None] + pages  # None = home
 
@@ -1095,6 +1096,9 @@ for _p in pages:
 # ---------------------------------------------------------------- learning data (cards, glossary) for review/quizzes
 GAMEY = yaml.safe_load(open(os.path.join(TPL, 'game.yaml'), encoding='utf-8'))
 GM = GAMEY[LANG]
+# the Ceph incident drill (templates/site/drill.yaml, drill.js): its own ranks and medals, separate from game.yaml
+DRILL = yaml.safe_load(open(os.path.join(TPL, 'drill.yaml'), encoding='utf-8'))
+DS = DRILL['strings'][LANG]
 PG_BY = {_p.slug: _p for _p in pages}
 # suggested reading paths (references/reading-paths.yaml): steps resolved to pages of this edition
 from booklib import readingpaths as RP  # noqa: E402
@@ -1251,6 +1255,7 @@ def sidebar(cur):
                f'<li class="game"><a class="sb-link app" href="badges.html"{acur("badges")}>{ICON["medal"]}<span>{esc(GM["s"]["gal_page"])}</span></a></li>'
                f'<li><a class="sb-link app" href="review.html"{acur("review")}>{ICON["cards"]}<span>{esc(GM["s"]["review_today"])}</span><span class="sb-due" data-due hidden></span></a></li>'
                f'<li><a class="sb-link app" href="lab.html"{acur("lab")}>{ICON["flask"]}<span>{esc(SIMY["lab_title"])}</span></a></li>'
+               f'<li><a class="sb-link app" href="drill.html"{acur("drill")}>{ICON["monitor"]}<span>{esc(DS["title"])}</span></a></li>'
                f'<li><a class="sb-link app" href="paths.html"{acur("paths")}>{ICON["route"]}<span>{esc(PS["paths_nav"])}</span></a></li>'
                f'<li><a class="sb-link app" href="cheatsheet.html"{acur("cheatsheet")}>{ICON["terminal"]}<span>{esc(S["cheatsheet_nav"])}</span></a></li></ul>')
     for g, label in GROUPS:
@@ -1412,12 +1417,16 @@ def emit(cur, main_html, title_text, desc=None, ld=None, og_img=None):
     slug = cur.slug if cur else 'index'
     has_sims = bool(getattr(cur, 'sims', None))
     head_extra = '<link rel="stylesheet" href="../assets/sims.css">' if has_sims or cur is None or slug == 'lab' else ''
+    if slug == 'drill':
+        head_extra += '<link rel="stylesheet" href="../assets/drill.css">'
     if 'class="katex"' in main_html:
         head_extra += '<link rel="stylesheet" href="../assets/katex/katex.min.css">'
     scripts_extra = '<script src="sim-data.js" defer></script>\n<script src="../assets/sims.js" defer></script>' if has_sims else ''
     scripts_extra += '\n<script src="paths-data.js" defer></script>\n<script src="../assets/paths.js" defer></script>'
     if slug == 'cli-reference':
         scripts_extra += '\n<script src="cli-ref-data.js" defer></script>\n<script src="../assets/cliref.js" defer></script>'
+    if slug == 'drill':
+        scripts_extra += '\n<script src="drill-data.js" defer></script>\n<script src="../assets/drill.js" defer></script>'
     for _n in dict.fromkeys(n for n in (getattr(cur, 'sims', None) or []) if n in SIM_LAZY):
         scripts_extra += f'\n<script src="sim-data-{_n}.js" defer></script>\n<script src="../assets/lab-{_n}.js" defer></script>'
     if cur is None:
@@ -1817,8 +1826,48 @@ LAB = AppPage('lab', SIMY['lab_title'])
 _cards = ''.join(lab_card(n, f'<small>{esc(SIMY["lab_in"])} {esc(UI["list_sep"].join((f"{UI["chapter_word"]} {loc(pg.chap)}" if pg.chap else pg.nav_text) for pg, _, _ in SIM_WHERE[n]))}</small>')
                  for n in SIM_NAMES)
 emit(LAB, f'<article class="content app app-lab" id="top"><header class="page-head"><h1>{esc(LAB.title_text)}</h1></header>'
-          f'<p class="lead">{esc(SIMY["lab_intro"])}</p><div class="lab-grid">{_cards}</div></article>', f'{LAB.title_text} · {BOOK}',
+          f'<p class="lead">{esc(SIMY["lab_intro"])}</p>'
+          f'<p class="call try"><a class="btn primary" href="drill.html">{ICON["monitor"]}{esc(DS["title"])} {ICON["arrow"]}</a> {esc(DS["intro"])}</p>'
+          f'<div class="lab-grid">{_cards}</div></article>', f'{LAB.title_text} · {BOOK}',
      seo.describe(SIMY['lab_intro']))
+
+
+def drill_data():
+    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (20 ranks, 10 medals, fa/en parity, hint links)."""
+    d = DRILL
+    if len(d['ranks']) != 20 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
+        sys.exit('build_site: drill.yaml needs 20 ranks, each with fa, en and abbr')
+    mids = [m['id'] for m in d['medals']]
+    if len(mids) != 10 or len(set(mids)) != 10:
+        sys.exit('build_site: drill.yaml needs 10 medals with unique ids')
+    if set(d['strings']['fa']) != set(d['strings']['en']):
+        sys.exit('build_site: drill.yaml strings differ between fa and en: ' + ', '.join(sorted(set(d['strings']['fa']) ^ set(d['strings']['en']))))
+    anchors = set(ids.values())
+    for i, lv in enumerate(d['levels'], 1):
+        if lv['id'] != i or i > 20:
+            sys.exit(f'build_site: drill.yaml level ids must run 1, 2, ... up to 20 (got {lv["id"]})')
+        refs = [h['ref'] for h in lv['hints']] + ([lv['story_ref']['ref']] if lv.get('story_ref') else [])
+        for ref in refs:
+            slug, _, anchor = ref.partition('#')
+            if (slug, anchor) not in anchors and not (anchor == '' and (slug, '') in anchors):
+                sys.exit(f'build_site: drill.yaml level {i}: "{ref}" is not a section of the {LANG} edition')
+        for k in ('title', 'story', 'debrief'):
+            if not (lv[k].get('fa') and lv[k].get('en')):
+                sys.exit(f'build_site: drill.yaml level {i}: {k} needs fa and en')
+        if any(not (x.get('fa') and x.get('en')) for x in lv['hints'] + lv['complaints']):
+            sys.exit(f'build_site: drill.yaml level {i}: every hint and complaint needs fa and en')
+    payload = {'lang': LANG, 'ranks': d['ranks'], 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels']}
+    open(os.path.join(LOUT, 'drill-data.js'), 'w', encoding='utf-8').write(
+        'window.__DRILL__=' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n')
+
+
+drill_data()
+DRILL_PAGE = AppPage('drill', DS['title'])
+emit(DRILL_PAGE, f'<article class="content app app-drill" id="top"><header class="page-head"><div class="eyebrow"><a href="lab.html">{esc(SIMY["lab_title"])}</a></div>'
+                 f'<h1>{esc(DS["title"])}</h1></header><p class="lead">{esc(DS["intro"])}</p>'
+                 f'<noscript><p class="call note">{esc(DS["noscript"])}</p></noscript>'
+                 f'<div id="drill-root" class="drill-root" aria-busy="true"></div></article>', f'{DS["title"]} · {BOOK}',
+     seo.describe(DS['intro']))
 for n in SIM_NAMES:
     _ap = AppPage(f'lab-{n}', SIMY[n + '_t'])
     _ap.sims = [n]
