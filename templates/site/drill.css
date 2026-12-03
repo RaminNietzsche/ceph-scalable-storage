@@ -153,7 +153,7 @@ html[lang="fa"] .dr-card, .dr-card[lang="fa"], [lang="fa"] > .dr-card { line-hei
 .dr-ranks { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: .5rem; counter-reset: rk; }
 .dr-ranks li { display: grid; grid-template-columns: 38px 1fr; column-gap: .55rem; align-items: center; border: 1px solid var(--card-line); background: var(--card); border-radius: 12px; padding: .45rem .65rem; font-size: .84rem; line-height: 1.5; }
 .dr-ranks li .dr-ins { grid-row: span 2; width: 38px; height: 38px; }
-.dr-ranks .dr-rn b { font-size: .9rem; } .dr-ranks .dr-rn small { margin-inline-start: .4rem; color: var(--fg-mute); font-family: var(--font-mono); font-size: .72rem; }
+.dr-ranks .dr-rn b { font-size: .9rem; } .dr-ranks .dr-rn small { margin: 0 .4rem; color: var(--fg-mute); font-family: var(--font-mono); font-size: .72rem; }
 .dr-ranks .dr-rs { color: var(--fg-mute); font-size: .76rem; }
 .dr-ranks li.locked { opacity: .55; }
 .dr-ranks li.won { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -192,3 +192,19 @@ html[data-theme="dark"] .dr-ranks li.won .dr-ins { stroke: #fbbf24; } html[data-
   .dr-scan { display: none; }
 }
 @media print { .dr-wrap { height: auto; } .dr-tabs, .dr-fs, .dr-lang, .dr-note { display: none; } }
+/* the scenarios of a rank, inside its ladder entry */
+.dr-ranks > li.built { grid-column: 1 / -1; }
+.dr-scen { grid-column: 1 / -1; list-style: none; margin: .45rem 0 .1rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .35rem; }
+.dr-ranks .dr-scen li { display: block; padding: 0; border: 0; background: none; border-radius: 0; opacity: 1; box-shadow: none; }
+.dr-pick { display: flex; align-items: center; gap: .55rem; inline-size: 100%; font: inherit; text-align: start; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); padding: .35rem .55rem; line-height: 1.4; }
+button.dr-pick { cursor: pointer; }
+button.dr-pick:hover, button.dr-pick:focus-visible { border-color: var(--accent); }
+.dr-scen li.won .dr-pick { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.dr-scen li[aria-current] .dr-pick { box-shadow: 0 0 0 2px var(--accent); }
+.dr-scen li.locked .dr-pick { opacity: .55; border-style: dashed; }
+.dr-sn { flex: none; inline-size: 1.7rem; block-size: 1.7rem; border-radius: 999px; display: inline-grid; place-items: center; background: var(--bg-soft); border: 1px solid var(--line); font-family: var(--font-mono); font-size: .74rem; }
+.dr-scen li.won .dr-sn { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dr-st { display: flex; flex-direction: column; min-inline-size: 0; }
+.dr-st b { font-size: .84rem; font-weight: 600; }
+.dr-st small { color: var(--fg-mute); font-size: .74rem; }
+.dr-failed h2 { color: #dc2626; }
