@@ -158,6 +158,9 @@ strings:
     prac_done: "کلاستر سالم شد (تمرین)"
     prac_nocount: "در درجه و مدال حساب نمی‌شود"
     prac_fault: "خرابی"
+    prac_lock: "هر نوع خرابی وقتی باز می‌شود که سناریوی مربوط به آن را حل کرده باشی."
+    prac_locked: "با حل سناریوی {n} ({t}) باز می‌شود"
+    prac_locked_later: "پس از حل یک سناریوی بعدی باز می‌شود."
   en:
     title: "Ceph incident drill"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
@@ -246,10 +249,15 @@ strings:
     prac_done: "The cluster is healthy (practice)"
     prac_nocount: "Does not count for rank or medals"
     prac_fault: "Fault"
+    prac_lock: "Each fault type unlocks when you solve the scenario that introduces it."
+    prac_locked: "Unlocks when you solve scenario {n}: {t}"
+    prac_locked_later: "Unlocks after a later scenario is solved."
 
 # Free practice: one entry per fault type the engine models (the key is the type of the first fault of
-# a level that is not a flag, plus ":<map_state>" when set). The practice cluster is that level's cluster
-# with changed details, without its story, hints or traps; nothing played there counts towards ranks or medals.
+# a level that is not a flag, plus ":<map_state>" when set). That first level is the scenario that
+# introduces the type; the type stays visible in the picker but is locked until that scenario is solved.
+# The practice cluster is that level's cluster with changed details, without its story, hints or traps;
+# nothing played there counts towards ranks or medals.
 practice:
   daemon_stopped:
     fa: {n: "سرویس متوقف", d: "یکی از سرویس‌های کلاستر متوقف شده است."}

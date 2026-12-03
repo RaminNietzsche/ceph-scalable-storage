@@ -2590,6 +2590,7 @@
     return v;
   }
   // free practice: one entry per fault type the engine models, played on the cluster of the first level that has it
+  // (that level introduces the type; the page keeps the type locked until the player has solved it)
   function practiceKey(level) {
     var fs = level.faults || [], f = fs.filter(function (x) { return x.type !== 'flag_set'; })[0] || fs[0];
     if (!f) return null;
@@ -2607,7 +2608,7 @@
       diagnose: [], root_cause: [], fix: v.fix, traps: [], hints: [], complaints: [], variant: v.variant };
   }
 
-  var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceTypes: practiceTypes, practiceLevel: practiceLevel };
+  var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceKey: practiceKey, practiceTypes: practiceTypes, practiceLevel: practiceLevel };
   if (typeof module === 'object' && module.exports) { module.exports = Core; return; }
   root.DrillCore = Core;
 })(typeof window !== 'undefined' ? window : this);
@@ -3071,16 +3072,27 @@
     pracBtn(); hud(); hints(true); feed(); medalsSec(); ladder();
     story(); $('dr-start').focus();
   }
+  // a type unlocks when its introducing scenario (the first level that has that fault) is solved
+  function pracOpen(x) { return isSolved(x.level.id); }
+  function pracLockNote(x) {
+    // the title is already on the ladder once the scenario is open; later scenarios are not named
+    return playable(x.level) ? S('prac_locked', { n: digits(x.level.id), t: L(x.level.title) }) : S('prac_locked_later');
+  }
   function showPracPick() {
     ovMode = 'ppick'; card();
     ov.innerHTML = '<div class="dr-card dr-pcard" role="dialog" aria-labelledby="dr-prac-h"><div class="dr-tag">' + esc(S('practice')) + '</div>' +
-      '<h2 id="dr-prac-h">' + esc(S('prac_title')) + '</h2><p>' + esc(S('prac_intro')) + '</p><h3>' + esc(S('prac_pick')) + '</h3><ul class="dr-pgrid">' +
-      PT.map(function (x) { return '<li><button type="button" data-prac="' + esc(x.key) + '"' + (x.key === pracKey ? ' aria-current="true"' : '') + '><b>' + esc(pracName(x.key)) + '</b><small>' + esc(pracDesc(x.key)) + '</small></button></li>'; }).join('') +
+      '<h2 id="dr-prac-h">' + esc(S('prac_title')) + '</h2><p>' + esc(S('prac_intro')) + '</p><p class="dr-meta">' + esc(S('prac_lock')) + '</p><h3>' + esc(S('prac_pick')) + '</h3><ul class="dr-pgrid">' +
+      PT.map(function (x) {
+        var open = pracOpen(x);
+        var body = '<b>' + esc(pracName(x.key)) + '</b><small>' + esc(pracDesc(x.key)) + '</small>' + (open ? '' : '<small class="dr-plock">' + esc(pracLockNote(x)) + '</small>');
+        if (open) return '<li' + (x.key === pracKey ? ' class="current"' : '') + '><button type="button" data-prac="' + esc(x.key) + '"' + (x.key === pracKey ? ' aria-current="true"' : '') + '>' + body + '</button></li>';
+        return '<li class="locked"><span aria-disabled="true">' + body + '</span></li>';
+      }).join('') +
       '</ul><div class="dr-res-act"><button type="button" class="btn" data-prac-exit>' + esc(S('prac_exit')) + '</button></div></div>';
   }
   function startPractice(key) {
     var it = PT.filter(function (x) { return x.key === key; })[0];
-    if (!it) return;
+    if (!it || !pracOpen(it)) return;
     clearInterval(timer); timer = null;
     pracKey = key; pracN++;
     level = Core.practiceLevel(it.level, pracN);
