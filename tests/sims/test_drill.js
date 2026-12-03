@@ -2,9 +2,11 @@
 /*
  * Tests for the Ceph incident drill (templates/site/drill.js, drill.yaml; `make check-sims`).
  * The level data is read through python3 + PyYAML (already needed by the build). Checks: the data
- * shape (20 ranks, 10 medals, fa/en parity), level 1 starts unhealthy with the fault the story describes,
- * the diagnostic commands show it, the fix brings the cluster to HEALTH_OK, wrong and invalid commands
- * are counted, and the score and medal rules hold.
+ * shape (20 ranks, 10 medals, fa/en parity, level ranks), level 1 starts unhealthy with the fault the story
+ * describes, the diagnostic commands show it, the fix brings the cluster to HEALTH_OK, wrong and invalid
+ * commands are counted, and the score and medal rules hold. Then every level: it does not start solved (nor
+ * solve itself), its fix list solves it in time, each trap counts as a wrong command, the read-only
+ * diagnostic commands do not, and a few traps that only hide a warning or destroy data behave as they should.
  */
 'use strict';
 const path = require('path');
@@ -70,8 +72,8 @@ r.exec('ceph orch daemon start osd.2');
 for (let t = 1; t <= 60; t++) r.tick(t);
 ok(!r.done, 'an OSD left out does not finish the level');
 r.exec('ceph osd in osd.2');
-r.tick(61);
-ok(r.done, 'marking it back in finishes the level');
+for (let t = 61; t <= 120 && !r.done; t++) r.tick(t);
+ok(r.done, 'marking it back in finishes the level (after the data moves back)');
 ok(!r.medals(null).includes('clean'), 'no clean medal after mistakes');
 r = new D.Run(L1); r.tick(0);
 r.tick(L1.time + 130);
@@ -90,6 +92,113 @@ r = new D.Run(L1); r.tick(0);
 eq(r.exec('ceph orch ps | grep stopped').out.split('\n').length, 1, 'grep filter');
 eq(D.complete('ceph orch daemon st').list.length, 2, 'completion lists start/stop');
 eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
+
+// ---------------------------------------------------------------- every level
+const RANK_OF = (n) => (n <= 6 ? 1 : n <= 12 ? 2 : n <= 18 ? 3 : 4);
+eq(data.levels.length, 20, 'twenty levels');
+eq(data.per_rank, 6, 'six scenarios planned per rank');
+data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
+const used = new Set();
+(require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted'].forEach((k) => used.add(k));
+used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
+function play(L) { const q = new D.Run(L); q.tick(0); return q; }
+function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
+function until(q, from, upto) { let t = from; while (!q.done && !q.failed && t < upto) q.tick(++t); return t; }
+data.levels.forEach((L) => {
+  const tag = `level ${L.id}`;
+  ok(L.traps && L.traps.length >= 2 && L.traps.every((t) => t.cmd && t.fa && t.en), `${tag} traps with fa and en`);
+  ok(L.fix && L.fix.length >= 1, `${tag} fix list`);
+  ok(L.hints.every((h) => h.ref_t && h.ref_t.fa && h.ref_t.en), `${tag} hint link titles in fa and en`);
+  let q = play(L);
+  ok(!q.done && !q.cluster.solved(), `${tag} does not start solved`);
+  until(q, 0, 40);
+  ok(!q.done, `${tag} does not solve itself`);
+  (L.diagnose || []).concat(L.root_cause || []).forEach((c) => {
+    const x = q.exec(sub(q, c === 'ceph crash info' ? 'ceph crash info <crash>' : c));
+    ok(x.cls === 'read' && !x.err, `${tag}: "${c}" is a read-only command (${x.cls})`);
+  });
+  eq(q.wrong, 0, `${tag} reading costs nothing`);
+  const cls = L.fix.map((c) => q.exec(sub(q, c)));
+  ok(cls.every((x) => !x.err), `${tag} fix commands run: ${cls.map((x) => x.cls)}`);
+  ok(cls.some((x) => x.cls === 'fix'), `${tag} the fix is recognised as a fix`);
+  until(q, 40, 40 + L.time);
+  ok(q.done && q.doneAt - 40 < L.time, `${tag} solved by its fix list (${q.doneAt})`);
+  eq(q.wrong, 0, `${tag} no wrong command on the clean path`);
+  eq(q.cluster.health().status, 'HEALTH_OK', `${tag} ends in HEALTH_OK`);
+  ok(q.rootCause && q.diagnosed, `${tag} diagnosis and root cause recognised`);
+  L.traps.forEach((t) => {
+    const w = play(L), x = w.exec(t.cmd);
+    ok(w.wrong === 1 && x.cls !== 'read', `${tag} trap "${t.cmd}" counts as wrong (${x.cls})`);
+  });
+  ok(play(L).cluster.health().checks.every((k) => k.summary && k.code), `${tag} health checks are well formed`);
+});
+const LV = (n) => data.levels[n - 1];
+// the medal for back-to-back solving
+r = play(LV(2)); r.exec('ceph osd unset noout'); until(r, 0, 60);
+ok(r.medals({ lastSolvedLevel: 1, lastInTime: true }).includes('streak'), 'streak medal after the previous scenario in time');
+ok(!r.medals({ lastSolvedLevel: 3, lastInTime: true }).includes('streak'), 'no streak medal out of order');
+// scenarios 17 and 18 are HEALTH_OK all along and end on their goal
+r = play(LV(17));
+eq(r.cluster.health().status, 'HEALTH_OK', 'level 17 starts in HEALTH_OK');
+ok(/5e2a91c3d7b4\s+vm-billing-01\s+USER/.test(r.exec('rbd trash ls rbd --long').out), 'trash ls --long shows the image');
+r.exec('rbd create rbd/vm-billing-01 --size 50G');
+ok(/\(17\) File exists/.test(r.exec('rbd trash restore rbd/5e2a91c3d7b4').out), 'restore over a new image of the same name fails');
+r.exec('rbd trash restore rbd/5e2a91c3d7b4 --image vm-billing-01-old'); until(r, 0, 10);
+ok(r.done && r.wrong === 2, 'restoring under another name still meets the goal (two wrong commands)');
+r = play(LV(17)); r.exec('rbd trash purge rbd'); r.tick(1);
+eq(r.failed, 'image_purged', 'purging the trash loses the image and ends the run');
+r = play(LV(18));
+eq(r.cluster.health().status, 'HEALTH_OK', 'level 18 starts in HEALTH_OK');
+ok(/"max_objects": 500000/.test(r.exec('radosgw-admin bucket stats --bucket=photos').out), 'bucket stats shows the quota');
+r.exec('radosgw-admin quota set --quota-scope=bucket --bucket=photos --max-objects=499000'); until(r, 0, 20);
+ok(!r.done, 'a lower bucket quota does not help');
+// traps that only hide the warning leave the level open
+r = play(LV(9)); r.exec('ceph config set global mon_warn_on_pool_no_redundancy false'); until(r, 0, 30);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done, 'level 9: muting the warning is not a fix');
+r = play(LV(16)); r.exec('ceph config set mon mon_osd_down_out_interval 10'); until(r, 0, 20);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 1, 'level 16: a short interval is not the default');
+r.exec('ceph config rm mon mon_osd_down_out_interval'); until(r, 20, 30);
+ok(r.done, 'level 16: removing the override solves it');
+r = play(LV(19)); r.exec('ceph config set mon mon_clock_drift_allowed 1'); until(r, 0, 20);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done, 'level 19: a looser limit is not a fix');
+r = play(LV(8)); r.exec('ceph config set osd osd_deep_scrub_interval 31536000'); r.exec('ceph osd unset noscrub'); r.exec('ceph osd unset nodeep-scrub'); until(r, 0, 120);
+ok(!r.done, 'level 8: a year-long deep-scrub interval keeps the level open');
+// irreversible traps and recoverable mistakes
+r = play(LV(15)); r.exec('ceph orch osd rm 4'); until(r, 0, 30);
+eq(r.failed, 'osd_removed', 'removing osd.4 ends the run');
+r = play(LV(6)); r.exec('ceph orch rm rgw.s3'); r.tick(3);
+r.exec('ceph orch apply rgw s3 --placement="node2 node3" --port=8080'); until(r, 3, 60);
+ok(r.done && r.wrong === 1, 'level 6: a removed rgw service can be applied again');
+r = play(LV(5)); r.exec('ceph mon remove node3'); until(r, 0, 80);
+ok(r.done && r.wrong === 1, 'level 5: cephadm redeploys a removed mon');
+r = play(LV(11)); r.exec('ceph fs fail cephfs'); r.exec('ceph orch daemon start mds.cephfs.node1.tvzqhe'); until(r, 0, 30);
+ok(!r.done, 'level 11: a failed file system stays down');
+r.exec('ceph fs set cephfs joinable true'); until(r, 30, 60);
+ok(r.done, 'level 11: joinable again brings rank 0 back');
+r = play(LV(13));
+ok(!/client:/.test(r.exec('ceph -s').out) && /pauserd,pausewr flag\(s\) set/.test(r.exec('ceph health').out), 'level 13: no client I/O while paused');
+r.exec('ceph osd unpause');
+ok(/client:/.test(r.exec('ceph -s').out), 'level 13: I/O flows again after unpause');
+r = play(LV(14));
+ok(/node2\s+10\.0\.0\.12\s+Maintenance/.test(r.exec('ceph orch host ls').out), 'level 14: host ls shows maintenance');
+r.exec('ceph osd unset-group noout node2'); until(r, 0, 20);
+ok(!r.done && r.wrong === 1, 'level 14: dropping the group flag does not end maintenance');
+r = play(LV(7));
+ok(/remapped\+backfill_wait/.test(r.exec('ceph pg ls remapped').out), 'level 7: PGs wait for backfill');
+r.exec('ceph osd unset nobackfill'); until(r, 0, 40);
+ok(!r.done, 'level 7: norebalance still holds the misplaced PGs');
+r = play(LV(10)); r.exec('ceph mon enable-msgr2');
+ok(/\[v2:10\.0\.0\.11:3300\/0,v1:10\.0\.0\.11:6789\/0\] mon\.node1/.test(r.exec('ceph mon dump').out), 'level 10: mon dump after enable-msgr2');
+r = play(LV(20));
+ok(/max bytes  : 200 GiB/.test(r.exec('ceph osd pool get-quota backups').out), 'level 20: get-quota');
+ok(/set-quota max_bytes = 429496729600 for pool backups/.test(r.exec('ceph osd pool set-quota backups max_bytes 400G').out), 'level 20: set-quota with a unit');
+r = play(LV(12));
+ok(/rgw\.s3\s+\?:8080\s+0\/2/.test(r.exec('ceph orch ls rgw').out), 'level 12: rgw.s3 is 0/2 while paused');
+r = play(LV(4));
+ok(/RECENT_CRASH/.test(r.exec('ceph health detail').out) && /\*$/m.test(r.exec('ceph crash ls-new').out), 'level 4: crash ls-new marks the new report');
+r.exec('ceph crash prune 0'); r.tick(1);
+ok(r.wrong === 1 && !r.cluster.crashes.length, 'level 4: prune 0 deletes the report unread');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
