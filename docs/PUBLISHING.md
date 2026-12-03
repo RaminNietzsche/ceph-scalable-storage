@@ -10,6 +10,7 @@ This file is the checklist for running the book's public repository
 | `.github/workflows/ci.yml` | push to `main`, pull request, manual | `make check`; builds the web edition with `SITE_URL=https://book.ceph-s3.ir`, runs `make check-site` and deploys `build/site` to GitHub Pages with `actions/deploy-pages` (pushes to `main` only); builds the PDFs, EPUB, DOCX and single-file HTML as workflow artifacts |
 | `.github/workflows/release.yml` | tag `v*` (or manual with an existing tag) | checks that the tag matches the book version (`tools/check_publish.py --tag`), builds PDF, EPUB, DOCX and single-file HTML for both editions and attaches them, with `SHA256SUMS.txt`, to a GitHub Release whose notes are the version's CHANGELOG section; then notifies confirmed newsletter subscribers when `MAIL_HOOK_KEY` is set |
 | `.github/workflows/preview.yml` | pull request | builds the web edition and, when `CLOUDFLARE_API_TOKEN` is set, uploads it to the `ceph-book-preview` Cloudflare Pages project and comments the `pages.dev` URL on the PR |
+| `.github/workflows/drill-subdomain.yml` | push to `lab-simulator`, or manual | builds the web edition and, when `CLOUDFLARE_API_TOKEN` is set, deploys it to the `ceph-drill` Worker at https://drill.ceph-s3.ir; does not deploy to GitHub Pages |
 | `.github/workflows/weekly.yml` | Mondays 06:00 UTC, or manual | report-only: lychee on external links (`lychee.toml`), and `tools/check_ceph_commands.py`, which checks every Ceph command line in the book against the Ceph source of main and of the release branches its badges name (allowlist: `tools/ceph-commands-allowlist.yaml`); opens or updates a `ci-report` issue |
 | `.github/workflows/ci.yml` (`translation-pr`) | pull request | warns when `content/fa` changes without the matching `content/en` path (non-blocking annotations) |
 
@@ -176,6 +177,24 @@ The Cloudflare MCP used to maintain this repository cannot create Pages projects
 The first successful deploy creates the `ceph-book-preview` project automatically.
 Do not point a custom domain at this project; production stays on GitHub Pages at
 https://book.ceph-s3.ir.
+
+
+## The lab-simulator branch on drill.ceph-s3.ir
+
+`.github/workflows/drill-subdomain.yml` runs on pushes to the `lab-simulator` branch (and manually).
+It builds `build/site`, checks it, and deploys it with Wrangler to the assets-only Worker
+`ceph-drill` (`infra/drill-lab/wrangler.jsonc`). That Worker has the custom domain
+`drill.ceph-s3.ir`; Cloudflare creates the DNS record and the certificate on the first deploy.
+The drill pages are `https://drill.ceph-s3.ir/fa/drill.html` and `https://drill.ceph-s3.ir/en/drill.html`.
+
+This workflow does not deploy to GitHub Pages. `main` and https://book.ceph-s3.ir are unchanged.
+The build keeps `SITE_URL=https://book.ceph-s3.ir`, so canonical, hreflang and sitemap URLs still
+name the production host. The GitHub Pages `CNAME` file is removed from the upload.
+
+The deploy step needs the repository secret `CLOUDFLARE_API_TOKEN` with **Account — Workers Scripts — Edit**
+on account `53895845b7cfe401510ca1843235f3fc`. Without the secret the job builds the site and the
+job summary says the upload was skipped. The Cloudflare connection used to maintain this repository
+can start a Workers asset upload, but GitHub Actions needs its own token.
 
 ## Search engines
 

@@ -1,0 +1,18 @@
+// Assets-only Worker that serves the web edition built from the lab-simulator branch
+// at https://drill.ceph-s3.ir. Production stays on GitHub Pages at https://book.ceph-s3.ir.
+// Deployed by .github/workflows/drill-subdomain.yml.
+{
+  "name": "ceph-drill",
+  "compatibility_date": "2026-12-03",
+  "workers_dev": true,
+  "assets": {
+    "directory": "../../build/site",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    {
+      "pattern": "drill.ceph-s3.ir",
+      "custom_domain": true
+    }
+  ]
+}

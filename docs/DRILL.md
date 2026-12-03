@@ -120,3 +120,10 @@ Append an entry to `levels` in `drill.yaml` with the next `id`. A level gives:
   is `<page slug>#<section id>`; the build stops if it does not resolve in either edition.
 
 The tests play every level from its data: it must not start solved or solve itself, its `fix` must solve it in time without a wrong command, every trap must count as wrong, and the `diagnose` and `root_cause` commands must be read-only. Add special rules of a new level (a trap that hides a warning, a trap that ends the run) to `tests/sims/test_drill.js`.
+
+## Branch subdomain
+
+The `lab-simulator` branch is published at https://drill.ceph-s3.ir by
+`.github/workflows/drill-subdomain.yml` (see `docs/PUBLISHING.md`). It is separate from the
+production site at https://book.ceph-s3.ir, which is deployed from `main` only.
+

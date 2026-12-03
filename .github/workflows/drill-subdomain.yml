@@ -1,0 +1,94 @@
+# Publish the lab-simulator branch on https://drill.ceph-s3.ir (Cloudflare Workers
+# static assets). This never deploys to GitHub Pages and never touches main.
+# Needs repository secret CLOUDFLARE_API_TOKEN (Account: Workers Scripts — Edit).
+# Without it the job still builds and checks the site, and the summary says what
+# remains to be configured.
+name: drill-subdomain
+
+on:
+  push:
+    branches: [lab-simulator]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drill-subdomain
+  cancel-in-progress: false
+
+env:
+  PUPPETEER_SKIP_DOWNLOAD: "true"
+  # Canonical, hreflang and sitemap URLs stay on the production host, so this
+  # copy does not compete with https://book.ceph-s3.ir in search results.
+  SITE_URL: https://book.ceph-s3.ir
+  DRILL_HOST: drill.ceph-s3.ir
+  CF_WORKER: ceph-drill
+  CF_ACCOUNT_ID: "53895845b7cfe401510ca1843235f3fc"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    env:
+      # The secrets context is not allowed in a step's if:, so expose only
+      # whether the token is set and test that instead.
+      HAS_CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install AVIF encoder
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libavif-bin
+      - name: Cache encoded AVIF figures
+        uses: actions/cache@v4
+        with:
+          path: build/avif-cache
+          key: avif-s6-q45-${{ hashFiles('figures/**/*.png') }}
+          restore-keys: avif-s6-q45-
+      - name: Install tools
+        run: |
+          pip install -r requirements.txt
+          npm install --no-audit --no-fund
+      - name: Build and check the web edition
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          CNAME: ""
+        run: |
+          mkdir -p build && touch build/.figures.stamp
+          make site
+          make check-site
+          python3 tools/check_avif.py --site build/site --require
+          rm -f build/site/CNAME
+          test -f build/site/fa/drill.html
+          test -f build/site/en/drill.html
+      - name: Deploy to Cloudflare
+        id: deploy
+        if: env.HAS_CF_TOKEN == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ env.CF_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 deploy --config infra/drill-lab/wrangler.jsonc | tee /tmp/drill-deploy.txt
+          echo "status=deployed" >> "$GITHUB_OUTPUT"
+      - name: Report
+        env:
+          DEPLOY_STATUS: ${{ steps.deploy.outputs.status }}
+        run: |
+          if [ "$DEPLOY_STATUS" = "deployed" ]; then
+            {
+              echo "Deployed the \`${{ github.ref_name }}\` branch to https://${DRILL_HOST}/fa/drill.html and https://${DRILL_HOST}/en/drill.html."
+              echo
+              echo "Production at https://book.ceph-s3.ir is unchanged."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "The site was built but not uploaded."
+              echo
+              echo "Add a repository secret \`CLOUDFLARE_API_TOKEN\` with **Account — Workers Scripts — Edit** on account \`${CF_ACCOUNT_ID}\`. The first deploy creates the \`${CF_WORKER}\` Worker and attaches \`${DRILL_HOST}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
