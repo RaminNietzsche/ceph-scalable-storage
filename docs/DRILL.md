@@ -11,8 +11,8 @@ game on a simulated cluster. It runs entirely in the browser: no real cluster, n
 | `templates/site/drill.js` | `DrillCore` (cluster model, shell, scoring; no DOM) and the page |
 | `templates/site/drill.css` | the monitor, terminal, HUD, hint and message boxes, medals, rank ladder |
 | `tools/build_site.py` | checks `drill.yaml`, writes `<lang>/drill-data.js`, emits `drill.html` |
-| `tests/sims/test_drill.js` | `make check-sims`: data shape, the rules of level 1, and every level's start, fix and traps |
-| `tools/shoot_site.py --drill-only` | headless run of the page in fa and en (level 1, then scenarios 7, 17, 19, 20, 22, 24 and 30, the promotions after 24 and 30 and the scenario list), with screenshots |
+| `tests/sims/test_drill.js` | `make check-sims`: data shape, the rules of level 1, every level's start, fix and traps (also on three replay variants of each), the command review and free practice |
+| `tools/shoot_site.py --drill-only` | headless run of the page in fa and en (level 1, then scenarios 7, 17, 19, 20, 22, 24 and 30, the promotions after 24 and 30 and the scenario list; then the command review, a replay with changed details and free practice), with screenshots |
 
 ## How a level plays
 
@@ -77,6 +77,28 @@ Progress is kept in `localStorage` under `ceph-drill` (format `v: 1`, unchanged)
 book's `book-progress` record, so the 12 levels and 52 badges of the reading game are not affected.
 A save from the one-level version keeps its level 1 record and its rank; the current scenario is
 stored as `cur`.
+
+## Review, replays and free practice
+
+- **Command review.** The result card (and the failure card, opened) lists every command that counted, each
+  marked *diagnosis* (read-only), *fix*, *no effect* (a change that changed nothing that matters) or *wrong*
+  (a trap shows its note). It only lists what the player typed, so it gives nothing of an unsolved level away;
+  `help`, `clear` and commands after the end are not listed (`Run.review()`).
+- **Replay with changed details.** The first play of a scenario is the catalog version. When a solved scenario is
+  played again, `DrillCore.vary(level, n)` (n = the scenario's play count) changes one surface detail: if the
+  faults name an OSD that already exists, its id swaps with an OSD on another host; otherwise the host names
+  rotate (`node1 -> node2 -> node3 -> node1`, addresses follow). Every string (story, hints, debrief,
+  complaints, fix, diagnose, root cause, traps) and every OSD field follows, so the level, its medals and its
+  traps work the same and a memorised command line does not. The story card says the details changed, not
+  which. A level can set `vary: host`, `vary: osd` or `vary: none`. Progress keeps its format (`ceph-drill`, `v: 1`).
+- **Free practice** (تمرین آزاد, the header button). One entry per fault type (`practice` in `drill.yaml`, a
+  name and a line in fa and en; the key is the first fault of a level that is not a flag). The practice
+  cluster is the first such level's cluster and faults with changed details, without story, hints, traps,
+  timer or score; the terminal labels each command `[read-only]`, `[fix]`, `[no effect]` or `[wrong]`.
+  Nothing is saved: rank, medals and records stay as they were.
+
+The tests replay every level's fix, diagnose, root cause and traps on three variants, check that the
+memorised fix of the original does not solve a variant whose fix changed, and play every practice entry.
 
 ## The model
 
