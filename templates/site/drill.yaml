@@ -3,12 +3,17 @@
 # The terminal, the commands and their output are English in both editions; the story, the hints,
 # the complaints and the debrief are written in both languages and the reader picks one on the page.
 #
-# Adding a level: append an entry to `levels` (id = its rank number, 1..20). The cluster model in
-# drill.js reads `cluster` (hosts, OSDs, pools) and applies `faults`; a level is solved when the
-# model reports HEALTH_OK with every OSD up and in. Hint `ref` is "<page slug>#<section id>" and
-# must resolve in both editions (tools/build_site.py stops the build otherwise).
+# Adding a level: append an entry to `levels` (ids run 1, 2, 3, ...; `rank` is the rank it belongs to,
+# 1..20, never lower than the level before it). The cluster model in drill.js reads `cluster` (hosts,
+# OSDs, pools, services, buckets, ...) and applies `faults`; a level is solved when the model reports
+# HEALTH_OK with every OSD up and in, every daemon running, no PG remapped, every fault really fixed
+# (not only hidden from ceph health) and the optional `goal` met. `fix` is the shortest solution (the
+# tests replay it) and `traps` are changes that count as wrong commands. Hint `ref` is
+# "<page slug>#<section id>" and must resolve in both editions (tools/build_site.py stops the build otherwise).
 
-# 20 ranks, lowest first; level n promotes the player to rank n.
+# 20 ranks, lowest first; a rank is earned when every built scenario of it (and of the ranks below) is solved.
+# Each rank is planned with `per_rank` scenarios; the ladder shows how many are still to come.
+per_rank: 6
 ranks:
   - {fa: "سرباز", en: "Private", abbr: "PVT"}
   - {fa: "سرباز دوم", en: "Private Second Class", abbr: "PV2"}
@@ -124,6 +129,16 @@ strings:
     time_label: "زمان حل"
     to_terminal: "برگشت به ترمینال"
     min_sec: "{m}:{s}"
+    scen_locked: "اول سناریوی قبلی را حل کن"
+    next: "سناریوی بعدی"
+    more_soon: "{n} سناریوی دیگر به‌زودی"
+    rank_progress: "{a} از {b} حل شده"
+    switch_confirm: "این دور نیمه‌کاره رها شود و سناریوی دیگری باز شود؟"
+    failed: "حادثه بدتر شد"
+    failed_note: "این دور دیگر تمام‌شدنی نیست؛ سناریو را از نو شروع کن."
+    lost_image_purged: "ایمیج داخل سطل زباله برای همیشه پاک شد و داده‌اش از دست رفت."
+    lost_osd_removed: "یک OSD از کلاستر حذف شد، در حالی که این سناریو به آن نیاز داشت."
+    lost_pool_deleted: "یک pool همراه با داده‌هایش حذف شد."
   en:
     title: "Ceph incident drill"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
@@ -183,9 +198,20 @@ strings:
     time_label: "Solved in"
     to_terminal: "Back to the terminal"
     min_sec: "{m}:{s}"
+    scen_locked: "Solve the previous scenario first"
+    next: "Next scenario"
+    more_soon: "{n} more coming soon"
+    rank_progress: "{a} of {b} solved"
+    switch_confirm: "Leave this run unfinished and open another scenario?"
+    failed: "The incident got worse"
+    failed_note: "This run cannot be finished any more; start the scenario again."
+    lost_image_purged: "The image in the trash was purged for good and its data is gone."
+    lost_osd_removed: "An OSD was removed from the cluster while this scenario needed it."
+    lost_pool_deleted: "A pool was deleted together with its data."
 
 levels:
   - id: 1
+    rank: 1
     time: 300          # seconds before the users start complaining
     record: 90         # the "Time record" medal
     par: 3             # the "Fewest commands" medal: commands typed, fix included
@@ -208,6 +234,10 @@ levels:
       - {type: daemon_stopped, daemon: osd.2}
     diagnose: ["ceph health detail", "ceph osd tree"]
     root_cause: ["ceph orch ps"]
+    fix: ["ceph orch daemon start osd.2"]
+    traps:
+      - {cmd: "ceph osd out 2", fa: "داده‌ها را بی‌دلیل جابه‌جا می‌کند.", en: "Moves data for no reason."}
+      - {cmd: "ceph orch daemon restart osd.0", fa: "یک OSD سالم را از کار می‌اندازد.", en: "Takes a healthy OSD offline."}
     title:
       fa: "شیفت شب: یک OSD خاموش"
       en: "Night shift: one OSD is down"
@@ -236,3 +266,1085 @@ levels:
     debrief:
       fa: "سرویس `osd.2` روی `node2` متوقف شده بود. OSD از کلاستر down شد ولی هنوز in بود، پس PGهایی که یک نسخه‌شان روی آن بود با دو نسخه به کار ادامه دادند (undersized و degraded) و داده‌ای از دست نرفت. با راه‌اندازی دوباره‌ی سرویس، OSD برگشت، نسخه‌های جاافتاده بازیابی شدند و کلاستر به HEALTH_OK رسید. اگر OSD زودتر out می‌شد، کلاستر به جای بازیابی کوتاه، داده‌ها را جابه‌جا می‌کرد."
       en: "The `osd.2` service on `node2` had stopped. The OSD went down but stayed in, so the PGs with a copy on it kept serving from two copies (undersized and degraded) and no data was lost. Starting the service brought the OSD back, the missing copies were recovered and the cluster returned to HEALTH_OK. Had the OSD been marked out, the cluster would have moved data instead of running a short recovery."
+
+  - id: 2
+    rank: 1
+    time: 300
+    record: 90
+    par: 3
+    host: node1
+    clock: "08:15"
+    cluster:
+      fsid: "5a290e0c-be27-4184-8409-1d9b66415099"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 11
+      down_for: 26000
+    faults:
+      - {type: flag_set, flag: noout}
+    diagnose: ["ceph health detail"]
+    root_cause: ["ceph osd dump"]
+    fix: ["ceph osd unset noout"]
+    traps:
+      - {cmd: "ceph osd set nodown", fa: "پرچم خطرناک دیگری اضافه می‌کند.", en: "Adds another, more dangerous flag."}
+      - {cmd: "ceph orch restart osd", fa: "همه‌ی OSDها را بی‌دلیل ری‌استارت می‌کند.", en: "Restarts every OSD for nothing."}
+    title:
+      fa: "پرچمی که جا ماند"
+      en: "The flag that was left behind"
+    story:
+      fa: "ساعت ۰۸:۱۵ صبح است. دیشب تیم سخت‌افزار یک کارت شبکه را عوض کرده و رفته. همه‌چیز کار می‌کند، ولی داشبورد هنوز زرد است. ببین چه چیزی سر جایش برنگشته."
+      en: "It's 08:15 AM. Last night the hardware team swapped a network card and went home. Everything works, but the dashboard is still yellow. Find what was not put back."
+    story_ref: {ref: "17-troubleshooting#sec-17-2-1", fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: داشبورد از دیشب زرد است، چرا؟", en: "Shift lead: the dashboard has been yellow since last night, why?"}
+      - {who: "audit", fa: "تیم ممیزی: هشدار باز روی کلاستر تولید قابل قبول نیست.", en: "Audit: an open warning on the production cluster is not acceptable."}
+    hints:
+      - fa: "هشدار `OSDMAP_FLAGS` یعنی یک پرچم سراسری روی نقشه‌ی OSD گذاشته شده."
+        en: "An `OSDMAP_FLAGS` warning means a cluster-wide flag is set on the OSD map."
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+      - fa: "ببین `noout` چه کاری می‌کند و چرا هنگام تعمیر گذاشته می‌شود."
+        en: "Read what `noout` does and why it is set during maintenance."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "تعمیر تمام شده. پرچم را با `ceph osd unset noout` بردار."
+        en: "The work is done. Remove the flag with `ceph osd unset noout`."
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+    debrief:
+      fa: "`noout` برای تعمیر کوتاه درست است، ولی باید بلافاصله بعد از کار برداشته شود؛ وگرنه یک خرابی واقعی بی‌صدا می‌ماند و داده با نسخه‌های کمتر زندگی می‌کند."
+      en: "`noout` is right for short maintenance but must be removed right after; otherwise a real failure stays silent and data lives with fewer copies."
+
+  - id: 3
+    rank: 1
+    time: 300
+    record: 90
+    par: 3
+    host: node1
+    clock: "10:40"
+    cluster:
+      fsid: "6ed91dda-9ee7-49ee-8425-56fd82f3498d"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: vms, pgs: 16, size: 3, min_size: 2, objects: 220}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 13
+    faults:
+      - {type: pool_app_missing, pool: vms, app: rbd}
+    diagnose: ["ceph health detail"]
+    root_cause: ["ceph osd pool ls detail"]
+    fix: ["ceph osd pool application enable vms rbd"]
+    traps:
+      - {cmd: "ceph osd pool delete vms vms --yes-i-really-really-mean-it", fa: "pool همکار را پاک می‌کند.", en: "Deletes your colleague's pool."}
+      - {cmd: "ceph osd pool application enable vms rgw", fa: "برچسب اشتباه؛ این pool برای دیسک ماشین است.", en: "Wrong label; this pool holds VM disks."}
+    title:
+      fa: "استخر بی‌برچسب"
+      en: "A pool without a label"
+    story:
+      fa: "ساعت ۱۰:۴۰ است. همکارت برای ماشین‌های مجازی تازه یک pool به اسم `vms` ساخته و رفته ناهار. حالا کلاستر هشدار می‌دهد. پیش از برگشتنش درستش کن."
+      en: "It's 10:40. A colleague created a pool called `vms` for the new virtual machines and went to lunch. Now the cluster warns. Fix it before they are back."
+    story_ref: {ref: "01-introduction-and-first-cluster#sec-01-4-4", fa: "فصل ۱ · Pool: واحد سیاست‌گذاری", en: "Chapter 1 · Pool: the unit of policy"}
+    complaints:
+      - {who: "devops", fa: "دواپس: اسکریپت ساخت ماشین روی این هشدار گیر می‌کند.", en: "DevOps: our VM provisioning script stops on this warning."}
+      - {who: "on-call", fa: "مدیر شیفت: کلاستر را سبز می‌خواهم.", en: "Shift lead: I want the cluster green."}
+    hints:
+      - fa: "هر pool باید بگوید مال کدام برنامه است: rbd، rgw یا cephfs."
+        en: "Every pool should say which application it serves: rbd, rgw or cephfs."
+        ref: "01-introduction-and-first-cluster#sec-01-4-4"
+        ref_t: {fa: "فصل ۱ · Pool: واحد سیاست‌گذاری", en: "Chapter 1 · Pool: the unit of policy"}
+      - fa: "`ceph osd pool ls detail` نشان می‌دهد کدام pool برنامه ندارد."
+        en: "`ceph osd pool ls detail` shows which pool has no application."
+        ref: "01-introduction-and-first-cluster#sec-01-9-1"
+        ref_t: {fa: "فصل ۱ · pool، شیء و rados", en: "Chapter 1 · Pools, objects and rados"}
+      - fa: "با `ceph osd pool application enable vms rbd` برچسب را بگذار."
+        en: "Set the label with `ceph osd pool application enable vms rbd`."
+        ref: "02-block-device-rbd#sec-02-4-1"
+        ref_t: {fa: "فصل ۲ · ساختن image", en: "Chapter 2 · Creating an image"}
+    debrief:
+      fa: "برچسب برنامه جلوی استفاده‌ی اشتباه از pool را می‌گیرد و ابزارهایی مثل `rbd pool init` آن را خودکار می‌گذارند. هشدار تا گذاشتن برچسب درست می‌ماند."
+      en: "The application tag guards a pool against the wrong use; tools such as `rbd pool init` set it for you. The warning stays until the right tag is set."
+
+  - id: 4
+    rank: 1
+    time: 300
+    record: 90
+    par: 4
+    host: node1
+    clock: "07:05"
+    cluster:
+      fsid: baf949e2-8590-4fa6-8c58-7f0df1b1a194
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, mgr: xkqzpt}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], mgr: ruvwyb}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 17
+    faults:
+      - {type: recent_crash, daemon: mgr.node2.ruvwyb, uuid: "9a1f6c2e-5b7d-4e1a-8c2f-0d3e4b5a6c71", ago: 26600}
+    diagnose: ["ceph crash ls-new", "ceph crash info"]
+    root_cause: ["ceph orch ps --daemon-type mgr"]
+    fix: ["ceph crash ls-new", "ceph crash info <crash>", "ceph crash archive <crash>"]
+    traps:
+      - {cmd: "ceph mgr fail", fa: "MGR فعال سالم را بی‌دلیل جابه‌جا می‌کند.", en: "Fails over a healthy active MGR for nothing."}
+      - {cmd: "ceph crash prune 0", fa: "همه‌ی گزارش‌ها را پیش از خواندن پاک می‌کند.", en: "Deletes every report before anyone reads it."}
+    title:
+      fa: "گزارش خرابی دیشب"
+      en: "Last night's crash report"
+    story:
+      fa: "ساعت ۰۷:۰۵ است. یک MGR دیشب از کار افتاده و systemd خودش آن را دوباره بالا آورده. همه‌چیز کار می‌کند ولی هشدار مانده. علت را بخوان و پرونده را ببند."
+      en: "It's 07:05. A MGR died last night and systemd brought it back by itself. Everything works but a warning remains. Read the cause and close the case."
+    story_ref: {ref: "17-troubleshooting#sec-17-2-1", fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: گزارش خرابی را خواندی؟ چه بود؟", en: "Shift lead: did you read the crash report? What was it?"}
+      - {who: "audit", fa: "ممیزی: هشدار باز بدون توضیح نماند.", en: "Audit: no open warning without an explanation."}
+    hints:
+      - fa: "`RECENT_CRASH` یعنی گزارش خرابی‌ای که هنوز کسی بایگانی‌اش نکرده."
+        en: "`RECENT_CRASH` means a crash report nobody has archived yet."
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+      - fa: "`ceph crash ls-new` و `ceph crash info` جزئیات را نشان می‌دهند."
+        en: "`ceph crash ls-new` and `ceph crash info` show the details."
+        ref: "20-monitoring#sec-20-9"
+        ref_t: {fa: "فصل ۲۰ · log و رویدادها", en: "Chapter 20 · Logs and events"}
+      - fa: "بعد از خواندن، با `ceph crash archive <id>` بایگانی کن."
+        en: "After reading it, archive it with `ceph crash archive <id>`."
+        ref: "20-monitoring#sec-20-9"
+        ref_t: {fa: "فصل ۲۰ · log و رویدادها", en: "Chapter 20 · Logs and events"}
+    debrief:
+      fa: "هشدار خرابی دو هفته می‌ماند تا کسی آن را ببیند. بایگانی بدون خواندن، نشانه‌ی خرابی تکرارشونده را پنهان می‌کند؛ اول بخوان، بعد بایگانی کن."
+      en: "A crash warning stays for two weeks so someone notices. Archiving without reading hides a repeating failure; read first, archive second."
+
+  - id: 5
+    rank: 1
+    time: 300
+    record: 90
+    par: 3
+    host: node1
+    clock: "03:20"
+    cluster:
+      fsid: "9abb7e07-eb0a-4e1f-8552-cd122c21966e"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 19
+      down_for: 540
+    faults:
+      - {type: daemon_stopped, daemon: mon.node3}
+    diagnose: ["ceph health detail", "ceph mon stat"]
+    root_cause: ["ceph orch ps --daemon-type mon"]
+    fix: ["ceph orch daemon start mon.node3"]
+    traps:
+      - {cmd: "ceph orch daemon stop mon.node2", fa: "quorum را از دست می‌دهی و کل کلاستر می‌ایستد.", en: "Quorum is lost and the whole cluster stops."}
+      - {cmd: "ceph mon remove node3", fa: "MON را به جای راه‌اندازی، حذف می‌کند.", en: "Removes the MON instead of starting it."}
+    title:
+      fa: "یکی از سه نگهبان"
+      en: "One of the three guards"
+    story:
+      fa: "ساعت ۰۳:۲۰ بامداد است. هشدار آمده که یکی از MONها در quorum نیست. کلاستر هنوز کار می‌کند، ولی با از دست رفتن یک MON دیگر همه‌چیز می‌ایستد."
+      en: "It's 03:20 AM. An alert says one MON is out of quorum. The cluster still works, but losing one more MON would stop everything."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: با دو MON زندگی نکن، زود درستش کن.", en: "Shift lead: don't live on two MONs, fix it quickly."}
+      - {who: "monitoring", fa: "پایش: هشدار quorum ناقص هنوز باز است.", en: "Monitoring: the degraded-quorum alert is still open."}
+    hints:
+      - fa: "خط `out of quorum` نام MON غایب را می‌گوید."
+        en: "The `out of quorum` line names the missing MON."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "با سه MON، quorum به دو رأی نیاز دارد؛ حاشیه‌ی امنیتت صفر است."
+        en: "With three MONs, quorum needs two votes; you have no margin left."
+        ref: "08-under-the-hood#sec-08-5-2"
+        ref_t: {fa: "فصل ۸ · دسترس‌پذیری MONها", en: "Chapter 8 · MON availability"}
+      - fa: "`ceph orch daemon start mon.node3`."
+        en: "`ceph orch daemon start mon.node3`."
+        ref: "07-cluster-operations#sec-07-2-2"
+        ref_t: {fa: "فصل ۷ · شروع، توقف و راه‌اندازی مجدد", en: "Chapter 7 · Start, stop and restart"}
+    debrief:
+      fa: "MONها با Paxos رأی‌گیری می‌کنند و اکثریت لازم دارند. یک MON از سه رفتن، کلاستر را نمی‌خواباند ولی هیچ حاشیه‌ای باقی نمی‌گذارد."
+      en: "MONs vote with Paxos and need a majority. Losing one of three does not stop the cluster but leaves no margin at all."
+
+  - id: 6
+    rank: 1
+    time: 360
+    record: 110
+    par: 3
+    host: node1
+    clock: "09:30"
+    cluster:
+      fsid: "8c91efa0-f4d8-4c07-8f29-e80d7ab9cd9d"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 209, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 38, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 6120, app: rgw}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 23
+      down_for: 1500
+      rgw: {service: s3, port: 8080, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+    faults:
+      - {type: daemon_failed, daemon: rgw.s3.node2.kqzvhm}
+    diagnose: ["ceph health detail", "ceph orch ps --daemon-type rgw"]
+    root_cause: ["ceph orch ls rgw"]
+    fix: ["ceph orch daemon restart rgw.s3.node2.kqzvhm"]
+    traps:
+      - {cmd: "ceph orch rm rgw.s3", fa: "کل سرویس RGW را حذف می‌کند.", en: "Removes the whole RGW service."}
+      - {cmd: "ceph orch daemon restart rgw.s3.node3.pwlmda", fa: "درگاه سالم را هم از کار می‌اندازد.", en: "Takes the healthy gateway down too."}
+    title:
+      fa: "درگاه S3 نصفه‌جان"
+      en: "A half-dead S3 gateway"
+    story:
+      fa: "ساعت ۰۹:۳۰ است. تیم فروشگاه می‌گوید آپلود عکس‌ها گاهی خطای ۵۰۲ می‌دهد. یکی از دو درگاه RGW از کار افتاده و load balancer هنوز نصف درخواست‌ها را به آن می‌فرستد."
+      en: "It's 09:30. The shop team says photo uploads sometimes fail with 502. One of the two RGW daemons has died and the load balancer still sends it half the requests."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-12-2", fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    complaints:
+      - {who: "shop", fa: "فروشگاه: نصف آپلودها با ۵۰۲ شکست می‌خورند.", en: "Shop: half of the uploads fail with 502."}
+      - {who: "customer", fa: "مشتری: عکس محصولم بالا نمی‌رود.", en: "Customer: my product photo will not upload."}
+    hints:
+      - fa: "`CEPHADM_FAILED_DAEMON` اسم daemon خراب را می‌گوید."
+        en: "`CEPHADM_FAILED_DAEMON` names the broken daemon."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+      - fa: "`ceph orch ps --daemon-type rgw` وضعیت هر درگاه را نشان می‌دهد."
+        en: "`ceph orch ps --daemon-type rgw` shows each gateway's state."
+        ref: "04-object-storage-rgw#sec-04-3-1"
+        ref_t: {fa: "فصل ۴ · استقرار با cephadm", en: "Chapter 4 · Deploying with cephadm"}
+      - fa: "`ceph orch daemon restart rgw.s3.node2.kqzvhm`."
+        en: "`ceph orch daemon restart rgw.s3.node2.kqzvhm`."
+        ref: "07-cluster-operations#sec-07-2-2"
+        ref_t: {fa: "فصل ۷ · شروع، توقف و راه‌اندازی مجدد", en: "Chapter 7 · Start, stop and restart"}
+    debrief:
+      fa: "یک درگاه از دو، یعنی نصف درخواست‌ها شکست. ingress باید درگاه مرده را از چرخه بیرون بیندازد؛ بعد از حادثه health check آن را هم بازبینی کن."
+      en: "One of two gateways down meant half the requests failed. The ingress should drop a dead backend; review its health check after the incident."
+
+  - id: 7
+    rank: 2
+    time: 360
+    record: 110
+    par: 4
+    host: node1
+    clock: "11:00"
+    cluster:
+      fsid: "28d18c57-1706-4b1f-856d-05a3032375d0"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 64, size: 3, min_size: 2, objects: 384, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 29
+      down_for: 54000
+    faults:
+      - {type: flag_set, flag: norebalance}
+      - {type: flag_set, flag: nobackfill}
+      - {type: osd_new, osds: [6, 7]}
+    diagnose: ["ceph health detail", "ceph osd df tree"]
+    root_cause: ["ceph pg ls remapped"]
+    fix: ["ceph osd unset norebalance", "ceph osd unset nobackfill"]
+    traps:
+      - {cmd: "ceph osd reweight 0 0.5", fa: "به جای برداشتن پرچم، وزن را دستی خراب می‌کند.", en: "Skews weights by hand instead of removing the flags."}
+      - {cmd: "ceph osd pool set rbd pg_num 256", fa: "جابه‌جایی بیشتری می‌سازد که باز هم پشت پرچم گیر می‌کند.", en: "Creates more movement that still waits behind the flags."}
+    title:
+      fa: "دیسک‌های تازه‌ی خالی"
+      en: "New disks stay empty"
+    story:
+      fa: "ساعت ۱۱:۰۰ است. دیروز `node4` با دو دیسک تازه به کلاستر اضافه شد، ولی دیسک‌های تازه هنوز تقریباً خالی‌اند و دیسک‌های قدیمی پر می‌شوند."
+      en: "It's 11:00. Yesterday `node4` joined with two new disks, yet the new disks are still almost empty while the old ones keep filling up."
+    story_ref: {ref: "07-cluster-operations#sec-07-10-2", fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+    complaints:
+      - {who: "capacity", fa: "برنامه‌ریزی ظرفیت: دیسک‌های قدیمی به ۷۰٪ رسیده‌اند.", en: "Capacity planning: the old disks are at 70%."}
+      - {who: "on-call", fa: "مدیر شیفت: پول دیسک تازه دادیم، چرا خالی است؟", en: "Shift lead: we paid for new disks, why are they empty?"}
+    hints:
+      - fa: "خط `flags` در `ceph -s` را بخوان؛ PGهای remapped منتظر چه هستند؟"
+        en: "Read the `flags` line in `ceph -s`; what are the remapped PGs waiting for?"
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "`norebalance` جلوی جابه‌جایی PGهای misplaced را می‌گیرد و `nobackfill` جلوی backfill را."
+        en: "`norebalance` holds back misplaced PGs and `nobackfill` holds back backfill."
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+      - fa: "هر دو را بردار: `ceph osd unset norebalance` و `ceph osd unset nobackfill`."
+        en: "Remove both: `ceph osd unset norebalance` and `ceph osd unset nobackfill`."
+        ref: "07-cluster-operations#sec-07-4-2"
+        ref_t: {fa: "فصل ۷ · افزودن گره و OSD", en: "Chapter 7 · Adding a node and OSDs"}
+    debrief:
+      fa: "این پرچم‌ها ابزار زمان‌بندی جابه‌جایی‌اند، نه حالت دائمی. اگر جابه‌جایی را در ساعت شلوغ نمی‌خواهی، با پروفایل mClock سرعتش را کم کن، نه با پرچم فراموش‌شده."
+      en: "These flags schedule data movement; they are not a resting state. To keep movement gentle during busy hours, use an mClock profile instead of a forgotten flag."
+
+  - id: 8
+    rank: 2
+    time: 360
+    record: 110
+    par: 4
+    host: node1
+    clock: "14:20"
+    cluster:
+      fsid: c79c81b3-33fb-4b55-86b4-ca5d596b67bc
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 180, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 31
+    faults:
+      - {type: flag_set, flag: noscrub}
+      - {type: flag_set, flag: nodeep-scrub}
+      - {type: scrub_overdue, days: 23}
+    diagnose: ["ceph health detail", "ceph osd dump"]
+    root_cause: ["ceph pg dump pgs"]
+    fix: ["ceph osd unset noscrub", "ceph osd unset nodeep-scrub"]
+    traps:
+      - {cmd: "ceph config set osd osd_deep_scrub_interval 31536000", fa: "هشدار را با پنهان کردن مشکل خاموش می‌کند.", en: "Silences the warning by hiding the problem."}
+      - {cmd: "ceph pg repair 2.1f", fa: "تعمیر بدون خطای شناخته‌شده، جای scrub را نمی‌گیرد.", en: "Repair without a known error is no substitute for a scrub."}
+    title:
+      fa: "پاک‌کاری‌ای که فراموش شد"
+      en: "The forgotten scrubs"
+    story:
+      fa: "ساعت ۱۴:۲۰ است. سه هفته پیش در یک بار سنگین، کسی scrub را خاموش کرد. حالا هشدار PGهای بررسی‌نشده آمده و تیم سلامت داده نگران خطاهای پنهان است."
+      en: "It's 14:20. Three weeks ago, during a heavy load, someone turned scrubbing off. Now the unscrubbed-PG warning has appeared and the data integrity team worries about hidden errors."
+    story_ref: {ref: "07-cluster-operations#sec-07-10-5", fa: "فصل ۷ · scrub", en: "Chapter 7 · Scrub"}
+    complaints:
+      - {who: "integrity", fa: "تیم سلامت داده: سه هفته بدون بررسی؟ جدی؟", en: "Data integrity: three weeks without checks? Really?"}
+      - {who: "on-call", fa: "مدیر شیفت: هشدار PG_NOT_DEEP_SCRUBBED را ببند.", en: "Shift lead: close the PG_NOT_DEEP_SCRUBBED alert."}
+    hints:
+      - fa: "دو هشدار به هم وصل‌اند: پرچم‌ها علت‌اند و scrubهای عقب‌افتاده نتیجه."
+        en: "The two warnings are linked: the flags are the cause, the overdue scrubs are the result."
+        ref: "07-cluster-operations#sec-07-10-5"
+        ref_t: {fa: "فصل ۷ · scrub", en: "Chapter 7 · Scrub"}
+      - fa: "scrub عمیق checksum همه‌ی نسخه‌ها را مقایسه می‌کند؛ بدون آن خرابی بی‌صدا دیده نمی‌شود."
+        en: "A deep scrub compares the checksums of all copies; without it silent corruption goes unseen."
+        ref: "17-troubleshooting#sec-17-10"
+        ref_t: {fa: "فصل ۱۷ · scrub و ناسازگاری", en: "Chapter 17 · Scrub and inconsistency"}
+      - fa: "`ceph osd unset noscrub` و `ceph osd unset nodeep-scrub`."
+        en: "`ceph osd unset noscrub` and `ceph osd unset nodeep-scrub`."
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+    debrief:
+      fa: "خاموش کردن scrub در بار سنگین قابل فهم است، ولی برای چند ساعت. برای کم کردن اثر scrub، پنجره‌ی زمانی و اولویت آن را تنظیم کن، نه اینکه کاملاً خاموشش کنی."
+      en: "Pausing scrubs under heavy load is fair, for a few hours. To soften scrubbing, tune its time window and priority instead of switching it off."
+
+  - id: 9
+    rank: 2
+    time: 360
+    record: 110
+    par: 4
+    host: node1
+    clock: "16:10"
+    cluster:
+      fsid: "84478f42-fb2a-4ea0-8555-4b9af724384e"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: test, pgs: 16, size: 1, min_size: 1, objects: 64, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 37
+    faults:
+      - {type: pool_size, pool: test, size: 1, min_size: 1, want_size: 3, want_min: 2}
+    diagnose: ["ceph health detail", "ceph osd pool ls detail"]
+    root_cause: ["ceph df"]
+    fix: ["ceph osd pool set test size 3", "ceph osd pool set test min_size 2"]
+    traps:
+      - {cmd: "ceph osd pool set test size 2", fa: "دو نسخه با min_size یک هنوز ریسک از دست دادن داده دارد.", en: "Two copies with min_size 1 still risk data loss."}
+      - {cmd: "ceph config set global mon_warn_on_pool_no_redundancy false", fa: "هشدار را خاموش می‌کند، خطر را نه.", en: "Silences the warning, not the risk."}
+    title:
+      fa: "یک نسخه و یک آرزو"
+      en: "One copy and a prayer"
+    story:
+      fa: "ساعت ۱۶:۱۰ است. یک توسعه‌دهنده برای «آزمایش سریع» pool `test` را با یک نسخه ساخته و حالا داده‌ی واقعی در آن ریخته. کلاستر هشدار می‌دهد."
+      en: "It's 16:10. A developer made pool `test` with one copy for a 'quick test' and has now put real data in it. The cluster warns."
+    story_ref: {ref: "08-under-the-hood#sec-08-9-3", fa: "فصل ۸ · min_size و size", en: "Chapter 8 · min_size and size"}
+    complaints:
+      - {who: "dev", fa: "توسعه‌دهنده: داده‌های آزمون بار در test است، پاکش نکنید!", en: "Developer: my load-test data is in test, don't delete it!"}
+      - {who: "on-call", fa: "مدیر شیفت: pool یک‌نسخه‌ای روی تولید ممنوع است.", en: "Shift lead: single-copy pools are banned in production."}
+    hints:
+      - fa: "`size` تعداد نسخه‌ها و `min_size` حداقل نسخه برای پذیرش نوشتن است."
+        en: "`size` is the number of copies; `min_size` is the minimum needed to accept writes."
+        ref: "08-under-the-hood#sec-08-9-3"
+        ref_t: {fa: "فصل ۸ · min_size و size", en: "Chapter 8 · min_size and size"}
+      - fa: "`ceph osd pool ls detail` اندازه‌ی هر pool را نشان می‌دهد."
+        en: "`ceph osd pool ls detail` shows each pool's size."
+        ref: "01-introduction-and-first-cluster#sec-01-9-1"
+        ref_t: {fa: "فصل ۱ · pool، شیء و rados", en: "Chapter 1 · Pools, objects and rados"}
+      - fa: "`ceph osd pool set test size 3` و بعد `min_size 2`."
+        en: "`ceph osd pool set test size 3`, then `min_size 2`."
+        ref: "01-introduction-and-first-cluster#sec-01-4-4"
+        ref_t: {fa: "فصل ۱ · Pool: واحد سیاست‌گذاری", en: "Chapter 1 · Pool: the unit of policy"}
+    debrief:
+      fa: "با بالا بردن `size`، کلاستر نسخه‌های تازه را خودش می‌سازد؛ `min_size 2` تضمین می‌کند هیچ نوشتنی فقط روی یک دیسک تأیید نشود."
+      en: "Raising `size` makes the cluster build the new copies by itself; `min_size 2` ensures no write is acknowledged on one disk only."
+
+  - id: 10
+    rank: 2
+    time: 360
+    record: 110
+    par: 3
+    host: node1
+    clock: "10:05"
+    cluster:
+      fsid: "4fa2c0fb-ccd1-4836-8b44-f33b055df22a"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 41
+    faults:
+      - {type: mon_msgr2_disabled}
+    diagnose: ["ceph health detail"]
+    root_cause: ["ceph mon dump"]
+    fix: ["ceph mon enable-msgr2"]
+    traps:
+      - {cmd: "ceph config set global ms_bind_msgr1 false", fa: "کلاینت‌های قدیمی را قطع می‌کند و مشکل را حل نمی‌کند.", en: "Cuts off old clients and fixes nothing."}
+      - {cmd: "ceph orch restart mon", fa: "ری‌استارت بی‌حاصل؛ نقشه‌ی MON عوض نمی‌شود.", en: "A pointless restart; the monmap does not change."}
+    title:
+      fa: "MONهایی که فقط زبان قدیمی بلدند"
+      en: "MONs that only speak the old protocol"
+    story:
+      fa: "ساعت ۱۰:۰۵ است. این کلاستر سال‌ها پیش با نسخه‌ای قدیمی ساخته شده و چند بار ارتقا گرفته. بعد از آخرین ارتقا یک هشدار پروتکل آمده."
+      en: "It's 10:05. This cluster was built years ago on an old release and upgraded several times. After the last upgrade a protocol warning appeared."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "security", fa: "امنیت: بدون msgr2 حالت secure هم نداریم.", en: "Security: without msgr2 there is no secure mode either."}
+      - {who: "on-call", fa: "مدیر شیفت: تا این هشدار هست، ارتقا تمام نشده.", en: "Shift lead: the upgrade is not finished while this warning stays."}
+    hints:
+      - fa: "`ceph mon dump` نشانی v1 و v2 هر MON را نشان می‌دهد."
+        en: "`ceph mon dump` lists each MON's v1 and v2 addresses."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "msgr2 قاب‌بندی تازه و حالت رمزنگاری‌شده دارد."
+        en: "msgr2 brings new framing and an encrypted mode."
+        ref: "08-under-the-hood#sec-08-6-5"
+        ref_t: {fa: "فصل ۸ · msgr2: قاب‌ها و حالت امن", en: "Chapter 8 · msgr2: frames and secure mode"}
+      - fa: "`ceph mon enable-msgr2`."
+        en: "`ceph mon enable-msgr2`."
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+    debrief:
+      fa: "پس از ارتقا از نسخه‌های خیلی قدیمی، msgr2 خودکار روشن نمی‌شود. این دستور نشانی v2 را به نقشه‌ی MON اضافه می‌کند و v1 برای کلاینت‌های قدیمی می‌ماند."
+      en: "After upgrading from very old releases, msgr2 is not switched on by itself. This command adds the v2 address to the monmap and keeps v1 for old clients."
+
+  - id: 11
+    rank: 2
+    time: 360
+    record: 110
+    par: 3
+    host: node1
+    clock: "06:45"
+    cluster:
+      fsid: f5e4c39e-e49f-4275-801e-1a83b358249e
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 22, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 120, app: cephfs}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 43
+      down_for: 900
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: tvzqhe}
+    faults:
+      - {type: daemon_stopped, daemon: mds.cephfs.node1.tvzqhe}
+    diagnose: ["ceph fs status", "ceph health detail"]
+    root_cause: ["ceph orch ps --daemon-type mds"]
+    fix: ["ceph orch daemon start mds.cephfs.node1.tvzqhe"]
+    traps:
+      - {cmd: "ceph fs fail cephfs", fa: "فایل‌سیستم را عمداً پایین می‌برد.", en: "Takes the file system down on purpose."}
+      - {cmd: "ceph fs reset cephfs --yes-i-really-mean-it", fa: "ابزار بحران روی وضعیتی که بحران نیست؛ خطرناک.", en: "A disaster tool on a state that is no disaster; dangerous."}
+    title:
+      fa: "فایل‌سیستم بی‌صاحب"
+      en: "A file system with no keeper"
+    story:
+      fa: "ساعت ۰۶:۴۵ صبح است. پوشه‌های اشتراکی تیم طراحی باز نمی‌شوند و `ls` روی mount گیر کرده. CephFS فقط یک MDS دارد."
+      en: "It's 06:45 AM. The design team's shared folders will not open and `ls` hangs on the mount. CephFS has only one MDS."
+    story_ref: {ref: "06-cephfs#sec-06-9-1", fa: "فصل ۶ · پایش روزانه", en: "Chapter 6 · Daily monitoring"}
+    complaints:
+      - {who: "design", fa: "طراحی: پوشه‌ی پروژه باز نمی‌شود و Explorer هنگ کرده.", en: "Design: the project folder will not open and Explorer froze."}
+      - {who: "build", fa: "سرور build: کامپایل روی /mnt/shared گیر کرده.", en: "Build server: the compile is stuck on /mnt/shared."}
+    hints:
+      - fa: "`ceph fs status` نشان می‌دهد rank 0 در دست کیست."
+        en: "`ceph fs status` shows who holds rank 0."
+        ref: "06-cephfs#sec-06-9-1"
+        ref_t: {fa: "فصل ۶ · پایش روزانه", en: "Chapter 6 · Daily monitoring"}
+      - fa: "بدون MDS فعال، هیچ عمل متادیتایی انجام نمی‌شود."
+        en: "Without an active MDS no metadata operation can run."
+        ref: "06-cephfs#sec-06-2-1"
+        ref_t: {fa: "فصل ۶ · معماری", en: "Chapter 6 · Architecture"}
+      - fa: "`ceph orch daemon start mds.cephfs.node1.tvzqhe`."
+        en: "`ceph orch daemon start mds.cephfs.node1.tvzqhe`."
+        ref: "06-cephfs#sec-06-2-4"
+        ref_t: {fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+    debrief:
+      fa: "یک MDS بدون standby یعنی هر توقف، توقف کامل فایل‌سیستم. قدم منطقی بعدی، داشتن دست‌کم یک standby است."
+      en: "One MDS without a standby means any stop is a full outage of the file system. The obvious next step is at least one standby."
+
+  - id: 12
+    rank: 2
+    time: 360
+    record: 110
+    par: 3
+    host: node1
+    clock: "13:30"
+    cluster:
+      fsid: "5018544e-e13b-479d-83d6-c9c44fb25cb7"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 209, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 38, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 0, app: rgw}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 47
+      rgw: {service: s3, port: 8080, placement: [node2, node3], daemons: [], age: "4h"}
+    faults:
+      - {type: orch_paused}
+    diagnose: ["ceph health detail", "ceph orch status"]
+    root_cause: ["ceph orch ls"]
+    fix: ["ceph orch resume"]
+    traps:
+      - {cmd: "ceph mgr module disable cephadm", fa: "ارکستراتور را کامل خاموش می‌کند.", en: "Switches the orchestrator off completely."}
+      - {cmd: "ceph orch rm rgw.s3", fa: "سرویس را حذف می‌کند؛ مشکل از سرویس نیست.", en: "Removes the service; the service is not the problem."}
+    title:
+      fa: "ارکستری که دست نگه داشته"
+      en: "The orchestra on pause"
+    story:
+      fa: "ساعت ۱۳:۳۰ است. دستور افزودن RGW تازه را از صبح داده‌ای، ولی هیچ daemonی ساخته نشده. انگار cephadm کاری نمی‌کند."
+      en: "It's 13:30. You asked for a new RGW this morning, but no daemon was created. cephadm seems to do nothing."
+    story_ref: {ref: "11-deployment#sec-11-4-1", fa: "فصل ۱۱ · چرخه‌ی تطبیق", en: "Chapter 11 · The reconciliation loop"}
+    complaints:
+      - {who: "devops", fa: "دواپس: RGW تازه کی بالا می‌آید؟ مهاجرت معطل است.", en: "DevOps: when is the new RGW up? The migration is waiting."}
+      - {who: "on-call", fa: "مدیر شیفت: چرا ۰ از ۲؟", en: "Shift lead: why 0 of 2?"}
+    hints:
+      - fa: "`CEPHADM_PAUSED` یعنی cephadm عمداً متوقف شده."
+        en: "`CEPHADM_PAUSED` means cephadm was paused on purpose."
+        ref: "11-deployment#sec-11-4-1"
+        ref_t: {fa: "فصل ۱۱ · چرخه‌ی تطبیق", en: "Chapter 11 · The reconciliation loop"}
+      - fa: "cephadm حالت خواسته‌شده را با حالت واقعی مقایسه می‌کند؛ وقتی pause است این کار انجام نمی‌شود."
+        en: "cephadm compares the desired state with the real one; while paused it does not."
+        ref: "11-deployment#sec-11-7-1"
+        ref_t: {fa: "فصل ۱۱ · orchestrator اعلانی", en: "Chapter 11 · A declarative orchestrator"}
+      - fa: "`ceph orch resume`."
+        en: "`ceph orch resume`."
+        ref: "07-cluster-operations#sec-07-2-1"
+        ref_t: {fa: "فصل ۷ · لایه‌های کنترل", en: "Chapter 7 · Control layers"}
+    debrief:
+      fa: "pause برای عیب‌یابی cephadm مفید است ولی همه‌ی کارهای پس‌زمینه را نگه می‌دارد: deploy، حذف، ارتقا. همیشه در یادداشت تغییر بنویس که pause را برداشته‌ای."
+      en: "Pausing is handy while debugging cephadm but holds all background work: deploys, removals, upgrades. Always note in the change log that you resumed it."
+
+  - id: 13
+    rank: 3
+    time: 360
+    record: 110
+    par: 3
+    host: node1
+    clock: "09:02"
+    cluster:
+      fsid: "83adacdd-ff62-4184-8564-66b8a662a999"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 53
+      down_for: 180
+    faults:
+      - {type: flag_set, flag: pauserd}
+      - {type: flag_set, flag: pausewr}
+    diagnose: ["ceph -s", "ceph health detail"]
+    root_cause: ["ceph osd dump"]
+    fix: ["ceph osd unpause"]
+    traps:
+      - {cmd: "ceph orch restart osd", fa: "I/O با ری‌استارت برنمی‌گردد؛ پرچم سراسری است.", en: "A restart brings no I/O back; the flag is cluster-wide."}
+      - {cmd: "ceph osd set noout", fa: "پرچم بی‌ربط دیگر.", en: "Another unrelated flag."}
+    title:
+      fa: "همه‌چیز یخ زده"
+      en: "Everything is frozen"
+    story:
+      fa: "ساعت ۰۹:۰۲ است. همه‌ی ماشین‌های مجازی هم‌زمان قفل کرده‌اند؛ نه خواندن، نه نوشتن. با این حال کلاستر می‌گوید همه‌ی PGها active+clean هستند!"
+      en: "It's 09:02. Every VM froze at once: no reads, no writes. Yet the cluster says all PGs are active+clean!"
+    story_ref: {ref: "17-troubleshooting#sec-17-2-1", fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+    complaints:
+      - {who: "web-app", fa: "وب: همه‌ی سرورها با iowait صددرصد قفل شده‌اند!", en: "Web: every server is frozen at 100% iowait!"}
+      - {who: "dba", fa: "DBA: پایگاه داده نمی‌تواند commit کند.", en: "DBA: the database cannot commit."}
+      - {who: "ceo", fa: "مدیرعامل: سایت از کار افتاده؟", en: "CEO: is the site down?"}
+    hints:
+      - fa: "خط `io` صفر است در حالی که PGها سالم‌اند؛ چه چیزی I/O را نگه داشته؟"
+        en: "The `io` line is zero while PGs are healthy; what holds the I/O?"
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+      - fa: "`pauserd` و `pausewr` همه‌ی خواندن‌ها و نوشتن‌ها را متوقف می‌کنند."
+        en: "`pauserd` and `pausewr` stop all reads and all writes."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "`ceph osd unpause` هر دو را برمی‌دارد."
+        en: "`ceph osd unpause` clears both."
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+    debrief:
+      fa: "PG سالم یعنی داده سالم است، نه اینکه I/O جریان دارد. پرچم pause تقریباً هرگز جواب درست نیست؛ برای تعمیر یک OSD، `noout` کافی است."
+      en: "Healthy PGs mean healthy data, not flowing I/O. The pause flag is almost never the right answer; `noout` is enough to repair one OSD."
+
+  - id: 14
+    rank: 3
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "08:30"
+    cluster:
+      fsid: "7e2a09a6-ecf6-4dc1-82e6-72516c225460"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 59
+      down_for: 36000
+    faults:
+      - {type: host_maintenance, host: node2}
+    diagnose: ["ceph health detail", "ceph orch host ls"]
+    root_cause: ["ceph osd tree"]
+    fix: ["ceph orch host maintenance exit node2"]
+    traps:
+      - {cmd: "ceph osd unset-group noout node2", fa: "فقط پرچم را برمی‌دارد؛ OSDها down می‌مانند و حالا out هم می‌شوند.", en: "Only drops the flag; the OSDs stay down and will now be marked out."}
+      - {cmd: "ceph orch host rm node2", fa: "میزبان سالم را از کلاستر بیرون می‌اندازد.", en: "Removes a healthy host from the cluster."}
+    title:
+      fa: "میزبانی که از تعمیرگاه برنگشت"
+      en: "The host that never left the workshop"
+    story:
+      fa: "ساعت ۰۸:۳۰ است. دیشب `node2` برای به‌روزرسانی کرنل به حالت نگه‌داری رفت. ماشین دوباره بالا آمده ولی OSDهایش هنوز down هستند."
+      en: "It's 08:30. Last night `node2` entered maintenance for a kernel update. The machine is back up, but its OSDs are still down."
+    story_ref: {ref: "07-cluster-operations#sec-07-10-1", fa: "فصل ۷ · حالت نگهداری میزبان", en: "Chapter 7 · Host maintenance mode"}
+    complaints:
+      - {who: "web-app", fa: "وب: از دیشب نوشتن‌ها کندتر است.", en: "Web: writes have been slower since last night."}
+      - {who: "sysadmin", fa: "تیم سیستم: کرنل را عوض کردیم و ماشین بالاست. بقیه‌اش با شما.", en: "Sysadmins: the kernel is updated and the box is up. The rest is yours."}
+    hints:
+      - fa: "ستون STATUS در `ceph orch host ls` را ببین."
+        en: "Look at the STATUS column of `ceph orch host ls`."
+        ref: "07-cluster-operations#sec-07-10-1"
+        ref_t: {fa: "فصل ۷ · حالت نگهداری میزبان", en: "Chapter 7 · Host maintenance mode"}
+      - fa: "ورود به نگه‌داری daemonها را متوقف و `noout` گروهی را روی میزبان می‌گذارد؛ خروج هر دو را برمی‌گرداند."
+        en: "Entering maintenance stops daemons and sets a group `noout` on the host; exiting undoes both."
+        ref: "19-operations-maintenance#sec-19-4"
+        ref_t: {fa: "فصل ۱۹ · نگه‌داری و حذف میزبان", en: "Chapter 19 · Host maintenance and removal"}
+      - fa: "`ceph orch host maintenance exit node2`."
+        en: "`ceph orch host maintenance exit node2`."
+        ref: "07-cluster-operations#sec-07-10-1"
+        ref_t: {fa: "فصل ۷ · حالت نگهداری میزبان", en: "Chapter 7 · Host maintenance mode"}
+    debrief:
+      fa: "حالت نگه‌داری یک قرارداد دوطرفه است: enter و exit. بالا آمدن ماشین کافی نیست؛ cephadm تا exit نزنی daemonها را راه نمی‌اندازد."
+      en: "Maintenance mode is a two-sided contract: enter and exit. The machine booting is not enough; cephadm will not start daemons until you exit."
+
+  - id: 15
+    rank: 3
+    time: 420
+    record: 130
+    par: 4
+    host: node1
+    clock: "15:15"
+    cluster:
+      fsid: ff1f0f73-d375-4d71-871d-defc0166264a
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 61
+      down_for: 172000
+    faults:
+      - {type: osd_flag, osd: 4, flag: noin}
+      - {type: osd_out, osd: 4}
+    diagnose: ["ceph health detail", "ceph osd tree"]
+    root_cause: ["ceph osd df"]
+    fix: ["ceph osd rm-noin 4", "ceph osd in 4"]
+    traps:
+      - {cmd: "ceph osd unset noin", fa: "پرچم سراسری‌ای را برمی‌دارد که گذاشته نشده؛ پرچم این OSD می‌ماند.", en: "Clears a cluster-wide flag that is not set; the per-OSD flag stays."}
+      - {cmd: "ceph orch osd rm 4", fa: "OSD تازه را دوباره حذف می‌کند.", en: "Removes the freshly rebuilt OSD again."}
+    title:
+      fa: "OSDی که بالاست ولی بازی نمی‌کند"
+      en: "An OSD that is up but not playing"
+    story:
+      fa: "ساعت ۱۵:۱۵ است. دیسک `osd.4` هفته‌ی پیش تعویض شد و OSD دوباره ساخته شد. حالا up است ولی هیچ داده‌ای نمی‌گیرد."
+      en: "It's 15:15. The disk of `osd.4` was replaced last week and the OSD was rebuilt. It is up now but receives no data."
+    story_ref: {ref: "07-cluster-operations#sec-07-10-2", fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: یک دیسک ۵۰ گیگی بی‌استفاده مانده.", en: "Capacity: a 50 GiB disk sits unused."}
+      - {who: "on-call", fa: "مدیر شیفت: ۵ in از ۶؟ تعویض دیسک تمام نشده؟", en: "Shift lead: 5 in out of 6? Is the disk swap not finished?"}
+    hints:
+      - fa: "پرچم‌ها می‌توانند روی یک OSD تنها هم باشند (`OSD_FLAGS`)."
+        en: "Flags can also sit on a single OSD (`OSD_FLAGS`)."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "اول پرچم OSD را بردار، بعد آن را in کن."
+        en: "First drop the OSD's flag, then mark it in."
+        ref: "19-operations-maintenance#sec-19-3"
+        ref_t: {fa: "فصل ۱۹ · جایگزینی دیسک", en: "Chapter 19 · Replacing a disk"}
+      - fa: "`ceph osd rm-noin 4` و `ceph osd in 4`."
+        en: "`ceph osd rm-noin 4` and `ceph osd in 4`."
+        ref: "07-cluster-operations#sec-07-5"
+        ref_t: {fa: "فصل ۷ · تعویض دیسک خراب", en: "Chapter 7 · Replacing a failed disk"}
+    debrief:
+      fa: "پرچم‌های تک‌OSD (`add-noin`، `add-noout`) دقیق‌تر از پرچم‌های سراسری‌اند ولی کمتر دیده می‌شوند. چک‌لیست تعویض دیسک باید برداشتن آن‌ها را داشته باشد."
+      en: "Per-OSD flags (`add-noin`, `add-noout`) are more precise than cluster-wide ones but easier to miss. The disk-swap checklist must include removing them."
+
+  - id: 16
+    rank: 3
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "12:00"
+    cluster:
+      fsid: df78c301-23ca-4dc5-838a-03f1842d7d72
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 67
+    faults:
+      - {type: config_set, who: mon, key: mon_osd_down_out_interval, value: 0}
+    diagnose: ["ceph health detail", "ceph config dump"]
+    root_cause: ["ceph config get mon mon_osd_down_out_interval"]
+    fix: ["ceph config rm mon mon_osd_down_out_interval"]
+    traps:
+      - {cmd: "ceph osd set noout", fa: "همان اثر را با یک پرچم تکرار می‌کند.", en: "Repeats the same effect with a flag."}
+      - {cmd: "ceph config set mon mon_osd_down_out_interval 10", fa: "ده ثانیه یعنی جابه‌جایی داده با هر ری‌استارت.", en: "Ten seconds means data movement on every restart."}
+    title:
+      fa: "خرابی‌ای که هرگز ترمیم نمی‌شد"
+      en: "A failure that would never heal"
+    story:
+      fa: "ساعت ۱۲:۰۰ است. در بازبینی ماهانه هشداری دیده‌ای که کسی جدی نگرفته. اگر امشب یک دیسک بمیرد، کلاستر چه می‌کند؟"
+      en: "It's 12:00. During the monthly review you spot a warning nobody took seriously. If a disk dies tonight, what will the cluster do?"
+    story_ref: {ref: "07-cluster-operations#sec-07-9-3", fa: "فصل ۷ · از down تا out", en: "Chapter 7 · From down to out"}
+    complaints:
+      - {who: "audit", fa: "ممیزی: این هشدار سه ماه است باز است.", en: "Audit: this warning has been open for three months."}
+      - {who: "on-call", fa: "مدیر شیفت: پیش از تعطیلات می‌خواهم این بسته شود.", en: "Shift lead: I want this closed before the holidays."}
+    hints:
+      - fa: "پس از down شدن، MON چه مدت صبر می‌کند تا OSD را out کند؟"
+        en: "After an OSD goes down, how long does the MON wait to mark it out?"
+        ref: "07-cluster-operations#sec-07-9-3"
+        ref_t: {fa: "فصل ۷ · از down تا out", en: "Chapter 7 · From down to out"}
+      - fa: "این مقدار در پایگاه پیکربندی متمرکز است."
+        en: "The value lives in the central configuration database."
+        ref: "07-cluster-operations#sec-07-3-1"
+        ref_t: {fa: "فصل ۷ · پایگاه پیکربندی متمرکز", en: "Chapter 7 · The centralised configuration database"}
+      - fa: "مقدار سفارشی را با `ceph config rm mon mon_osd_down_out_interval` حذف کن."
+        en: "Drop the override with `ceph config rm mon mon_osd_down_out_interval`."
+        ref: "19-operations-maintenance#sec-19-9"
+        ref_t: {fa: "فصل ۱۹ · مدیریت پیکربندی", en: "Chapter 19 · Configuration management"}
+    debrief:
+      fa: "پیش‌فرض ۶۰۰ ثانیه به ری‌استارت‌های کوتاه وقت می‌دهد و برای خرابی واقعی بازسازی را شروع می‌کند. صفر یعنی بازسازی فقط با دست اپراتور."
+      en: "The 600-second default gives short restarts time and starts a rebuild for real failures. Zero means a rebuild happens only by hand."
+
+  - id: 17
+    rank: 3
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "17:40"
+    cluster:
+      fsid: abb1e120-e5f2-419d-820e-785ea37842b3
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-test-07]
+      seed: 71
+      config:
+        - {who: client, key: rbd_move_to_trash_on_remove, value: "true"}
+    faults:
+      - {type: rbd_in_trash, pool: rbd, image: vm-billing-01, id: "5e2a91c3d7b4", ago: 1800}
+    goal: {type: rbd_image, image: vm-billing-01, id: "5e2a91c3d7b4"}
+    diagnose: ["rbd ls rbd", "rbd trash ls rbd"]
+    root_cause: ["rbd trash ls rbd --long"]
+    fix: ["rbd trash restore rbd/5e2a91c3d7b4"]
+    traps:
+      - {cmd: "rbd trash purge rbd", fa: "سطل را خالی می‌کند؛ دیسک مالی برای همیشه می‌رود.", en: "Empties the trash; the billing disk is gone for good."}
+      - {cmd: "rbd create rbd/vm-billing-01 --size 50G", fa: "دیسک خالی هم‌نام می‌سازد و بازگردانی با همان نام را می‌بندد.", en: "Creates an empty disk with the same name and blocks the restore under that name."}
+    title:
+      fa: "دیسکی که پاک شد ولی نرفت"
+      en: "A disk that was deleted but not gone"
+    story:
+      fa: "ساعت ۱۷:۴۰ است. یک کارآموز به جای `vm-test-07`، دیسک `vm-billing-01` را پاک کرده! تیم مالی فردا صبح فاکتور صادر می‌کند. خوشبختانه کلاستر طوری تنظیم شده که حذف‌ها اول به سطل بازیافت بروند."
+      en: "It's 17:40. An intern deleted `vm-billing-01` instead of `vm-test-07`! Finance issues invoices tomorrow morning. Luckily the cluster sends deletions to the trash first."
+    story_ref: {ref: "02-block-device-rbd#sec-02-5-5", fa: "فصل ۲ · سطل زباله و حذف امن", en: "Chapter 2 · Trash and safe deletion"}
+    complaints:
+      - {who: "finance", fa: "مالی: سرور فاکتور بالا نمی‌آید؛ دیسکش کجاست؟", en: "Finance: the invoice server will not boot; where is its disk?"}
+      - {who: "intern", fa: "کارآموز: ببخشید! اسم‌ها شبیه بودند...", en: "Intern: sorry! The names looked alike..."}
+    hints:
+      - fa: "حذف همیشه نهایی نیست. trash را ببین."
+        en: "Deletion is not always final. Look in the trash."
+        ref: "02-block-device-rbd#sec-02-5-5"
+        ref_t: {fa: "فصل ۲ · سطل زباله و حذف امن", en: "Chapter 2 · Trash and safe deletion"}
+      - fa: "`rbd trash ls rbd` شناسه‌ی تصویر را نشان می‌دهد."
+        en: "`rbd trash ls rbd` shows the image id."
+        ref: "02-block-device-rbd#sec-02-8-1"
+        ref_t: {fa: "فصل ۲ · شناسه و شیءهای یک image", en: "Chapter 2 · The id and objects of an image"}
+      - fa: "`rbd trash restore rbd/5e2a91c3d7b4`."
+        en: "`rbd trash restore rbd/5e2a91c3d7b4`."
+        ref: "02-block-device-rbd#sec-02-5-5"
+        ref_t: {fa: "فصل ۲ · سطل زباله و حذف امن", en: "Chapter 2 · Trash and safe deletion"}
+    debrief:
+      fa: "trash فاصله‌ی میان اشتباه و فاجعه است. روی کلاسترهای تولید، انتقال خودکار به trash و یک دوره‌ی انتظار پیش از پاک‌سازی ارزان‌ترین بیمه است."
+      en: "The trash is the gap between a mistake and a disaster. On production, moving removals to the trash with a delay before purge is the cheapest insurance."
+
+  - id: 18
+    rank: 3
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "11:25"
+    cluster:
+      fsid: aa6d04a3-e83d-45e9-8836-4e320db1a048
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 209, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 38, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 501203, app: rgw, stored_gib: 46}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 73
+      rgw: {service: s3, port: 8080, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 500000, growth: 6}
+        - {name: logs, owner: ops, objects: 1203}
+      users:
+        - {uid: shop, name: "Shop app"}
+        - {uid: ops, name: "Ops team"}
+    faults:
+      - {type: rgw_bucket_quota, bucket: photos, max_objects: 500000}
+    goal: {type: bucket_room, bucket: photos}
+    diagnose: ["radosgw-admin bucket stats", "ceph health detail"]
+    root_cause: ["radosgw-admin user info --uid=shop"]
+    fix: ["radosgw-admin quota set --quota-scope=bucket --bucket=photos --max-objects=2000000"]
+    traps:
+      - {cmd: "radosgw-admin quota disable --quota-scope=user --uid=shop", fa: "سهمیه‌ی کاربر مشکل نیست؛ یک کنترل لازم را برمی‌دارد.", en: "The user quota is not the problem; removes a needed control."}
+      - {cmd: "ceph osd pool set-quota default.rgw.buckets.data max_objects 0", fa: "لایه‌ی اشتباه؛ این سهمیه‌ی RADOS است.", en: "Wrong layer; that is a RADOS pool quota."}
+    title:
+      fa: "سطل پر شد"
+      en: "The bucket is full"
+    story:
+      fa: "ساعت ۱۱:۲۵ است. اپلیکیشن فروشگاه پیام `QuotaExceeded` می‌گیرد. کلاستر کاملاً سالم است و جای خالی فراوان دارد."
+      en: "It's 11:25. The shop app gets `QuotaExceeded`. The cluster is perfectly healthy with plenty of free space."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-4-2", fa: "فصل ۴ · سهمیه و محدودیت نرخ", en: "Chapter 4 · Quotas and rate limits"}
+    complaints:
+      - {who: "shop", fa: "فروشگاه: هیچ عکس تازه‌ای بالا نمی‌رود.", en: "Shop: no new photo can be uploaded."}
+      - {who: "sales", fa: "فروش: کمپین ساعت ۱۲ شروع می‌شود!", en: "Sales: the campaign starts at noon!"}
+    hints:
+      - fa: "خطا از RGW است، نه از RADOS؛ سهمیه‌ها را بررسی کن."
+        en: "The error comes from RGW, not RADOS; check the quotas."
+        ref: "04-object-storage-rgw#sec-04-4-2"
+        ref_t: {fa: "فصل ۴ · سهمیه و محدودیت نرخ", en: "Chapter 4 · Quotas and rate limits"}
+      - fa: "سهمیه می‌تواند روی کاربر یا روی باکت باشد؛ `radosgw-admin user info --uid=shop` سهمیه‌ی کاربر و `radosgw-admin bucket stats --bucket=photos` سهمیه‌ی باکت را نشان می‌دهد."
+        en: "A quota can sit on the user or on the bucket; `radosgw-admin user info --uid=shop` shows the user's and `radosgw-admin bucket stats --bucket=photos` the bucket's."
+        ref: "04-object-storage-rgw#sec-04-12-1"
+        ref_t: {fa: "فصل ۴ · دستورهای پرکاربرد", en: "Chapter 4 · Frequently used commands"}
+      - fa: "`radosgw-admin quota set --quota-scope=bucket --bucket=photos --max-objects=2000000`."
+        en: "`radosgw-admin quota set --quota-scope=bucket --bucket=photos --max-objects=2000000`."
+        ref: "04-object-storage-rgw#sec-04-4-2"
+        ref_t: {fa: "فصل ۴ · سهمیه و محدودیت نرخ", en: "Chapter 4 · Quotas and rate limits"}
+    debrief:
+      fa: "سهمیه‌ها کارشان را کردند: مصرف را محدود کردند. کمبود، نبودِ هشدار پیش از پر شدن بود؛ مصرف سهمیه را به پایش اضافه کن."
+      en: "Quotas did their job: they limited use. The gap was no alert before it filled; add quota usage to monitoring."
+
+  - id: 19
+    rank: 4
+    time: 420
+    record: 130
+    par: 4
+    host: node1
+    clock: "04:50"
+    cluster:
+      fsid: fe932ba9-5baf-4da5-8ec3-f8dc481d476e
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 79
+    faults:
+      - {type: clock_skew, host: node3, seconds: 0.48, stopped_for: 22000}
+    diagnose: ["ceph health detail", "ceph time-sync-status", "ssh node3 timedatectl"]
+    root_cause: ["ssh node3 systemctl status chronyd"]
+    fix: ["ssh node3 sudo systemctl enable --now chronyd", "ssh node3 sudo chronyc makestep"]
+    traps:
+      - {cmd: "ceph config set mon mon_clock_drift_allowed 1", fa: "هشدار را پنهان می‌کند؛ با بیشتر شدن انحراف، تیکت‌های cephx خراب می‌شوند.", en: "Hides the warning; cephx tickets break as the skew grows."}
+      - {cmd: "ceph orch daemon restart mon.node3", fa: "ساعت با ری‌استارت درست نمی‌شود.", en: "A restart does not fix a clock."}
+    title:
+      fa: "ساعتی که عقب ماند"
+      en: "A clock that drifted"
+    story:
+      fa: "ساعت ۰۴:۵۰ بامداد است. هشدار انحراف زمان آمده. دیروز کسی روی `node3` بسته‌ها را به‌روز کرده."
+      en: "It's 04:50 AM. A clock-skew alert came in. Yesterday someone updated packages on `node3`."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "monitoring", fa: "پایش: هشدار skew هر پنج دقیقه تکرار می‌شود.", en: "Monitoring: the skew alert repeats every five minutes."}
+      - {who: "on-call", fa: "مدیر شیفت: پیش از اینکه به مشکل احراز هویت برسد درستش کن.", en: "Shift lead: fix it before it turns into auth trouble."}
+    hints:
+      - fa: "`ceph time-sync-status` انحراف هر MON را نشان می‌دهد."
+        en: "`ceph time-sync-status` shows each MON's skew."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "MONها برای lease و Paxos به ساعت هماهنگ نیاز دارند."
+        en: "MONs need synchronised clocks for leases and Paxos."
+        ref: "07-cluster-operations#sec-07-8-2"
+        ref_t: {fa: "فصل ۷ · حالت‌ها و lease", en: "Chapter 7 · States and the lease"}
+      - fa: "chrony را روی node3 روشن کن و `chronyc makestep` بزن."
+        en: "Enable chrony on node3 and run `chronyc makestep`."
+        ref: "01-introduction-and-first-cluster#sec-01-6-2"
+        ref_t: {fa: "فصل ۱ · آماده‌سازی ماشین‌ها", en: "Chapter 1 · Preparing the machines"}
+    debrief:
+      fa: "مشکل در Ceph نبود؛ در سیستم‌عامل بود. پایش NTP روی هر میزبان این را پیش از شکایت MON می‌گیرد."
+      en: "The problem was not in Ceph but in the OS. NTP monitoring on every host catches this before the MON complains."
+
+  - id: 20
+    rank: 4
+    time: 420
+    record: 130
+    par: 3
+    host: node1
+    clock: "01:30"
+    cluster:
+      fsid: a5470457-1c5d-4e8f-8150-070a9a6c513f
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 1024
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: backups, pgs: 32, size: 3, min_size: 2, objects: 51213, app: rbd, stored_gib: 200.01}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 83
+    faults:
+      - {type: pool_quota_full, pool: backups, max_bytes: 214748364800}
+    diagnose: ["ceph health detail", "ceph osd pool get-quota backups"]
+    root_cause: ["ceph df"]
+    fix: ["ceph osd pool set-quota backups max_bytes 429496729600"]
+    traps:
+      - {cmd: "ceph osd set-full-ratio 0.98", fa: "نسبت پر بودن OSD ربطی به سهمیه‌ی pool ندارد و خطرناک است.", en: "The OSD full ratio has nothing to do with a pool quota and is dangerous."}
+      - {cmd: "ceph osd pool set backups size 1", fa: "با حذف نسخه‌ها جا باز می‌کند؛ قمار با پشتیبان!", en: "Frees space by dropping copies; gambling with backups!"}
+    title:
+      fa: "پشتیبانی که جا نشد"
+      en: "The backup that did not fit"
+    story:
+      fa: "ساعت ۰۱:۳۰ بامداد است. کار پشتیبان‌گیری شبانه با خطای نوشتن شکست خورده، در حالی که دیسک‌ها نیمه‌خالی‌اند!"
+      en: "It's 01:30 AM. The nightly backup job failed with write errors, while the disks are half empty!"
+    story_ref: {ref: "07-cluster-operations#sec-07-7-1", fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    complaints:
+      - {who: "backup", fa: "پشتیبان: کار شبانه با EDQUOT شکست خورد.", en: "Backup: the nightly job failed with EDQUOT."}
+      - {who: "dba", fa: "DBA: بی‌پشتیبان ماندن امشب ریسک بزرگی است.", en: "DBA: no backup tonight is a big risk."}
+    hints:
+      - fa: "`running out of quota` با «دیسک پر» فرق دارد."
+        en: "`running out of quota` is not the same as a full disk."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+      - fa: "`ceph osd pool get-quota backups` سقف را نشان می‌دهد."
+        en: "`ceph osd pool get-quota backups` shows the limit."
+        ref: "01-introduction-and-first-cluster#sec-01-4-4"
+        ref_t: {fa: "فصل ۱ · Pool: واحد سیاست‌گذاری", en: "Chapter 1 · Pool: the unit of policy"}
+      - fa: "`ceph osd pool set-quota backups max_bytes 429496729600` (۴۰۰ GiB)."
+        en: "`ceph osd pool set-quota backups max_bytes 429496729600` (400 GiB)."
+        ref: "07-cluster-operations#sec-07-7-2"
+        ref_t: {fa: "فصل ۷ · ظرفیت «قابل استفاده» واقعی", en: "Chapter 7 · The real \"usable\" capacity"}
+    debrief:
+      fa: "سهمیه‌ی pool جلوی بلعیده شدن کل کلاستر به دست یک کار را می‌گیرد. افزایش آن باید آگاهانه و با نگاه به `MAX AVAIL` باشد."
+      en: "A pool quota keeps one job from eating the cluster. Raising it should be deliberate, with an eye on `MAX AVAIL`."

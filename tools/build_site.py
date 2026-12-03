@@ -1833,7 +1833,7 @@ emit(LAB, f'<article class="content app app-lab" id="top"><header class="page-he
 
 
 def drill_data():
-    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (20 ranks, 10 medals, fa/en parity, hint links)."""
+    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (20 ranks, 10 medals, level ids and ranks, fa/en parity, hint links)."""
     d = DRILL
     if len(d['ranks']) != 20 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
         sys.exit('build_site: drill.yaml needs 20 ranks, each with fa, en and abbr')
@@ -1843,9 +1843,19 @@ def drill_data():
     if set(d['strings']['fa']) != set(d['strings']['en']):
         sys.exit('build_site: drill.yaml strings differ between fa and en: ' + ', '.join(sorted(set(d['strings']['fa']) ^ set(d['strings']['en']))))
     anchors = set(ids.values())
+    per = d.get('per_rank', 6)
+    prev_rank = 1
     for i, lv in enumerate(d['levels'], 1):
-        if lv['id'] != i or i > 20:
-            sys.exit(f'build_site: drill.yaml level ids must run 1, 2, ... up to 20 (got {lv["id"]})')
+        if lv['id'] != i:
+            sys.exit(f'build_site: drill.yaml level ids must run 1, 2, 3, ... (got {lv["id"]})')
+        rk = lv.get('rank')
+        if not isinstance(rk, int) or not prev_rank <= rk <= 20:
+            sys.exit(f'build_site: drill.yaml level {i}: rank must be 1..20 and not lower than the level before it')
+        if sum(1 for x in d['levels'] if x.get('rank') == rk) > per:
+            sys.exit(f'build_site: drill.yaml rank {rk} has more than {per} levels')
+        prev_rank = rk
+        if not lv.get('fix') or any(not (t.get('cmd') and t.get('fa') and t.get('en')) for t in lv.get('traps', [])):
+            sys.exit(f'build_site: drill.yaml level {i}: needs a fix list, and every trap needs cmd, fa and en')
         refs = [h['ref'] for h in lv['hints']] + ([lv['story_ref']['ref']] if lv.get('story_ref') else [])
         for ref in refs:
             slug, _, anchor = ref.partition('#')
@@ -1854,9 +1864,9 @@ def drill_data():
         for k in ('title', 'story', 'debrief'):
             if not (lv[k].get('fa') and lv[k].get('en')):
                 sys.exit(f'build_site: drill.yaml level {i}: {k} needs fa and en')
-        if any(not (x.get('fa') and x.get('en')) for x in lv['hints'] + lv['complaints']):
+        if any(not (x.get('fa') and x.get('en')) for x in lv['hints'] + lv['complaints'] + [h['ref_t'] for h in lv['hints']]):
             sys.exit(f'build_site: drill.yaml level {i}: every hint and complaint needs fa and en')
-    payload = {'lang': LANG, 'ranks': d['ranks'], 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels']}
+    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels']}
     open(os.path.join(LOUT, 'drill-data.js'), 'w', encoding='utf-8').write(
         'window.__DRILL__=' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
