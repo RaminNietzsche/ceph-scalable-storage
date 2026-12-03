@@ -448,8 +448,9 @@ def drill_scenarios(browser):
     """Later scenarios of the drill, with saved progress put in place first: the scenario list on the rank tab,
     scenario 7 (backfill held by flags), 17 (a trap that purges the trash ends the run; then the restore),
     19 (a host shell over ssh), 20 (rank 4 not earned yet), 22 (enabling a suspended user before its leaked
-    key is gone is wrong) and 24 (df/du/journalctl over ssh; the last scenario of rank 4, which promotes the
-    player and leaves rank 4 complete on the ladder)."""
+    key is gone is wrong), 24 (df/du/journalctl over ssh; the last scenario of rank 4, which promotes the
+    player and leaves rank 4 complete on the ladder) and 30 (a watched RBD image on a client machine; the last
+    scenario of rank 5, which promotes again and leaves rank 5 complete)."""
     def seed(page, upto):
         prog = {'v': 1, 'rank': 0, 'lang': None, 'last': None,
                 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 700 + (i * 37) % 280, 'bestTime': 60 + i * 7, 'medals': ['nohint', 'clean']} for i in range(1, upto + 1)}}
@@ -582,6 +583,29 @@ def drill_scenarios(browser):
             if ('به‌زودی' if lang == 'fa' else 'soon') in st or r4.locator('button.dr-pick').count() != 6:
                 problems.append(f'[{where}] rank 4 on the ladder is not complete: {st!r}, {r4.locator("button.dr-pick").count()} scenarios')
             snap('20-ladder-rank4')
+
+        seed(page, 29)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-start')
+        cmd('rbd rm rbd/old-db')
+        cmd('rbd status rbd/old-db')
+        cmd('ssh hv3 rbd showmapped')
+        page.wait_for_timeout(300)
+        snap('21-s30-watcher')
+        cmd('ssh hv3 sudo rbd unmap /dev/rbd0')
+        cmd('rbd rm rbd/old-db')
+        if solved(30):
+            promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
+            if ('ارتقا' if lang == 'fa' else 'Promoted') not in promo:
+                problems.append(f'[{where}] scenario 30 (the last scenario of rank 5) did not promote')
+            snap('22-s30-promoted')
+            page.click('#dr-close')
+            ranktab()
+            r5 = page.locator('#dr-ladder .dr-ranks > li').nth(4)
+            st = r5.locator('.dr-rs').inner_text()
+            if ('به‌زودی' if lang == 'fa' else 'soon') in st or r5.locator('button.dr-pick').count() != 6:
+                problems.append(f'[{where}] rank 5 on the ladder is not complete: {st!r}, {r5.locator("button.dr-pick").count()} scenarios')
+            snap('23-ladder-rank5')
         ctx.close()
 
 
