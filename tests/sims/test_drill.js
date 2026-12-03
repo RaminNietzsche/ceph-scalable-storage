@@ -94,14 +94,14 @@ eq(D.complete('ceph orch daemon st').list.length, 2, 'completion lists start/sto
 eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
-const RANK_OF = (n) => (n <= 6 ? 1 : n <= 12 ? 2 : n <= 18 ? 3 : 4);
-eq(data.levels.length, 24, 'twenty-four levels');
-eq(data.levels.filter((L) => L.rank === 4).length, data.per_rank, 'rank 4 (Corporal) has all its scenarios');
+const RANK_OF = (n) => Math.ceil(n / 6);
+eq(data.levels.length, 30, 'thirty levels');
+[4, 5].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
@@ -246,6 +246,58 @@ r = play(LV(24)); r.exec('ceph mon remove node2'); until(r, 0, 40);
 ok(!r.done && !r.failed && /MON_DISK_LOW/.test(r.exec('ceph health detail').out), 'level 24: cephadm redeploys mon.node2 on the same full disk');
 r.exec('ssh node2 journalctl --vacuum-size=2G'); until(r, 40, 60);
 ok(r.done && r.wrong === 1, 'level 24: vacuuming the journal still solves it after removing the mon');
+
+// scenarios 25-30 (rank 5)
+r = play(LV(25));
+ok(/^ 3\s+hdd.*osd\.3\s+down/m.test(r.exec('ceph osd tree').out) && /osd\.3\s+node2\s+running/.test(r.exec('ceph orch ps').out), 'level 25: osd.3 runs but is down in the map');
+r.exec('ceph orch daemon restart osd.3'); until(r, 0, 30);
+ok(!r.done && !r.cluster.osds[3].up && r.wrong === 1, 'level 25: a restart under noup leaves it down');
+r.exec('ceph osd unset noup'); until(r, 30, 120);
+ok(r.done && r.wrong === 1, 'level 25: unsetting noup lets it up');
+r = play(LV(26));
+ok(/SLOW_OPS: 37 slow ops, oldest one blocked for 412 sec, osd\.5 has slow ops/.test(r.exec('ceph health detail').out) && /6 osds: 6 up/.test(r.exec('ceph -s').out), 'level 26: every OSD up, yet slow ops on osd.5');
+ok(/^\s+5\s+\d+$/m.test(r.exec('ceph osd blocked-by').out), 'level 26: blocked-by names osd.5');
+r.exec('ceph config set osd osd_op_complaint_time 600');
+ok(!/SLOW_OPS/.test(r.exec('ceph health detail').out) && r.wrong === 1, 'level 26: a long complaint time hides the slow ops');
+r.exec('ceph osd unset nodown'); until(r, 0, 10);
+ok(!r.cluster.osds[5].up, 'level 26: without nodown the dead osd.5 is marked down');
+r.exec('ceph orch daemon restart osd.5'); until(r, 10, 120);
+ok(!r.done && r.cluster.health().status === 'HEALTH_OK', 'level 26: the raised complaint time keeps the level open');
+r.exec('ceph config rm osd osd_op_complaint_time'); until(r, 120, 130);
+ok(r.done && r.wrong === 1, 'level 26: removing the override solves it');
+r = play(LV(27));
+ok(/acme-agent/.test(r.exec('ssh node1 sudo ss -ltnp | grep 9283').out) && !/prometheus/.test(r.exec('ceph mgr services').out), 'level 27: the agent holds 9283; no prometheus endpoint');
+r.exec('ceph mgr module disable prometheus'); until(r, 0, 20);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 1, 'level 27: disabling the module alone hides the error but is not a fix');
+r.exec('ceph mgr module enable prometheus');
+ok(/MGR_MODULE_ERROR/.test(r.exec('ceph health detail').out), 'level 27: enabling it while the port is taken fails again');
+r.exec('ceph mgr fail'); until(r, 20, 30);
+ok(/10\.0\.0\.12:9283/.test(r.exec('ceph mgr services').out) && !r.done, 'level 27: after a failover it runs on node2, but the agent still blocks node1');
+r = play(LV(27)); r.exec('ceph orch daemon rm mgr.node2.ruvwyb --force'); until(r, 0, 30);
+ok(r.wrong === 1 && r.cluster.daemons.filter((d) => d.type === 'mgr' && d.state === 'running').length === 2, 'level 27: a removed standby mgr is wrong and cephadm places a new one');
+r = play(LV(28));
+r.exec('radosgw-admin ratelimit disable --ratelimit-scope=bucket --bucket=photos'); until(r, 0, 10);
+ok(!r.done && r.wrong === 1, 'level 28: the bucket has no limit to lift');
+r.exec('radosgw-admin ratelimit set --ratelimit-scope=user --uid=shop --max-read-ops=0 --max-write-ops=0'); until(r, 10, 20);
+ok(r.done, 'level 28: unlimited ops (0) lift the limit too');
+r = play(LV(29));
+eq(r.exec('rbd --id app create vms/vm-new-01 --size 20G').out, 'rbd: create error: (1) Operation not permitted', 'level 29: the app cannot create in vms');
+eq(r.wrong, 0, 'level 29: trying it costs nothing');
+r.exec("ceph auth caps client.app osd 'profile rbd pool=rbd, profile rbd pool=vms'");
+ok(/failed to fetch mon config/.test(r.exec('rbd --id app ls rbd').out) && r.wrong === 1, 'level 29: caps without the mon cap cut the client off');
+r.exec("ceph auth caps client.app mon 'allow *' osd 'allow *'"); until(r, 0, 10);
+ok(!r.done && r.wrong === 2, 'level 29: allow * is not a fix');
+r.exec("ceph auth caps client.app mon 'profile rbd' osd 'profile rbd pool=rbd, profile rbd pool=vms'"); until(r, 10, 20);
+ok(r.done && r.exec('rbd --id app create vms/vm-new-01 --size 20G').cls === 'noop', 'level 29: the right caps solve it and the app can create its disk');
+r = play(LV(29)); r.exec('ceph auth del client.app'); r.tick(1);
+eq(r.failed, 'auth_deleted', 'level 29: deleting the client key ends the run');
+r = play(LV(30));
+ok(/image still has watchers/.test(r.exec('rbd rm rbd/old-db').out) && r.wrong === 0, 'level 30: rm refuses while watched (not a wrong command)');
+ok(/10\.0\.0\.53\s+hv3/.test(r.exec('getent hosts 10.0.0.53').out) && /old-db\s+-\s+\/dev\/rbd0/.test(r.exec('ssh hv3 rbd showmapped').out), 'level 30: the watcher is hv3, which maps old-db');
+r.exec('ceph osd blocklist add 10.0.0.53:0/2861103711');
+ok(r.wrong === 1 && /Watchers: none/.test(r.exec('rbd status rbd/old-db').out), 'level 30: blocklisting drops the watch but counts as wrong');
+r = play(LV(30)); r.exec('rados -p rbd rm rbd_header.abc');
+ok(r.wrong === 1, 'level 30: removing RBD objects by hand is wrong');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
