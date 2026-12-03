@@ -106,6 +106,7 @@
     var mgrId = function (h) { return h + '.' + (hash(c.fsid, h).toString(36) + 'abcdef').slice(0, 6); };
     var named = c.hosts.some(function (h) { return h.mgr; });
     this.monmap = (c.mons || c.hosts.slice(0, 3).map(function (h) { return h.name; })).slice();
+    this.leaderLog = 'mon.' + this.monmap[0] + ' (mon.0)';   // who writes the cluster log lines
     this.hosts.forEach(function (h, hi) {
       var ch = c.hosts[hi];
       self.daemons.push({ name: 'crash.' + h.name, type: 'crash', host: h.name, state: 'running', since: -3 * DAY, mem: '7' + hi + '.1M' });
@@ -251,8 +252,8 @@
         else if (d.type === 'osd') {
           o = this.osds[+d.name.split('.')[1]];
           o.up = false; o.since = at;
-          this.addLog(at, 'mon.node1 (mon.0)', 'INF', d.name + ' marked itself down and dead');
-          this.health().checks.forEach(function (k) { self.addLog(at + 1, 'mon.node1 (mon.0)', 'WRN', 'Health check failed: ' + k.summary + ' (' + k.code + ')'); });
+          this.addLog(at, this.leaderLog, 'INF', d.name + ' marked itself down and dead');
+          this.health().checks.forEach(function (k) { self.addLog(at + 1, self.leaderLog, 'WRN', 'Health check failed: ' + k.summary + ' (' + k.code + ')'); });
         }
         break;
       case 'flag_set': (f.flag === 'pause' ? ['pauserd', 'pausewr'] : [f.flag]).forEach(function (x) { self.flags[x] = true; }); break;
@@ -298,7 +299,7 @@
       case 'osd_down_running':   // the daemon was restarted and runs, but the map has not let it up again
         o = this.osds[f.osd]; o.up = false; o.since = at;
         d = this.daemon('osd.' + f.osd); d.since = at;
-        this.addLog(at, 'mon.node1 (mon.0)', 'INF', 'osd.' + f.osd + ' marked itself down and dead');
+        this.addLog(at, this.leaderLog, 'INF', 'osd.' + f.osd + ' marked itself down and dead');
         break;
       case 'mgr_module_failed':   // another program holds the module's port on the active MGR host
         this.mgrMods[f.module] = 'failed';
@@ -365,12 +366,12 @@
     this.advance(t);
     var now = this.checkKeys();
     Object.keys(this.prevChecks).forEach(function (k) {
-      if (!now[k]) self.addLog(t, 'mon.node1 (mon.0)', 'INF', 'Health check cleared: ' + k + ' (was: ' + self.prevChecks[k] + ')');
+      if (!now[k]) self.addLog(t, self.leaderLog, 'INF', 'Health check cleared: ' + k + ' (was: ' + self.prevChecks[k] + ')');
     });
     Object.keys(now).forEach(function (k) {
-      if (!self.prevChecks[k]) self.addLog(t, 'mon.node1 (mon.0)', (now[k].sev === 'ERR' ? 'ERR' : 'WRN'), 'Health check failed: ' + now[k].summary + ' (' + k + ')');
+      if (!self.prevChecks[k]) self.addLog(t, self.leaderLog, (now[k].sev === 'ERR' ? 'ERR' : 'WRN'), 'Health check failed: ' + now[k].summary + ' (' + k + ')');
     });
-    if (Object.keys(this.prevChecks).length && !Object.keys(now).length) self.addLog(t, 'mon.node1 (mon.0)', 'INF', 'Cluster is now healthy');
+    if (Object.keys(this.prevChecks).length && !Object.keys(now).length) self.addLog(t, self.leaderLog, 'INF', 'Cluster is now healthy');
     this.prevChecks = now;
   };
   Cluster.prototype.advance = function (t) {
@@ -680,7 +681,7 @@
         if (!sb) return;
         sb.mds = 'replay'; sb.rank = r; held.push(sb);
         self.at(2, (function (x, rk) {
-          return function () { if (x.mds === 'replay' && x.state === 'running') { x.mds = 'active'; self.addLog(self.t, 'mon.node1 (mon.0)', 'INF', 'daemon ' + x.name.slice(4) + ' is now active in filesystem ' + f.name + ' as rank ' + rk); } };
+          return function () { if (x.mds === 'replay' && x.state === 'running') { x.mds = 'active'; self.addLog(self.t, self.leaderLog, 'INF', 'daemon ' + x.name.slice(4) + ' is now active in filesystem ' + f.name + ' as rank ' + rk); } };
         })(sb, r));
       }
     });
@@ -690,7 +691,7 @@
     if (!d || d.state !== 'running' || o.up) return;
     if (this.flags.noup) return;
     o.up = true; o.since = this.t; this.epoch++;
-    this.addLog(this.t, 'mon.node1 (mon.0)', 'INF', 'osd.' + id + ' [v2:' + this.hostAddr(o.host) + ':6802/' + (1000 + id * 37) + '] boot');
+    this.addLog(this.t, this.leaderLog, 'INF', 'osd.' + id + ' [v2:' + this.hostAddr(o.host) + ':6802/' + (1000 + id * 37) + '] boot');
     this.pgs.forEach(function (pg) { if (pg.acting.indexOf(id) >= 0) pg.missing += pg.objects; });
   };
   Cluster.prototype.stopDaemon = function (d) {
@@ -698,7 +699,7 @@
     if (d.type === 'osd') {
       var o = this.osds[+d.name.split('.')[1]];
       if (o.up && this.flags.nodown) o.deadSince = this.t;   // nodown: the MON ignores the mark-me-down
-      else if (o.up) { o.up = false; o.since = this.t; this.epoch++; this.addLog(this.t, 'mon.node1 (mon.0)', 'INF', d.name + ' marked itself down and dead'); }
+      else if (o.up) { o.up = false; o.since = this.t; this.epoch++; this.addLog(this.t, this.leaderLog, 'INF', d.name + ' marked itself down and dead'); }
     }
     if (d.type === 'mds') { var was = d.mds === 'active'; d.mds = null; if (was) this.at(1, function () { this.mdsTakeover(); }); }
     if (d.type === 'mgr' && d.name === this.activeMgr) {
@@ -1376,7 +1377,7 @@
           else if (self.flags.nodown) lines.push('osd.' + id + ' is already down. ');
           else {
             o.up = false; o.since = self.t; self.epoch++; lines.push('marked down osd.' + id + '. '); cls = 'wrong';
-            self.at(4, function () { if (self.daemon('osd.' + id).state === 'running') { self.addLog(self.t, 'mon.node1 (mon.0)', 'INF', 'osd.' + id + ' marked itself down but is still running; booting again'); self.osdBoot(id); } });
+            self.at(4, function () { if (self.daemon('osd.' + id).state === 'running') { self.addLog(self.t, self.leaderLog, 'INF', 'osd.' + id + ' marked itself down but is still running; booting again'); self.osdBoot(id); } });
           }
         }
       });
@@ -1451,7 +1452,7 @@
         var o = self.osds[id], d = self.daemon('osd.' + id);
         if (o.up && d && d.state !== 'running') {
           o.up = false; o.since = self.t; self.epoch++;
-          self.addLog(self.t, 'mon.node1 (mon.0)', 'INF', 'osd.' + id + ' failed (root=default,host=' + o.host + ') (2 reporters from different host after 20.000213 >= grace 20.000000)');
+          self.addLog(self.t, self.leaderLog, 'INF', 'osd.' + id + ' failed (root=default,host=' + o.host + ') (2 reporters from different host after 20.000213 >= grace 20.000000)');
         }
       });
     });
@@ -2455,6 +2456,7 @@
     this.wrong = 0;
     this.hints = 0;
     this.history = [];
+    this.log = [];        // the commands that counted, for the review after the run: {line, kind, trap}
     this.diagnosed = false;
     this.rootCause = false;
     this.fixedAt = null;
@@ -2486,8 +2488,16 @@
     if (before && (this.level.root_cause || []).some(function (p) { return n.indexOf(p) === 0; }) && !r.err) this.rootCause = true;
     if (r.cls === 'fix' && this.fixedAt === null) this.fixedAt = this.t;
     if (this.cluster.lost && !this.failed) this.failed = this.cluster.lost;
+    if (r.cls !== 'shell') {
+      var trap = null;
+      if (r.cls === 'wrong') (this.level.traps || []).some(function (t) { var c = norm(t.cmd.replace(/\s*\(.*\)\s*$/, '')); if (n.indexOf(c) === 0) { trap = t; return true; } return false; });
+      this.log.push({ line: line, kind: KIND[r.cls] || 'noop', trap: trap ? { fa: trap.fa, en: trap.en } : null, lost: !!this.failed });
+    }
     return r;
   };
+  // how a command counts in the review: read-only (diagnosis), a change that fixed something, a change with no effect, wrong
+  var KIND = { read: 'diag', fix: 'fix', noop: 'noop', wrong: 'wrong', invalid: 'wrong' };
+  Run.prototype.review = function () { return this.log.slice(); };
   Run.prototype.satisfaction = function () {
     var over = this.t - this.level.time;
     return over <= 0 ? 100 : Math.max(0, Math.round(100 - over / 240 * 100));
@@ -2515,7 +2525,89 @@
     return m;
   };
 
-  var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm };
+  // ---------------------------------------------------------------- a replay with changed details
+  // vary(level, n) -> a copy of the level where one surface detail differs: the host names are rotated
+  // (node1 -> node2 -> ...; addresses follow) or the faulty OSD swaps its id with an OSD on another host.
+  // Every string (commands, story, hints, traps) and every OSD field follows, so the level plays the same
+  // and its fix, diagnose and trap lists still apply; a memorised command line does not. n >= 1 picks the variant.
+  function osdKind(level) {
+    var fs = level.faults || [];
+    if (level.vary) return level.vary;
+    if (fs.some(function (f) { return f.type === 'osd_new' || f.type === 'crush_orphan'; })) return 'host';
+    return faultOsds(level).length ? 'osd' : 'host';
+  }
+  function faultOsds(level) {
+    var ids = [];
+    (level.faults || []).forEach(function (f) {
+      if (typeof f.osd === 'number') ids.push(f.osd);
+      var m = /^osd\.(\d+)$/.exec(f.daemon || '');
+      if (m) ids.push(+m[1]);
+    });
+    return ids.filter(function (x, i) { return ids.indexOf(x) === i; });
+  }
+  function walk(o, str, key, num) {
+    if (typeof o === 'string') return str(o);
+    if (typeof o === 'number') return num(key, o);
+    if (Array.isArray(o)) return o.map(function (x) { return walk(x, str, key, num); });
+    if (o && typeof o === 'object') { var r = {}; Object.keys(o).forEach(function (k) { r[k] = k === 'ref' || k === 'fsid' ? o[k] : walk(o[k], str, k, num); }); return r; }
+    return o;
+  }
+  var FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+  function vary(level, n) {
+    n = Math.max(1, n || 1);
+    var kind = osdKind(level), c = level.cluster, str, num, info;
+    if (kind === 'none') return null;
+    if (kind === 'osd') {
+      var f = faultOsds(level)[0], home = c.hosts.filter(function (h) { return (h.osds || []).indexOf(f) >= 0; })[0];
+      var bad = faultOsds(level), cand = [];
+      c.hosts.forEach(function (h) { if (h !== home) (h.osds || []).forEach(function (id) { if (bad.indexOf(id) < 0) cand.push(id); }); });
+      if (!cand.length) return null;
+      var g = cand[(n - 1) % cand.length], m = {}; m[f] = g; m[g] = f;
+      var id = function (x) { return m[x] !== undefined ? m[x] : x; };
+      var faD = function (x) { return String(x).replace(/\d/g, function (d) { return FA_DIGITS[d]; }); };
+      str = function (t) {
+        return t.replace(/\bosd\.(\d+)\b/g, function (a, x) { return 'osd.' + id(+x); })
+          .replace(/\b(ceph (?:orch )?osd (?:[a-z][a-z-]* )+)(\d+)(?![\d.])/g, function (a, p, x) { return p + id(+x); })
+          .replace(/\b(OSDs?|osd) (\d+)(?![\d.])/g, function (a, p, x) { return p + ' ' + id(+x); })
+          .replace(/\b(OSD) ([۰-۹]+)/g, function (a, p, x) { var v = +x.replace(/[۰-۹]/g, function (d) { return FA_DIGITS.indexOf(d); }); return p + ' ' + faD(id(v)); });
+      };
+      num = function (k, v) { return k === 'osd' || k === 'osds' ? id(v) : v; };
+      info = { kind: 'osd', from: 'osd.' + f, to: 'osd.' + g };
+    } else {
+      var names = c.hosts.map(function (h) { return h.name; }), k = 1 + (n - 1) % Math.max(1, names.length - 1), map = {};
+      if (names.length < 2) return null;
+      names.forEach(function (nm, i) { map[nm] = names[(i + k) % names.length]; });
+      c.hosts.forEach(function (h, i) { var to = c.hosts[(i + k) % names.length]; if (h.addr && to.addr) map[h.addr] = to.addr; });
+      var keys = Object.keys(map).sort(function (a, b) { return b.length - a.length; });
+      var re = new RegExp('(^|[^\\w-])(' + keys.map(function (x) { return x.replace(/\./g, '\\.'); }).join('|') + ')(?![\\w-]|\\.\\d)', 'g');
+      str = function (t) { return t.replace(re, function (a, pre, x) { return pre + map[x]; }); };
+      num = function (k, v) { return v; };
+      info = { kind: 'host', from: names[0], to: map[names[0]] };
+    }
+    var v = walk(level, str, null, num);
+    v.cluster.hosts.forEach(function (h) { if (h.osds) h.osds.sort(function (a, b) { return a - b; }); });   // ceph lists a host's OSDs by id
+    v.variant = info; v.variant.n = n;
+    return v;
+  }
+  // free practice: one entry per fault type the engine models, played on the cluster of the first level that has it
+  function practiceKey(level) {
+    var fs = level.faults || [], f = fs.filter(function (x) { return x.type !== 'flag_set'; })[0] || fs[0];
+    if (!f) return null;
+    return f.type + (f.map_state ? ':' + f.map_state : '');
+  }
+  function practiceTypes(levels) {
+    var seen = {}, out = [];
+    levels.forEach(function (l) { var k = practiceKey(l); if (k && !seen[k]) { seen[k] = true; out.push({ key: k, level: l }); } });
+    return out;
+  }
+  // a practice cluster: the level's cluster and faults with changed details, without its story, hints or traps
+  function practiceLevel(level, n) {
+    var v = vary(level, n) || JSON.parse(JSON.stringify(level));
+    return { id: 0, practice: practiceKey(level), host: v.host, clock: v.clock, time: 0, record: 0, par: 0, cluster: v.cluster, faults: v.faults, goal: v.goal,
+      diagnose: [], root_cause: [], fix: v.fix, traps: [], hints: [], complaints: [], variant: v.variant };
+  }
+
+  var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceTypes: practiceTypes, practiceLevel: practiceLevel };
   if (typeof module === 'object' && module.exports) { module.exports = Core; return; }
   root.DrillCore = Core;
 })(typeof window !== 'undefined' ? window : this);
