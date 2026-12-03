@@ -12,14 +12,16 @@ game on a simulated cluster. It runs entirely in the browser: no real cluster, n
 | `templates/site/drill.css` | the monitor, terminal, HUD, hint and message boxes, medals, rank ladder |
 | `tools/build_site.py` | checks `drill.yaml`, writes `<lang>/drill-data.js`, emits `drill.html` |
 | `tests/sims/test_drill.js` | `make check-sims`: data shape, the rules of level 1, and every level's start, fix and traps |
-| `tools/shoot_site.py --drill-only` | headless run of the page in fa and en (level 1, then scenarios 7, 17, 19 and 20 and the scenario list), with screenshots |
+| `tools/shoot_site.py --drill-only` | headless run of the page in fa and en (level 1, then scenarios 7, 17, 19, 20, 22, 24 and 30, the promotions after 24 and 30 and the scenario list), with screenshots |
 
 ## How a level plays
 
 1. A story box describes the incident; the reader starts the shift.
 2. The terminal (always English, like a real cluster) answers `ceph`, `ceph orch`, `rados`, `rbd`
    and `radosgw-admin` from the model, and `ssh <host> <command>` runs `timedatectl`, `systemctl`,
-   `chronyc`, `df`, `du`, `journalctl`, `date` and `uptime` on a host. Pipes into `grep`
+   `chronyc`, `df`, `du`, `journalctl`, `date`, `uptime`, `ss`/`netstat`, `getent hosts` and
+   `cat /etc/hosts` on a host. A level can add client machines (`clients`) that `ssh` reaches by name
+   or address, where `rbd showmapped`, `rbd device list` and `rbd unmap` work. Pipes into `grep`
    (`-v -i -c -A -B -C`), `head`, `tail`, `sort` and `wc -l` work; a `|` inside quotes stays part of
    the pattern. `help` lists the commands.
 3. The level is solved when the model reports `HEALTH_OK` with every OSD up and in, every daemon
@@ -27,12 +29,15 @@ game on a simulated cluster. It runs entirely in the browser: no real cluster, n
    has one, its `goal` met. "Really fixed" means a trap that only hides the warning does not count:
    muting `POOL_NO_REDUNDANCY`, a year-long deep-scrub interval, a looser clock-drift limit, a short
    `mon_osd_down_out_interval`, `ceph osd create` giving the orphan id back to the OSD map (21),
-   `standby_count_wanted 0` (23) or a lower `mon_data_avail_warn` (24) leave the level open. Scenarios
+   `standby_count_wanted 0` (23), a lower `mon_data_avail_warn` (24), a long `osd_op_complaint_time`
+   (26) or disabling the failed mgr module while its port is still taken (27) leave the level open. Scenarios
    17 and 18 are `HEALTH_OK` from the start and end on their goal (`rbd_image`: the image with that id
    is back in the pool; `bucket_room`: the bucket and its owner have room for new objects). Scenario 22
-   is `HEALTH_OK` too and ends when its fault is fixed (the user enabled and the leaked key gone).
+   is `HEALTH_OK` too and ends when its fault is fixed (the user enabled and the leaked key gone), and
+   so are 28, 29 and 30 (the rate limit lifted, the client's caps covering the new pool, the old image
+   deleted).
 4. A few traps destroy what the scenario is about (purging the RBD trash in 17, `ceph orch osd rm 4`
-   in 15, deleting a pool, `radosgw-admin user rm --uid=shop --purge-data` in 22). The run then ends
+   in 15, deleting a pool, `radosgw-admin user rm --uid=shop --purge-data` in 22, `ceph auth del client.app` in 29). The run then ends
    with a failure card and can only be replayed. Without `--purge-data` the user rm is refused (the
    user has buckets) and counts as a wrong command; `ceph mon remove node2` in 24 is wrong but cephadm
    deploys the MON again, on the same full disk, as in scenario 5.
@@ -53,9 +58,9 @@ Read-only commands never count against the reader.
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
 (`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to
-سرباز دوم, 13-18 to سرباز یکم and 19-24 to سرجوخه, so the first four ranks are complete. A rank is
-earned when every built scenario of that rank and of every rank below is solved; سرجوخه now needs
-scenarios 19-24. A rank once earned is never taken away, also when more scenarios of it are added
+سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه and 25-30 to گروهبان سوم (Sergeant), so the first five ranks
+are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; گروهبان سوم needs scenarios 1-30. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -92,7 +97,7 @@ Fault types (`faults` in a level):
 
 | Type | Fields | Effect |
 |------|--------|--------|
-| `daemon_stopped` / `daemon_failed` | `daemon` | the daemon is stopped / in error state (`CEPHADM_FAILED_DAEMON`) |
+| `daemon_stopped` / `daemon_failed` | `daemon`, `map_state` | the daemon is stopped / in error state (`CEPHADM_FAILED_DAEMON`); with `map_state: up` (and `nodown`) the OSD stays up in the map and its ops pile up (`SLOW_OPS`, oldest from `down_for`) |
 | `flag_set` | `flag` | a cluster flag (`pause` sets `pauserd` and `pausewr`) |
 | `pool_app_missing` | `pool`, `app` | no application on the pool; `app` is the right one |
 | `recent_crash` | `daemon`, `uuid`, `ago` | a new crash report (`RECENT_CRASH`); its id is the time of the crash plus `uuid` |
@@ -111,6 +116,11 @@ Fault types (`faults` in a level):
 | `crush_orphan` | `osd`, `host` | the OSD is gone from the OSD map but still in CRUSH under the host (`OSD_ORPHAN`, `DNE` in the tree); fixed when the id is in neither map |
 | `rgw_user_suspended` | `uid`, `leaked_key`, `new_key` | the user is suspended and has the leaked and the new S3 key (health stays OK); fixed when the user is enabled and the leaked key removed. Enabling while the leaked key is still there is wrong |
 | `mds_no_standby` | `fs` | one MDS, placement `count:1`, `standby_count_wanted` at least 1 (`MDS_INSUFFICIENT_STANDBY`); fixed with a standby, `standby_count_wanted` ≥ 1 and every rank up to `max_mds` active |
+| `osd_down_running` | `osd` | the OSD daemon runs but the OSD is down in the map (used with `noup`); fixed when it is up and in |
+| `mgr_module_failed` | `module`, `reason`, `port`, `unit` | a host unit (`acme-agent`) holds the module's port on the active MGR host (`MGR_MODULE_ERROR`); fixed when the module is on and no unit holds the port on any MGR host. Disabling the module while the port is taken is wrong |
+| `rgw_ratelimit` | `uid`, `max_read_ops`, `max_write_ops` | a user rate limit (health stays OK); fixed when it is disabled or unlimited |
+| `client_caps` | `client`, `missing_pool`, `keep_pools` | the client's OSD caps (from `cluster.auth`) miss a pool (health stays OK); fixed when the OSD caps cover it and `keep_pools`, the mon cap is `profile rbd` (or read) and nothing is `allow *`. `ceph auth caps` that drops the mon cap or grants `allow *` is wrong; `ceph auth del` of the client ends the run |
+| `rbd_watcher` | `image`, `client`, `addr` | an image to delete is still mapped on a client machine (a watcher); fixed when the image is gone. `rbd rm` refuses while watched; blocklisting the client is wrong, and so is removing `rbd_*` objects by hand |
 | `mon_disk_low` | `host`, `avail_pct` | journald fills `/var` on a MON host (`MON_DISK_LOW` under `mon_data_avail_warn`, `MON_DISK_CRIT` under `mon_data_avail_crit`); fixed when `/var` has 30% free and both limits are at their defaults or higher |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
@@ -124,7 +134,8 @@ Append an entry to `levels` in `drill.yaml` with the next `id`. A level gives:
 - `rank` (1..20, not lower than the level before; at most `per_rank` levels per rank);
 - `cluster`: hosts with their OSDs (and optional `mgr` ids), OSD size, pools (PGs, size, min_size,
   objects, `app`, `stored_gib`), RBD images, `config` entries, `fs` and `mds`, `rgw` (service, port,
-  placement, daemons), `buckets`, `users` and a `seed` for the PG layout;
+  placement, daemons), `buckets`, `users`, `auth` entries (`entity`, `mon`, `osd`), client machines
+  (`clients`: `name`, `addr`), `down_for` (seconds since the fault started) and a `seed` for the PG layout;
 - `faults`: what is broken at the start (table above), and an optional `goal` for a level that is
   `HEALTH_OK` all along;
 - `diagnose` and `root_cause`: command prefixes (no pipes) that earn those medals when run before the fix;
