@@ -164,6 +164,7 @@ check-sims: ## simulator math (CRUSH, autoscaler, Striper, ...) against Ceph's o
 	node tests/sims/test_core.js
 	node tests/sims/test_labs.js
 	node tests/sims/test_drill.js
+	node tests/drill/test_worker.mjs
 
 check-paths: ## references/reading-paths.yaml: every step resolves (fa + en), times, text rules
 	$(PYTHON) tools/check_paths.py

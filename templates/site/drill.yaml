@@ -1,5 +1,7 @@
 # The Ceph incident drill of the web edition (tools/build_site.py -> <lang>/drill-data.js, templates/site/drill.js).
-# A simulated cluster runs in the browser; nothing is sent anywhere and no real cluster is involved.
+# A simulated cluster runs in the browser and no real cluster is involved. Playing needs sign-in (GitHub, later
+# Google); only the progress record (rank, medals, records) is saved to the player's account by the drill Worker
+# (infra/drill-lab/worker.js) - the commands typed in the terminal never leave the page.
 # The terminal, the commands and their output are English in both editions; the story, the hints,
 # the complaints and the debrief are written in both languages and the reader picks one on the page.
 #
@@ -14,6 +16,10 @@
 # 20 ranks, lowest first; a rank is earned when every built scenario of it (and of the ranks below) is solved.
 # Each rank is planned with `per_rank` scenarios; the ladder shows how many are still to come.
 per_rank: 6
+
+# sign-in works only on these hosts (the drill Worker); anywhere else the page points to the first one
+auth:
+  hosts: [drill.ceph-s3.ir]
 ranks:
   - {fa: "سرباز", en: "Private", abbr: "PVT"}
   - {fa: "سرباز دوم", en: "Private Second Class", abbr: "PV2"}
@@ -114,12 +120,42 @@ strings:
     play: "بازی"
     replay: "بازی دوباره"
     reset: "پاک کردن پیشرفت شبیه‌ساز"
-    reset_confirm: "پیشرفت شبیه‌ساز حادثه (درجه، مدال‌ها و رکوردها) پاک شود؟ پیشرفت کتاب دست نمی‌خورد."
+    reset_confirm: "پیشرفت شبیه‌ساز حادثه (درجه، مدال‌ها و رکوردها) در حسابتان و روی همه‌ی دستگاه‌ها پاک شود؟ پیشرفت کتاب دست نمی‌خورد."
     term_label: "ترمینال کلاستر شبیه‌سازی‌شده"
     term_input: "دستور را بنویس و Enter بزن"
     term_help: "Tab برای کامل کردن، ↑ و ↓ برای دستورهای قبلی، help برای فهرست دستورها."
     paused: "شبیه‌ساز تا برگشتن به این زبانه متوقف است."
-    store_note: "پیشرفت شبیه‌ساز فقط در همین مرورگر ذخیره می‌شود و از نشان‌ها و سطح‌های کتاب جداست."
+    store_note: "پیشرفت شبیه‌ساز در حساب شما ذخیره می‌شود (با یک نسخه در همین مرورگر) و از نشان‌ها و سطح‌های کتاب جداست."
+    gate_h: "ورود به شبیه‌ساز حادثه"
+    gate_p: "برای بازی وارد شوید. فرم ثبت‌نام ندارد: با یکی از حساب‌های زیر وارد می‌شوید و درجه، مدال‌ها و رکوردهایتان در حسابتان ذخیره می‌شود تا روی هر دستگاهی ادامه دهید."
+    gate_checking: "در حال بررسی ورود…"
+    gate_note: "فقط نشانی ایمیل و نام حساب شما و پیشرفت شبیه‌ساز نگه داشته می‌شود و به کسی داده نمی‌شود."
+    gate_away: "شبیه‌ساز حادثه با ورود کار می‌کند و ورود فقط روی drill.ceph-s3.ir در دسترس است."
+    gate_open: "باز کردن شبیه‌ساز در drill.ceph-s3.ir"
+    signin_with: "ورود با {p}"
+    privacy_link: "حریم خصوصی"
+    auth_err: "ورود انجام نشد. دوباره امتحان کنید."
+    auth_err_email: "حساب شما نشانی ایمیل تأییدشده ندارد. یک ایمیل را در حسابتان تأیید کنید و دوباره وارد شوید."
+    auth_err_denied: "ورود لغو شد."
+    auth_err_busy: "تلاش‌های ورود زیاد بود؛ کمی بعد دوباره امتحان کنید."
+    auth_err_net: "اتصال به سرور برقرار نشد. دوباره امتحان کنید."
+    retry: "تلاش دوباره"
+    welcome_h: "خوش آمدید"
+    welcome_p: "با نشانی {e} وارد شدید."
+    merged_note: "پیشرفتی که در این مرورگر داشتید به حسابتان اضافه شد."
+    nl_opt: "وقتی نسخه‌ی تازه‌ای از کتاب منتشر شد، به این ایمیل خبر بدهید (خبرنامه)."
+    nl_opt_note: "اختیاری است. هر زمان از منوی حساب یا با پیوند لغو عضویت در هر نامه می‌توانید آن را خاموش کنید."
+    continue: "ادامه"
+    account: "حساب"
+    signed_via: "ورود با {p}"
+    nl_menu: "خبرنامه‌ی نسخه‌های تازه‌ی کتاب"
+    sign_out: "خروج"
+    delete_data: "پاک کردن داده‌های من"
+    delete_confirm: "حساب شبیه‌ساز، همه‌ی پیشرفت ذخیره‌شده و عضویت خبرنامه‌ای که از اینجا گرفته‌اید پاک شود؟ این کار برگشت ندارد."
+    deleted_note: "داده‌های شما پاک شد."
+    signed_out_note: "از حساب خارج شدید."
+    sync_err: "این کار روی سرور انجام نشد. اتصال را بررسی کنید و دوباره امتحان کنید."
+    sync_err_nl: "تغییر خبرنامه ذخیره نشد. دوباره امتحان کنید."
     back: "بازگشت به کتاب"
     fs_enter: "تمام‌صفحه"
     fs_exit: "خروج از تمام‌صفحه"
@@ -218,12 +254,42 @@ strings:
     play: "Play"
     replay: "Play again"
     reset: "Reset drill progress"
-    reset_confirm: "Reset the incident drill progress (rank, medals and records)? Your reading progress is not touched."
+    reset_confirm: "Reset the incident drill progress (rank, medals and records) in your account, on every device? Your reading progress is not touched."
     term_label: "Terminal of the simulated cluster"
     term_input: "Type a command and press Enter"
     term_help: "Tab completes, Up and Down recall earlier commands, help lists the commands."
     paused: "The drill is paused until you come back to this tab."
-    store_note: "Drill progress is stored only in this browser and is separate from the book's badges and levels."
+    store_note: "Drill progress is saved to your account (with a copy in this browser) and is separate from the book's badges and levels."
+    gate_h: "Sign in to the incident drill"
+    gate_p: "Sign in to play. There is no sign-up form: sign in with one of the accounts below, and your rank, medals and records are saved to your account so you can continue on any device."
+    gate_checking: "Checking sign-in…"
+    gate_note: "Only your account's email address and name and your drill progress are kept, and they are shared with no one."
+    gate_away: "The incident drill needs sign-in, which works only on drill.ceph-s3.ir."
+    gate_open: "Open the drill on drill.ceph-s3.ir"
+    signin_with: "Continue with {p}"
+    privacy_link: "Privacy"
+    auth_err: "Sign-in did not complete. Please try again."
+    auth_err_email: "Your account has no verified email address. Verify one in your account, then sign in again."
+    auth_err_denied: "Sign-in was cancelled."
+    auth_err_busy: "Too many sign-in attempts; try again in a while."
+    auth_err_net: "Could not reach the server. Please try again."
+    retry: "Try again"
+    welcome_h: "Welcome"
+    welcome_p: "You are signed in as {e}."
+    merged_note: "The progress you had in this browser has been added to your account."
+    nl_opt: "Email me when a new edition of the book is published (newsletter)."
+    nl_opt_note: "Optional. You can turn it off at any time in the account menu or with the unsubscribe link in every email."
+    continue: "Continue"
+    account: "Account"
+    signed_via: "Signed in with {p}"
+    nl_menu: "Newsletter: new editions of the book"
+    sign_out: "Sign out"
+    delete_data: "Delete my data"
+    delete_confirm: "Delete your drill account, all saved progress and any newsletter subscription made here? This cannot be undone."
+    deleted_note: "Your data has been deleted."
+    signed_out_note: "You have signed out."
+    sync_err: "The server did not take this change. Check your connection and try again."
+    sync_err_nl: "The newsletter change was not saved. Please try again."
     back: "Back to the book"
     fs_enter: "Full screen"
     fs_exit: "Exit full screen"

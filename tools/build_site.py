@@ -1869,7 +1869,10 @@ def drill_data():
             sys.exit(f'build_site: drill.yaml level {i}: every hint and complaint needs fa and en')
     if any(not all(isinstance(e.get(l), dict) and e[l].get('n') and e[l].get('d') for l in ('fa', 'en')) for e in d.get('practice', {}).values()):
         sys.exit('build_site: drill.yaml practice entries need fa and en, each with n and d')
-    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels'], 'practice': d.get('practice', {})}
+    if not (isinstance(d.get('auth'), dict) and d['auth'].get('hosts')):
+        sys.exit('build_site: drill.yaml needs auth.hosts (where sign-in works)')
+    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels'], 'practice': d.get('practice', {}),
+               'auth': {'hosts': d['auth']['hosts']}}
     open(os.path.join(LOUT, 'drill-data.js'), 'w', encoding='utf-8').write(
         'window.__DRILL__=' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n')
 

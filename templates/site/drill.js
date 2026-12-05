@@ -5787,7 +5787,64 @@
       diagnose: [], root_cause: [], fix: v.fix, traps: [], hints: [], complaints: [], variant: v.variant };
   }
 
-  var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceKey: practiceKey, practiceTypes: practiceTypes, practiceLevel: practiceLevel };
+  // ---- saved progress, kept in an account (infra/drill-lab/drill-api.js has the same sanitize/merge; tests/drill compares them):
+  // counts and records only grow (max; the best time is the min), medals are joined, rank never drops, and lang/cur/last
+  // come from the record saved last (ts), so two devices cannot undo each other
+  function pInt(x, lo, hi) { var n = Math.floor(Number(x)); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; }
+  function sanitizeProgress(p, maxTs) {
+    var o = { v: 1, rank: 0, lv: {}, lang: null, last: null, cur: null, ts: 0 };
+    if (!p || typeof p !== 'object') return o;
+    o.rank = pInt(p.rank, 0, 20);
+    if (p.lv && typeof p.lv === 'object') {
+      Object.keys(p.lv).slice(0, 999).forEach(function (k) {
+        var id = Number(k), r = p.lv[k];
+        if (!(id % 1 === 0) || id < 1 || id > 999 || !r || typeof r !== 'object') return;
+        var seen = {}, medals = (Array.isArray(r.medals) ? r.medals : []).filter(function (m) {
+          if (typeof m !== 'string' || !/^[a-z]{2,16}$/.test(m) || seen[m]) return false;
+          seen[m] = true; return true;
+        });
+        o.lv[id] = { plays: pInt(r.plays, 0, 1e6), solves: pInt(r.solves, 0, 1e6), best: pInt(r.best, 0, 1e6),
+          bestTime: r.bestTime == null || !isFinite(Number(r.bestTime)) ? null : pInt(r.bestTime, 0, 1e7), medals: medals.slice(0, 32) };
+      });
+    }
+    o.lang = p.lang === 'fa' || p.lang === 'en' ? p.lang : null;
+    if (p.last && typeof p.last === 'object') o.last = { lastSolvedLevel: pInt(p.last.lastSolvedLevel, 0, 999), lastInTime: !!p.last.lastInTime };
+    o.cur = p.cur == null ? null : pInt(p.cur, 1, 999);
+    o.ts = pInt(p.ts, 0, maxTs || 8.64e15);
+    return o;
+  }
+  function mergeProgress(a, b) {
+    a = sanitizeProgress(a); b = sanitizeProgress(b);
+    var o = { v: 1, rank: Math.max(a.rank, b.rank), lv: {}, lang: null, last: null, cur: null, ts: Math.max(a.ts, b.ts) };
+    var ids = Object.keys(a.lv).concat(Object.keys(b.lv).filter(function (k) { return !(k in a.lv); })).sort(function (x, y) { return x - y; });
+    ids.forEach(function (id) {
+      var x = a.lv[id], y = b.lv[id];
+      if (!x || !y) { o.lv[id] = JSON.parse(JSON.stringify(x || y)); return; }
+      var times = [x.bestTime, y.bestTime].filter(function (t) { return t !== null; });
+      o.lv[id] = { plays: Math.max(x.plays, y.plays), solves: Math.max(x.solves, y.solves), best: Math.max(x.best, y.best),
+        bestTime: times.length ? Math.min.apply(null, times) : null,
+        medals: x.medals.concat(y.medals.filter(function (m) { return x.medals.indexOf(m) < 0; })) };
+    });
+    var newer = b.ts >= a.ts ? b : a, older = newer === b ? a : b;
+    o.lang = newer.lang || older.lang;
+    o.cur = newer.cur != null ? newer.cur : older.cur;
+    o.last = newer.last || older.last;
+    return o;
+  }
+  // where sign-in comes from: 'api' on the drill host (and wrangler dev on localhost:8787); 'test' only on file:// or
+  // localhost with the test flag (localStorage ceph-drill-test-auth, set by tools/shoot_site.py), so it can never
+  // apply on a real host; 'away' anywhere else (the page points to the drill host)
+  function authMode(loc, hosts, testRaw) {
+    var host = loc.hostname || '', local = loc.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host);
+    if (hosts.indexOf(host) >= 0 || (local && loc.protocol === 'http:' && String(loc.port) === '8787')) return { mode: 'api' };
+    if (local && testRaw) {
+      try { var t = JSON.parse(testRaw); if (t && typeof t === 'object') return { mode: 'test', test: t }; } catch (e) { /* not a flag */ }
+    }
+    return { mode: 'away' };
+  }
+
+  var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceKey: practiceKey, practiceTypes: practiceTypes, practiceLevel: practiceLevel,
+    sanitizeProgress: sanitizeProgress, mergeProgress: mergeProgress, authMode: authMode };
   if (typeof module === 'object' && module.exports) { module.exports = Core; return; }
   root.DrillCore = Core;
 })(typeof window !== 'undefined' ? window : this);
@@ -5800,13 +5857,22 @@
   if (!rootEl) return;
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // ---- saved progress (localStorage only; separate from the book's book-progress record)
+  // ---- saved progress: the player's account (infra/drill-lab/worker.js) with a copy in localStorage (separate from
+  // the book's book-progress record). P.uid is the account the copy belongs to, P.epoch the server's reset count.
+  function fresh() { return { v: 1, rank: 0, lv: {}, lang: null, last: null }; }
   function load() {
     try { var p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p && p.v === 1) return p; } catch (e) { /* private mode */ }
-    return { v: 1, rank: 0, lv: {}, lang: null, last: null };
+    return fresh();
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* ignore */ } }
+  function saveLocal() { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { /* ignore */ } }
+  function save() { P.ts = Date.now(); saveLocal(); pushSoon(); }
   var P = load();
+  // sign-in (see DrillCore.authMode): the account, the providers the server offers, and an error sent back by the sign-in
+  var TKEY = 'ceph-drill-test-auth';
+  var AM = Core.authMode(location, (D.auth && D.auth.hosts) || ['drill.ceph-s3.ir'], (function () { try { return localStorage.getItem(TKEY); } catch (e) { return null; } })());
+  var me = null, providers = [], gateKind = null, gateOpt = {}, pushTimer = null, pushing = false, pushAgain = false;
+  var authErr = (location.search.match(/[?&]auth_error=([a-z]+)/) || [])[1] || null;
+  if (authErr) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* file:// */ } }
   var lang = P.lang || D.lang;
   function byId(id) { return D.levels.filter(function (l) { return l.id === id; })[0]; }
   function isSolved(id) { return !!(P.lv[id] && P.lv[id].solves > 0); }
@@ -5910,6 +5976,8 @@
     '<div class="dr-wrap">' +
     '<header class="dr-top"><a class="dr-back" id="dr-back" href="index.html"></a><span class="dr-name" id="dr-name"></span>' +
     '<div class="dr-rank" id="dr-rank"></div>' +
+    '<div class="dr-acct" id="dr-acct-w" hidden><button type="button" class="dr-fs dr-acct-b" id="dr-acct" aria-haspopup="true" aria-expanded="false" aria-controls="dr-menu">' +
+    '<span class="dr-av" id="dr-av" aria-hidden="true"></span><span id="dr-acct-l"></span></button><div class="dr-menu" id="dr-menu" hidden></div></div>' +
     '<div class="dr-lang" role="group" id="dr-lang-g"><span id="dr-lang-l"></span>' +
     '<button type="button" data-lang="fa" lang="fa">فارسی</button><button type="button" data-lang="en" lang="en">English</button></div>' +
     '<button type="button" class="dr-fs dr-prac" id="dr-prac" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span></span></button>' +
@@ -5930,7 +5998,8 @@
     '<div class="dr-panel" role="tabpanel" id="dr-p-med" aria-labelledby="dr-t-med" hidden><section class="dr-sec" id="dr-medals"></section></div>' +
     '<div class="dr-panel" role="tabpanel" id="dr-p-rank" aria-labelledby="dr-t-rank" hidden><section class="dr-sec" id="dr-ladder"></section>' +
     '<p class="dr-note"><span id="dr-note"></span> <button type="button" class="btn danger dr-reset" id="dr-reset"></button></p></div>' +
-    '</aside></div></div>';
+    '</aside></div></div>' +
+    '<div class="dr-gate" id="dr-gate" hidden></div>';
   var $ = function (id) { return document.getElementById(id); };
   var out = $('dr-out'), inp = $('dr-in'), ov = $('dr-ov');
   var ovMode = null, tab = 'inc', unseen = false, result = null;
@@ -6359,6 +6428,213 @@
     var r = P.rank ? D.ranks[P.rank - 1][lang] : S('rank_none');
     $('dr-rank').innerHTML = (P.rank ? insignia(P.rank) : '') + '<span>' + esc(S('rank')) + ': <b>' + esc(r) + '</b></span>';
   }
+  // ---- sign-in gate, account menu and server sync (login is required; infra/drill-lab/worker.js, docs/DRILL.md)
+  var PROV_NAME = { github: 'GitHub', google: 'Google' };
+  var PROV_ICON = {
+    github: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
+    google: '<svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.6 9.2c0-.6-.1-1.2-.2-1.7H9v3.3h4.8a4.1 4.1 0 0 1-1.8 2.7v2.2h2.9c1.7-1.6 2.7-3.9 2.7-6.5z"/><path fill="#34A853" d="M9 18c2.4 0 4.5-.8 6-2.2l-2.9-2.2c-.8.5-1.8.9-3.1.9-2.4 0-4.4-1.6-5.1-3.8H.9v2.3A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.9 10.7a5.4 5.4 0 0 1 0-3.4V5H.9a9 9 0 0 0 0 8z"/><path fill="#EA4335" d="M9 3.6c1.3 0 2.5.5 3.4 1.3L15 2.3A9 9 0 0 0 .9 5l3 2.3C4.6 5.2 6.6 3.6 9 3.6z"/></svg>'
+  };
+  function privHref(frag) { return 'privacy.html#' + frag; }
+  function testFlag(t) { try { localStorage.setItem(TKEY, JSON.stringify(t)); } catch (e) { /* ignore */ } AM.test = t; }
+  function call(method, path, body, keep) {
+    return fetch(path, { method: method, credentials: 'same-origin', cache: 'no-store', keepalive: !!keep,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) { var e = new Error(j.error || String(r.status)); e.status = r.status; throw e; }
+          return j;
+        });
+      });
+  }
+  function hasProgress(p) { return !!(p && (p.rank || Object.keys(p.lv || {}).length)); }
+  function wire() { var p = {}; ['v', 'rank', 'lv', 'lang', 'last', 'cur', 'ts'].forEach(function (k) { p[k] = P[k]; }); return p; }
+  // take the server's record: merged with what was played meanwhile, unless the server was reset (stale)
+  function adopt(j) {
+    var before = JSON.stringify([P.rank, P.lv]);
+    var m = j.stale ? Core.sanitizeProgress(j.data) : Core.mergeProgress(P, j.data);
+    m.uid = me.id; m.epoch = j.epoch; m.cur = m.cur || P.cur;
+    P = m; saveLocal();
+    return before !== JSON.stringify([P.rank, P.lv]);
+  }
+  function pushSoon() {
+    if (!me || AM.mode !== 'api') return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(push, 1500);
+  }
+  function push(keep) {
+    clearTimeout(pushTimer); pushTimer = null;
+    if (!me || AM.mode !== 'api') return;
+    if (pushing) { pushAgain = true; return; }
+    pushing = true;
+    call('PUT', '/api/progress', { data: wire(), epoch: P.epoch }, keep).then(function (j) {
+      if (me && adopt(j)) { P.rank = Math.max(P.rank || 0, earnedRank()); rank(); ladder(); medalsSec(); }
+    }, function (e) {
+      if (e.status === 401) { signedOut(); return; }
+      pushTimer = setTimeout(push, 30000);   // offline or busy: the copy in this browser is sent again later
+    }).then(function () {
+      pushing = false;
+      if (pushAgain) { pushAgain = false; push(); }
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden' && pushTimer) push(true); });
+
+  function provButtons() {
+    var list = AM.mode === 'test' ? ((AM.test && AM.test.providers) || ['github']) : providers;
+    return '<div class="dr-provs">' + list.filter(function (p) { return PROV_NAME[p]; }).map(function (p) {
+      var href = AM.mode === 'api' ? '/auth/' + p + '/start?return=' + encodeURIComponent(location.pathname) : '#';
+      return '<a class="btn dr-prov dr-prov-' + p + '" data-prov="' + p + '" href="' + esc(href) + '">' + PROV_ICON[p] + '<span>' + esc(S('signin_with', { p: PROV_NAME[p] })) + '</span></a>';
+    }).join('') + '</div>';
+  }
+  function gate(kind, opt) {
+    gateKind = kind; gateOpt = opt || {};
+    var g = $('dr-gate'), w = rootEl.querySelector('.dr-wrap');
+    w.inert = true; w.setAttribute('aria-hidden', 'true');
+    g.hidden = false; g.setAttribute('lang', lang); g.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    var langs = '<div class="dr-lang dr-gate-lang" role="group" aria-label="' + esc(S('lang_label')) + '">' +
+      '<button type="button" data-glang="fa" lang="fa" aria-pressed="' + (lang === 'fa') + '">فارسی</button><button type="button" data-glang="en" lang="en" aria-pressed="' + (lang === 'en') + '">English</button></div>';
+    var head = '<div class="dr-gate-top"><a class="dr-back" href="index.html">' + esc((lang === 'fa' ? '→ ' : '← ') + S('back')) + '</a>' + langs + '</div>' +
+      '<div class="dr-gate-mark">' + insignia(1) + '<span>' + esc(S('title')) + '</span></div>';
+    var note = '<p class="dr-gate-note">' + esc(S('gate_note')) + ' <a href="' + privHref('drill') + '">' + esc(S('privacy_link')) + '</a></p>';
+    var body;
+    if (kind === 'checking') {
+      body = '<h2 id="dr-gate-h">' + esc(S('gate_h')) + '</h2><p class="dr-gate-wait" role="status">' + esc(S('gate_checking')) + '</p>';
+    } else if (kind === 'away') {
+      var to = 'https://' + ((D.auth && D.auth.hosts && D.auth.hosts[0]) || 'drill.ceph-s3.ir') + '/' + lang + '/drill.html';
+      body = '<h2 id="dr-gate-h">' + esc(S('gate_h')) + '</h2><p>' + esc(S('gate_away')) + '</p>' +
+        '<div class="dr-provs"><a class="btn primary dr-prov" id="dr-gate-go" href="' + esc(to) + '"><span>' + esc(S('gate_open')) + '</span></a></div>' + note;
+    } else if (kind === 'welcome') {
+      body = '<h2 id="dr-gate-h">' + esc(S('welcome_h')) + '</h2><p>' + esc(S('welcome_p', { e: '\u2068' + me.email + '\u2069' })) + '</p>' +
+        (gateOpt.merged ? '<p class="dr-gate-ok">' + esc(S('merged_note')) + '</p>' : '') +
+        '<label class="dr-check"><input type="checkbox" id="dr-nl"> <span>' + esc(S('nl_opt')) + '</span></label>' +
+        '<p class="dr-gate-small">' + esc(S('nl_opt_note')) + ' <a href="' + privHref('newsletter') + '">' + esc(S('privacy_link')) + '</a></p>' +
+        '<div class="dr-provs"><button type="button" class="btn primary" id="dr-welcome-go">' + esc(S('continue')) + '</button></div>';
+    } else {
+      var msg = gateOpt.notice ? '<p class="dr-gate-ok" role="status">' + esc(S(gateOpt.notice)) + '</p>' : '';
+      var err = gateOpt.error ? '<p class="dr-gate-err" role="alert">' + esc(D.strings[lang]['auth_err_' + gateOpt.error] || S('auth_err')) + '</p>' : '';
+      body = '<h2 id="dr-gate-h">' + esc(S('gate_h')) + '</h2>' + msg + err + '<p>' + esc(S('gate_p')) + '</p>' + provButtons() +
+        (gateOpt.error === 'net' ? '<p><button type="button" class="btn" id="dr-gate-retry">' + esc(S('retry')) + '</button></p>' : '') + note;
+    }
+    g.innerHTML = '<div class="dr-gate-box" role="dialog" aria-modal="true" aria-labelledby="dr-gate-h">' + head + body + '</div>';
+    g.querySelectorAll('[data-glang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.dataset.glang); }); });
+    if (AM.mode === 'test') g.querySelectorAll('[data-prov]').forEach(function (a) {
+      a.addEventListener('click', function (e) {   // the local test copy: a pretend account, nothing leaves the page
+        e.preventDefault();
+        testFlag({ providers: AM.test.providers, user: { id: 1, email: 'player@example.com', name: 'Test player', providers: [a.dataset.prov], newsletter: false, asked: false } });
+        signedIn(AM.test.user);
+      });
+    });
+    if ($('dr-welcome-go')) $('dr-welcome-go').addEventListener('click', function () {
+      var b = this, opt = $('dr-nl').checked;
+      b.disabled = true;
+      setNewsletter(opt).then(function () { closeGate(); }, function () { b.disabled = false; });
+    });
+    if ($('dr-gate-retry')) $('dr-gate-retry').addEventListener('click', authBoot);
+    var f = g.querySelector('#dr-welcome-go, .dr-prov, #dr-gate-retry');
+    if (f) f.focus({ preventScroll: true });
+  }
+  function closeGate() {
+    gateKind = null;
+    var g = $('dr-gate'), w = rootEl.querySelector('.dr-wrap');
+    g.hidden = true; g.innerHTML = '';
+    w.inert = false; w.removeAttribute('aria-hidden');
+    var s = $('dr-start');
+    if (s) s.focus({ preventScroll: true });
+  }
+  function setNewsletter(opt) {
+    if (AM.mode === 'test') {
+      me.newsletter = opt; me.asked = true; AM.test.user = me; testFlag(AM.test);
+      acct(); return Promise.resolve();
+    }
+    return call('POST', '/api/newsletter', { opt_in: opt, lang: lang }).then(function (j) { if (j.user) { me = j.user; acct(); } }, function (e) {
+      if (e.status === 401) signedOut(); else alert(S('sync_err_nl'));
+      throw e;
+    });
+  }
+  // the header button: the first letter of the name; the menu: who, newsletter, privacy, sign out, delete my data
+  function acct() {
+    var wrap = $('dr-acct-w');
+    wrap.hidden = !me;
+    if (!me) { $('dr-menu').hidden = true; return; }
+    var nm = me.name || me.email;
+    $('dr-av').textContent = nm.charAt(0).toUpperCase();
+    $('dr-acct-l').textContent = S('account');
+    $('dr-acct').title = S('account') + ': ' + me.email;
+    var via = (me.providers || []).map(function (p) { return PROV_NAME[p] || p; }).join(' · ');
+    $('dr-menu').innerHTML = '<div class="dr-menu-who"><b>' + esc(nm) + '</b><span dir="ltr">' + esc(me.email) + '</span>' +
+      (via ? '<small>' + esc(S('signed_via', { p: via })) + '</small>' : '') + '</div>' +
+      '<label class="dr-check"><input type="checkbox" id="dr-nl-t"' + (me.newsletter ? ' checked' : '') + '> <span>' + esc(S('nl_menu')) + '</span></label>' +
+      '<a class="dr-menu-a" href="' + privHref('drill') + '">' + esc(S('privacy_link')) + '</a>' +
+      '<button type="button" class="btn" id="dr-signout">' + esc(S('sign_out')) + '</button>' +
+      '<button type="button" class="btn danger" id="dr-delete">' + esc(S('delete_data')) + '</button>';
+    $('dr-nl-t').addEventListener('change', function () { var c = this; setNewsletter(c.checked).catch(function () { c.checked = !c.checked; }); });
+    $('dr-signout').addEventListener('click', signOut);
+    $('dr-delete').addEventListener('click', deleteData);
+  }
+  function menu(open) {
+    $('dr-menu').hidden = !open;
+    $('dr-acct').setAttribute('aria-expanded', String(open));
+    if (open) { var c = $('dr-nl-t'); if (c) c.focus({ preventScroll: true }); }
+  }
+  $('dr-acct').addEventListener('click', function () { menu($('dr-menu').hidden); });
+  document.addEventListener('click', function (e) { if (!$('dr-menu').hidden && !e.target.closest('#dr-acct-w')) menu(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('dr-menu').hidden) { menu(false); $('dr-acct').focus(); } });
+  // a fresh start of the page after the account changed (sign-in, sign-out, reset)
+  function restart() {
+    clearInterval(timer); timer = null; run = null; started = false; inp.disabled = true; out.innerHTML = '';
+    mode = 'scen'; pracKey = null; pracBtn(); lastHintHtml = ''; lastFeed = '';
+    if (P.lang) lang = P.lang;
+    P.rank = Math.max(P.rank || 0, earnedRank());
+    level = pickLevel(); $('dr-ps1').textContent = ps1();
+    setLang(lang); story();
+  }
+  function forget() {
+    me = null; clearTimeout(pushTimer); pushTimer = null;
+    try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+    var l = lang; P = fresh(); P.lang = l; saveLocal();
+    menu(false); acct(); restart();
+  }
+  function signedOut(notice) { forget(); gate('signin', { notice: notice }); }
+  function signOut() {
+    if (AM.mode === 'test') { AM.test.user = null; testFlag(AM.test); signedOut('signed_out_note'); return; }
+    call('POST', '/auth/logout', {}).then(function () { signedOut('signed_out_note'); }, function () { signedOut('signed_out_note'); });
+  }
+  function deleteData() {
+    if (!confirm(S('delete_confirm'))) return;
+    if (AM.mode === 'test') { AM.test.user = null; testFlag(AM.test); signedOut('deleted_note'); return; }
+    call('DELETE', '/api/me').then(function () { signedOut('deleted_note'); }, function (e) {
+      if (e.status === 401) signedOut(); else alert(S('sync_err'));
+    });
+  }
+  function signedIn(user) {
+    me = user;
+    // a copy that belongs to another account is dropped; progress from before sign-in (no account yet) is merged in
+    if (P.uid && P.uid !== me.id) { var l = P.lang; P = fresh(); P.lang = l; }
+    var merged = !P.uid && hasProgress(P);
+    var done = function () {
+      acct(); restart();
+      if (!me.asked) gate('welcome', { merged: merged }); else closeGate();
+    };
+    if (AM.mode === 'test') { P.uid = me.id; P.epoch = P.epoch || 0; saveLocal(); done(); return; }
+    gate('checking');
+    call('PUT', '/api/progress', { data: wire(), epoch: P.uid === me.id ? P.epoch : null }).then(function (j) { adopt(j); done(); }, function (e) {
+      if (e.status === 401) { me = null; gate('signin'); return; }
+      P.uid = me.id; saveLocal(); done(); pushTimer = setTimeout(push, 30000);
+    });
+  }
+  function authBoot() {
+    if (AM.mode === 'away') { gate('away'); return; }
+    if (AM.mode === 'test') {
+      if (AM.test.user) signedIn(AM.test.user); else gate('signin', { error: authErr });
+      return;
+    }
+    gate('checking');
+    call('GET', '/api/me').then(function (j) {
+      providers = j.providers || [];
+      if (j.user) signedIn(j.user); else gate('signin', { error: authErr });
+      authErr = null;
+    }, function () { gate('signin', { error: 'net' }); });
+  }
+
   // every box follows the box language: header, HUD, story/result card, hints, user messages, medals, ranks
   function setLang(l) {
     lang = l; P.lang = l; save();
@@ -6383,21 +6659,26 @@
     if (ovMode === 'fail') { showFail(false); if (hadFocus) $('dr-again').focus(); }
     if (ovMode === 'ppick') showPracPick();
     if (ovMode === 'pend') { showPracEnd(false); if (hadFocus) $('dr-pagain').focus(); }
+    if (me) acct();
+    if (gateKind) { var gf = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.glang; gate(gateKind, gateOpt); if (gf) $('dr-gate').querySelector('[data-glang="' + gf + '"]').focus(); }
   }
   rootEl.querySelectorAll('[data-lang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.dataset.lang); }); });
+  // reset: on the server too (a new epoch, so other browsers do not bring the old progress back)
   $('dr-reset').addEventListener('click', function () {
     if (!confirm(S('reset_confirm'))) return;
-    try { localStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-    P = load(); P.lang = lang; save();
-    clearInterval(timer); timer = null; run = null; started = false; inp.disabled = true; out.innerHTML = '';
-    mode = 'scen'; pracKey = null; pracBtn(); lastHintHtml = ''; lastFeed = '';
-    level = pickLevel(); $('dr-ps1').textContent = ps1();
-    setLang(lang); story();
+    var again = function (epoch) {
+      var uid = P.uid; P = fresh(); P.lang = lang; P.uid = uid; P.epoch = epoch; P.ts = Date.now(); saveLocal(); restart();
+    };
+    if (me && AM.mode === 'api') {
+      clearTimeout(pushTimer); pushTimer = null;
+      call('DELETE', '/api/progress').then(function (j) { again(j.epoch); }, function (e) { if (e.status === 401) signedOut(); else alert(S('sync_err')); });
+    } else again((P.epoch || 0) + 1);
   });
   $('dr-ps1').textContent = ps1();
   setTab('inc');
   setLang(lang);
   story();
+  authBoot();
   // a test hook for the screenshot tool: jump the clock forward (tools/shoot_site.py)
   window.__drillSkip = function (sec) { if (run && started) { t0 -= sec * 1000; tick(); } };
 })();

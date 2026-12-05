@@ -244,3 +244,44 @@ html[data-theme="dark"] .dr-k.k-diag { color: #7dd3fc; } html[data-theme="dark"]
 .dr-o.k-fix { color: var(--scr-ok); } .dr-o.k-wrong { color: var(--scr-err); } .dr-o.k-diag { color: #7dd3fc; }
 @media (max-width: 1100px) { .dr-hud.prac { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 820px) { .dr-hud.prac { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dr-rv li { grid-template-columns: 4.6rem minmax(0, 1fr); } }
+/* sign-in: the gate over the whole app (login is required), the first-sign-in newsletter choice, and the account menu */
+.dr-gate { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 1rem; overflow: auto;
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%), var(--bg-soft); font-family: var(--font-body); }
+.dr-gate[hidden] { display: none; }
+.dr-gate-box { width: 100%; max-width: 30rem; background: var(--card); color: var(--fg); border: 1px solid var(--card-line); border-radius: 16px; padding: 1.1rem 1.4rem 1.3rem; box-shadow: var(--shadow); line-height: 1.75; }
+.dr-gate-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-block-end: .9rem; }
+.dr-gate-mark { display: flex; align-items: center; gap: .55rem; font-weight: 800; }
+.dr-gate-mark .dr-ins { width: 34px; height: 34px; }
+.dr-gate-mark span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 1.05rem; }
+.dr-gate-box h2 { margin: .5rem 0 .4rem; font-size: 1.3rem; }
+.dr-gate-box p { margin: .45rem 0; }
+.dr-provs { display: grid; gap: .55rem; margin: .9rem 0 .6rem; }
+.dr-prov, .dr-provs .btn { justify-content: center; }
+.dr-prov svg { width: 20px; height: 20px; flex: none; }
+.dr-prov-github { background: #24292f; border-color: #24292f; color: #fff; }
+.dr-prov-github:hover { filter: brightness(1.15); }
+.dr-gate-note, .dr-gate-small { font-size: .85rem; color: var(--fg-mute); }
+.dr-gate-ok { font-size: .9rem; color: var(--fg); background: color-mix(in srgb, #16a34a 14%, transparent); border-radius: 8px; padding: .35rem .7rem; }
+.dr-gate-err { font-size: .9rem; color: var(--fg); background: color-mix(in srgb, #dc2626 14%, transparent); border-radius: 8px; padding: .35rem .7rem; }
+.dr-gate-wait { color: var(--fg-mute); }
+.dr-check { display: flex; align-items: flex-start; gap: .55rem; margin: .8rem 0 .2rem; cursor: pointer; font-size: .95rem; }
+.dr-check input { width: 1.1rem; height: 1.1rem; margin-block-start: .3rem; flex: none; accent-color: var(--accent); }
+.dr-acct { position: relative; }
+.dr-acct[hidden] { display: none; }
+.dr-av { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: .72rem; font-weight: 800; }
+.dr-menu { position: absolute; z-index: 10; inset-block-start: calc(100% + .4rem); inset-inline-end: 0; width: 18rem; max-width: calc(100vw - 1rem); display: grid; gap: .45rem;
+  background: var(--card); color: var(--fg); border: 1px solid var(--card-line); border-radius: 12px; padding: .8rem .9rem; box-shadow: var(--shadow); font-size: .88rem; line-height: 1.6; }
+.dr-menu[hidden] { display: none; }
+.dr-menu-who { display: grid; border-block-end: 1px solid var(--line); padding-block-end: .5rem; overflow-wrap: anywhere; }
+.dr-menu-who span { color: var(--fg-soft); text-align: start; }
+.dr-menu-who small { color: var(--fg-mute); }
+.dr-menu .dr-check { margin: .1rem 0; font-size: .88rem; }
+.dr-menu .btn { justify-content: center; padding: 7px 12px; font-size: .86rem; }
+.dr-menu-a { color: var(--accent); font-size: .85rem; }
+@media (max-width: 820px) {
+  .dr-acct-b #dr-acct-l { display: none; }
+  .dr-menu { position: fixed; inset-block-start: 3rem; inset-inline: .5rem; width: auto; max-width: none; }
+  .dr-gate { place-items: start center; padding: .6rem; }
+  .dr-gate-box { padding: .9rem 1rem 1.1rem; }
+}
+@media print { .dr-gate, .dr-acct { display: none; } }
