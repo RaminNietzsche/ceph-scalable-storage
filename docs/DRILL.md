@@ -57,8 +57,8 @@ Read-only commands never count against the reader.
 ## Ranks and medals
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
-(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم and 43-48 to استوار دوم (Warrant Officer), so the first eight ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; استوار دوم needs scenarios 1-48. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم and 49-54 to استوار یکم (Chief Warrant Officer), so the first nine ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; استوار یکم needs scenarios 1-54. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -121,7 +121,11 @@ misplaced ratio is above `target_max_misplaced_ratio`. Every daemon has a versio
 `ceph orch ps` and `DAEMON_OLD_VERSION` read it, `ceph orch upgrade check` pulls an image without
 changing anything, and a running upgrade replaces one daemon every two seconds (mgr, mon, crash, OSDs,
 then the rest). Hosts have a public interface and, when the level gives one, a management address
-(`ssh <host>-mgmt`) that still answers when the public network is down.
+(`ssh <host>-mgmt`) that still answers when the public network is down. A level can also give hosts a
+cluster network address (`caddr`, on `ens19`) with its own MTU; `ping -M do -s <size>` from a host shows
+which frame sizes pass. A PG can carry an unfound object or an inconsistent copy; `ceph pg repair` runs a
+short deep scrub that rewrites the bad copy. `ceph osd perf`, `ceph tell osd.N dump_historic_ops` and
+`ceph device` read per-OSD latency and the disk behind each OSD.
 
 Fault types (`faults` in a level):
 
@@ -169,6 +173,13 @@ Fault types (`faults` in a level):
 | `require_osd_release_old` | `current`, `target`, `old_osds`, `old_version` | `require_osd_release` is still `current` and the listed OSDs run `old_version` (`DAEMON_OLD_VERSION`, then `OSD_UPGRADE_FINISHED`); fixed when every OSD runs `target` and the floor is `target`. `require-osd-release` refuses while an up OSD is older |
 | `rgw_large_omap` | `bucket`, `shards`, `objects`, `pg_idx` | the bucket index has too many keys per shard (`LARGE_OMAP_OBJECTS`, a cluster log line names the index PG); the warning clears on the next deep scrub of that PG. Fixed when objects per shard are within `rgw_max_objs_per_shard` and the warning is gone; with `rgw_dynamic_resharding` on, RGW reshards by itself after 30 s. Removing the bucket ends the run |
 | `mds_cache_oversized` | `usage_mb`, `recall` | the MDS cache holds `usage_mb` (`MDS_CACHE_OVERSIZED` above `mds_health_cache_threshold` times `mds_cache_memory_limit`, `MDS_CLIENT_RECALL` for the sessions); fixed when the cache fits the limit. `cache drop` is wrong: it empties the cache and it fills again |
+| `object_unfound` | `pg`, `osd` | one object of the PG has its newest version only on `osd` (the PG is routed there), which is down: `OBJECT_UNFOUND`, `PG_DAMAGED` (`recovery_unfound`). `ceph pg <pgid> list_unfound` and `query` (`might_have_unfound`) name the OSD; starting it finds and recovers the object. `mark_unfound_lost` is refused until the OSD is marked lost, and then ends the run |
+| `pg_inconsistent` | `pg`, `osd`, `error` | a deep scrub found `osd`'s copy of one object bad (`OSD_SCRUB_ERRORS`, `PG_DAMAGED` inconsistent); `rados list-inconsistent-obj` shows the shard error, `ceph device` names the disk. `ceph pg repair` fixes it after a short deep scrub |
+| `osd_slow_disk` | `osd`, `latency_ms` | the OSD stays up but every write takes `latency_ms` (`ceph osd perf`, `dump_historic_ops`, `SLOW_OPS`); fixed when it is out, holds no PG and `osd_op_complaint_time` is 30 s or less. Marking this OSD out is the fix, not a mistake |
+| `osd_flapping` | `osds`, `period`, `down` | while the host's cluster network drops large frames, peers report the OSDs down every `period` seconds and they boot again after `down` (cluster log: failed, wrongly marked me down, boot); fixed when the OSDs are up with `nodown` unset and `osd_heartbeat_grace` at 20 |
+| `mtu_mismatch` | `host`, `nic`, `mtu`, `path_mtu` | the host's cluster interface (`caddr`, shown as `ens19`) has `mtu` while the switch passes `path_mtu` (`OSD_SLOW_PING_TIME_BACK`); `ping -M do -s` shows which sizes pass. Fixed with `ip link set <nic> mtu <path_mtu>` |
+| `min_compat_client_old` | `value`, `clients`, `num` | `require_min_compat_client` is `value`, so `pg-upmap-items` and the upmap balancer modes are refused; `ceph features` lists `num` clients at `clients`. Fixed when the minimum is `luminous` and the balancer is on in upmap mode; going above the clients needs `--yes-i-really-mean-it` and is wrong |
+| `rbd_mirror_no_schedule` | `pool` | snapshot-mode mirroring on the primary site (`rbd_mirror` with `mode: snapshot, primary: true`) has no snapshot schedule, so the peer still has last week's snapshot; fixed when a schedule of an hour or less exists and every mirrored image was copied in the last 15 minutes (`rbd mirror image snapshot` takes one now) |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
 and a test in `Cluster.prototype.resolved` that says whether it is really fixed.
