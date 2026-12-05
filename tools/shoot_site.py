@@ -336,6 +336,14 @@ def paths_section(browser):
             ctx.close()
 
 
+# The drill needs sign-in; over file:// it takes the local test flag instead of the drill Worker (DrillCore.authMode:
+# only on file:// or localhost, never on a real host). Every drill context starts signed in as a test player
+# unless a test sets the flag itself; drill_auth() covers the gate and the account menu.
+DRILL_TEST_USER = {'id': 1, 'email': 'player@example.com', 'name': 'Test player', 'providers': ['github'], 'newsletter': False, 'asked': True}
+DRILL_SIGNED_IN = ("try { if (!localStorage.getItem('ceph-drill-test-auth')) localStorage.setItem('ceph-drill-test-auth', "
+                   + repr(json.dumps({'providers': ['github'], 'user': DRILL_TEST_USER})) + "); } catch (e) {}")
+
+
 def drill_section(browser):
     """drill.html in fa and en, desktop and phone: a full-viewport app (no site header or sidebar), the briefing,
     the time-out (hints and user messages open), the solved level (HEALTH_OK in the terminal and the status bar,
@@ -344,6 +352,7 @@ def drill_section(browser):
     for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
         where = f'drill {lang} {tag}'
         ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        ctx.add_init_script(DRILL_SIGNED_IN)
         ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
         page = ctx.new_page()
         page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
@@ -443,6 +452,123 @@ def drill_section(browser):
         ctx.close()
     drill_scenarios(browser)
     drill_play(browser)
+    drill_auth(browser)
+
+
+def drill_auth(browser):
+    """Sign-in is required: the gate (GitHub only, then with Google once it is enabled), an error sent back by the
+    sign-in, the first-sign-in card with the unticked newsletter box and progress from before sign-in merged, the
+    account menu (newsletter toggle, sign out, delete my data) and the page away from the drill host. Uses the local
+    test flag (file:// only), so no request leaves the page."""
+    flag = 'ceph-drill-test-auth'
+    for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
+        where = f'drill auth {lang} {tag}'
+        ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1 if w > 800 else 2, has_touch=w < 800)
+        ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
+        page = ctx.new_page()
+        page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
+        page.on('pageerror', lambda e, wh=where: problems.append(f'[{wh}] pageerror: {e}'))
+        page.on('dialog', lambda d: d.accept())
+
+        def snap(name):
+            p = os.path.join(OUT, f'drill-{lang}-{tag}-{name}.png')
+            page.screenshot(path=p)
+            shots.append(p)
+
+        def setflag(v):
+            page.evaluate('([k, v]) => v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v))', [flag, v])
+
+        def overflow(what):
+            if page.evaluate('document.documentElement.scrollWidth') > w + 2:
+                problems.append(f'[{where}] {what}: the page overflows a {w} px screen')
+
+        page.goto(url(lang, 'drill'))
+        # progress from before sign-in: scenario 1 solved with two medals
+        seed = {'v': 1, 'rank': 0, 'lv': {'1': {'plays': 1, 'solves': 1, 'best': 88, 'bestTime': 240, 'medals': ['nohint', 'clean']}}, 'lang': lang, 'last': None}
+        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed)
+        setflag({'providers': ['github'], 'user': None})
+        page.goto(url(lang, 'drill'))
+        gate = page.locator('#dr-gate')
+        if not gate.is_visible() or not page.locator('.dr-prov-github').is_visible():
+            problems.append(f'[{where}] no sign-in gate with a GitHub button')
+            ctx.close()
+            continue
+        if page.locator('.dr-prov-google').count():
+            problems.append(f'[{where}] Google is offered while it is not enabled')
+        if not page.evaluate('document.querySelector(".dr-wrap").inert'):
+            problems.append(f'[{where}] the drill behind the gate is not inert')
+        href = page.locator('.dr-gate-note a').get_attribute('href')
+        if href != 'privacy.html#drill' or not os.path.exists(os.path.join(SITE, lang, 'privacy.html')):
+            problems.append(f'[{where}] the gate does not link to the privacy page: {href}')
+        overflow('sign-in gate')
+        snap('auth-1-gate')
+        if tag == 'desktop':
+            setflag({'providers': ['github', 'google'], 'user': None})
+            page.goto(url(lang, 'drill') + '?auth_error=email')
+            if page.locator('.dr-prov').count() != 2 or not page.locator('.dr-gate-err').is_visible():
+                problems.append(f'[{where}] gate with Google and an error: {page.locator(".dr-prov").count()} buttons')
+            snap('auth-1b-gate-google-error')
+            setflag({'providers': ['github'], 'user': None})
+            page.goto(url(lang, 'drill'))
+        # sign in: the first-sign-in card, newsletter box unticked, progress merged
+        page.click('.dr-prov-github')
+        if not page.locator('#dr-nl').is_visible() or page.locator('#dr-nl').is_checked():
+            problems.append(f'[{where}] the newsletter box is missing or ticked on first sign-in')
+        if not page.locator('.dr-gate-ok').is_visible():
+            problems.append(f'[{where}] no note that the progress in this browser was added')
+        overflow('first sign-in')
+        snap('auth-2-welcome')
+        page.click('#dr-welcome-go')
+        if gate.is_visible() or not page.locator('#dr-start').is_visible():
+            problems.append(f'[{where}] the briefing is not shown after sign-in')
+        saved = json.loads(page.evaluate('localStorage.getItem("ceph-drill")'))
+        if saved.get('uid') != 1 or saved['lv'].get('1', {}).get('best') != 88:
+            problems.append(f'[{where}] progress from before sign-in was not kept: {saved}')
+        # the account menu
+        page.click('#dr-acct')
+        menu = page.locator('#dr-menu')
+        if not menu.is_visible() or 'player@example.com' not in menu.inner_text():
+            problems.append(f'[{where}] the account menu does not show the account')
+        page.click('#dr-nl-t')
+        if not json.loads(page.evaluate(f'localStorage.getItem("{flag}")'))['user']['newsletter']:
+            problems.append(f'[{where}] the newsletter toggle did not turn it on')
+        overflow('account menu')
+        snap('auth-3-account-menu')
+        page.keyboard.press('Escape')
+        if menu.is_visible():
+            problems.append(f'[{where}] Esc did not close the account menu')
+        # sign out: back to the gate, the progress copy in this browser is gone
+        page.click('#dr-acct')
+        page.click('#dr-signout')
+        if not gate.is_visible() or not page.locator('.dr-gate-ok').is_visible():
+            problems.append(f'[{where}] no gate after sign-out')
+        if json.loads(page.evaluate('localStorage.getItem("ceph-drill")')).get('lv'):
+            problems.append(f'[{where}] progress stayed in the browser after sign-out')
+        if tag == 'desktop':
+            snap('auth-4-signed-out')
+        # delete my data (confirm accepted)
+        page.click('.dr-prov-github')
+        page.click('#dr-welcome-go')
+        page.click('#dr-acct')
+        page.click('#dr-delete')
+        if not gate.is_visible() or 'player' in (json.loads(page.evaluate(f'localStorage.getItem("{flag}")')).get('user') or {}).get('email', ''):
+            problems.append(f'[{where}] delete my data did not sign out')
+        # away from the drill host (no test flag): a link to drill.ceph-s3.ir
+        setflag(None)
+        page.goto(url(lang, 'drill'))
+        go = page.locator('#dr-gate-go')
+        if not go.is_visible() or go.get_attribute('href') != f'https://drill.ceph-s3.ir/{lang}/drill.html':
+            problems.append(f'[{where}] away from the drill host the gate does not point to it')
+        if tag == 'desktop':
+            snap('auth-5-away')
+        # the privacy page itself
+        page.goto(url(lang, 'privacy'))
+        if not page.locator('h2#drill').count() or not page.locator('h2#newsletter').count() or not page.locator('h2#delete').count():
+            problems.append(f'[{where}] the privacy page lacks the drill, newsletter or delete section')
+        if tag == 'desktop':
+            page.locator('h2#drill').scroll_into_view_if_needed()
+            snap('auth-6-privacy')
+        ctx.close()
 
 
 # rank -> (its last scenario, the commands that solve it with the fix last, a word for the first shot)
@@ -481,6 +607,7 @@ def drill_scenarios(browser):
     for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
         where = f'drill scenarios {lang} {tag}'
         ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        ctx.add_init_script(DRILL_SIGNED_IN)
         ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
         page = ctx.new_page()
         page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
@@ -666,6 +793,7 @@ def drill_play(browser):
     for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile')):
         where = f'drill play {lang} {tag}'
         ctx = browser.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1)
+        ctx.add_init_script(DRILL_SIGNED_IN)
         ctx.route('http*://**', lambda r, wh=where: (problems.append(f'[{wh}] network request {r.request.url}'), r.abort()))
         page = ctx.new_page()
         page.on('console', lambda m, wh=where: m.type == 'error' and problems.append(f'[{wh}] console: {m.text}'))
