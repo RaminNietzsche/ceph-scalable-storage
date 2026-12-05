@@ -281,7 +281,8 @@ async function ensureSchema(env) {
          ts TEXT NOT NULL,
          confirmed INTEGER NOT NULL DEFAULT 0,
          unsubscribed INTEGER NOT NULL DEFAULT 0,
-         unsubscribed_ts TEXT
+         unsubscribed_ts TEXT,
+         source TEXT NOT NULL DEFAULT 'book'
        )`,
     ),
     env.DB.prepare(
