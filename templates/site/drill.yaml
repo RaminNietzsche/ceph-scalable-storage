@@ -6,15 +6,15 @@
 # the complaints and the debrief are written in both languages and the reader picks one on the page.
 #
 # Adding a level: append an entry to `levels` (ids run 1, 2, 3, ...; `rank` is the rank it belongs to,
-# 1..20, never lower than the level before it). The cluster model in drill.js reads `cluster` (hosts,
+# 1..21, never lower than the level before it). The cluster model in drill.js reads `cluster` (hosts,
 # OSDs, pools, services, buckets, ...) and applies `faults`; a level is solved when the model reports
 # HEALTH_OK with every OSD up and in, every daemon running, no PG remapped, every fault really fixed
 # (not only hidden from ceph health) and the optional `goal` met. `fix` is the shortest solution (the
 # tests replay it) and `traps` are changes that count as wrong commands. Hint `ref` is
 # "<page slug>#<section id>" and must resolve in both editions (tools/build_site.py stops the build otherwise).
 
-# 20 ranks, lowest first; a rank is earned when every built scenario of it (and of the ranks below) is solved.
-# Each rank is planned with `per_rank` scenarios; the ladder shows how many are still to come.
+# 21 ranks, lowest first; a rank is earned when every built scenario of it (and of the ranks below) is solved.
+# Each rank is planned with `per_rank` scenarios, or with its own `levels`; the ladder shows how many are still to come.
 per_rank: 6
 
 # sign-in works only on these hosts (the drill Worker); anywhere else the page points to the first one
@@ -41,6 +41,7 @@ ranks:
   - {fa: "سرتیپ", en: "Brigadier General", abbr: "BG"}
   - {fa: "سرلشکر", en: "Major General", abbr: "MG"}
   - {fa: "سپهبد", en: "Lieutenant General", abbr: "LTG"}
+  - {fa: "ارتشبد", en: "General", abbr: "GEN", levels: 8}
 
 # The same 10 medals can be earned once on every level.
 medals:
@@ -193,6 +194,9 @@ strings:
     lost_pool_purged: "همه‌ی اشیای استخر داده‌ی RGW را پاک کردی؛ داده‌ی زنده‌ی مشتری‌ها هم رفت."
     lost_mon_store_deleted: "فایل‌های پایگاه داده‌ی MON را پاک کردی؛ این MON دیگر بدون بازسازی بالا نمی‌آید."
     lost_mon_store_partial: "MONها از storeی بالا آمدند که نقشه‌ی همه‌ی OSDها را نداشت؛ OSDهای جاافتاده و PGهایشان برای کلاستر ناشناخته‌اند."
+    lost_s3_objects_deleted: "شیءهای زنده‌ی یک سطل را از استخر داده پاک کردی؛ ایندکس هنوز آن‌ها را نشان می‌دهد ولی خواندنشان خطا می‌دهد و داده برنمی‌گردد."
+    lost_bucket_index_wiped: "شیءهای ایندکس سطل‌ها را پاک کردی؛ داده هنوز در استخر داده هست ولی هیچ سطلی فهرست و شمارش درستی ندارد."
+    lost_user_buckets_wiped: "فهرست سطل‌های کاربر را پاک کردی؛ سطل‌هایش هنوز هستند ولی دیگر به نام او شناخته نمی‌شوند."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -330,6 +334,9 @@ strings:
     lost_pool_purged: "You purged every object in the RGW data pool; the live customer data went with the garbage."
     lost_mon_store_deleted: "You deleted files from the MON's database; this MON will not start again without a rebuild."
     lost_mon_store_partial: "The MONs came up from a store that did not see every OSD; the missing OSDs and their PGs are unknown to the cluster."
+    lost_s3_objects_deleted: "You deleted live objects of a bucket from the data pool; the index still lists them, reading them fails, and the data is gone."
+    lost_bucket_index_wiped: "You deleted bucket index objects; the data is still in the data pool, but no bucket lists or counts its objects correctly any more."
+    lost_user_buckets_wiped: "You wiped the user's bucket list; the buckets still exist but are no longer known as theirs."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -663,6 +670,30 @@ practice:
   bluestore_corrupt:
     fa: {n: "دیسک‌هایی که دروغ گفتند", d: "بعد از قطع برق دو OSD در بوت خطای checksum می‌دهند؛ یکی تعمیرشدنی است و دیگری نه."}
     en: {n: "Disks that lied", d: "After a power cut two OSDs fail checksums at boot; one can be repaired, the other cannot."}
+  pg_autoscale_overlap:
+    fa: {n: "ریشه‌های همپوشان", d: "چند pool روی قاعده‌ی بدون کلاس مانده‌اند و autoscaler بودجه‌ی PG را نصف حساب می‌کند."}
+    en: {n: "Overlapping roots", d: "Some pools stayed on the class-less rule and the autoscaler counts half the PG budget."}
+  bluestore_slow_ops:
+    fa: {n: "عملیات کند BlueStore", d: "دو OSD هشدار عملیات کند دارند؛ یکی رویداد کهنه است و دیگری دیسکی که از کار می‌افتد."}
+    en: {n: "BlueStore slow operations", d: "Two OSDs warn of slow operations; one is an old event, the other a failing disk."}
+  multisite_bucket_false_complete:
+    fa: {n: "full sync نیمه‌کاره", d: "full sync یک سطل «تمام» ثبت شده ولی بیشتر شیءها به zone دوم نرسیده‌اند."}
+    en: {n: "Half-done full sync", d: "A bucket's full sync was recorded as finished, yet most objects never reached the second zone."}
+  multisite_meta_stuck:
+    fa: {n: "ساعت میزبان همگام‌سازی", d: "همگام‌سازی روی میزبانی اجرا می‌شود که ساعتش چند دقیقه عقب است."}
+    en: {n: "The sync host's clock", d: "Sync runs on a host whose clock is minutes behind."}
+  rgw_orphans:
+    fa: {n: "شیءهای یتیم", d: "شیءهای یک سطل حذف‌شده در استخر داده مانده‌اند و OSDها را پر کرده‌اند."}
+    en: {n: "Orphan objects", d: "A removed bucket's objects stayed in the data pool and filled the OSDs."}
+  multisite_bucket_stuck:
+    fa: {n: "shard گیرکرده", d: "یک shard داده در zone دوم به خاطر ایندکس خراب یک سطل در zone اصلی جلو نمی‌رود."}
+    en: {n: "Stuck shard", d: "One data shard in the second zone will not move because of a broken bucket index in the master zone."}
+  rgw_user_stale_bucket_key:
+    fa: {n: "سطل شبح در فهرست کاربر", d: "فهرست سطل‌های کاربر نام سطلی را دارد که دیگر نیست و فعال‌سازی کاربر شکست می‌خورد."}
+    en: {n: "Ghost bucket in the user's list", d: "The user's bucket list names a bucket that no longer exists and enabling the user fails."}
+  rgw_index_gen_incomplete:
+    fa: {n: "نسل ناقص ایندکس", d: "reshard نیمه‌کاره بخشی از ورودی‌ها را به نسل تازه‌ی ایندکس نبرده است."}
+    en: {n: "Incomplete index generation", d: "An interrupted reshard left part of the entries out of the new index generation."}
 
 levels:
   - id: 1
@@ -7709,3 +7740,542 @@ levels:
     debrief:
       fa: "هر سرویس Ceph روش DR خودش را دارد و RPOهای متفاوت. تمرین کاغذی ترتیب را نشان می‌دهد، تمرین واقعی جاهای خالی را: DNS، کلیدهای کاربران S3، صف‌بندی پایگاه داده. پس از این، DR سایت B به سایت C نیاز دارد."
       en: "Each Ceph service has its own DR method and a different RPO. A paper drill shows the order; a real one shows the gaps: DNS, S3 user keys, database ordering. After this, site B itself needs a DR site C."
+
+  - id: 121
+    rank: 21
+    time: 1200
+    record: 330
+    par: 4
+    host: node1
+    clock: "10:40"
+    cluster:
+      fsid: 3f9c2e71-8a4d-4b16-9e05-c7d1a2b4e863
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2, 3, 4], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [5, 6, 7, 8, 9]}
+        - {name: node3, addr: "10.0.0.13", osds: [10, 11, 12, 13, 14]}
+        - {name: node4, addr: "10.0.0.14", osds: [15, 16, 17, 18, 19]}
+      osd_gib: 100
+      osd_class: {4: ssd, 9: ssd, 14: ssd, 19: ssd}
+      rules:
+        - {name: replicated_hdd, class: hdd}
+        - {name: replicated_ssd, class: ssd}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 32, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 32, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 32, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 32, size: 3, min_size: 2, objects: 39, app: rgw, rule: replicated_ssd}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 32, size: 3, min_size: 2, objects: 22, app: rgw, rule: replicated_ssd}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 128, size: 3, min_size: 2, objects: 3200, app: rgw, stored_gib: 362, rule: replicated_hdd, bulk: true}
+      rgw: {service: s3, port: 80, placement: [node1, node2], daemons: [{host: node1, id: hzqtme}, {host: node2, id: wkfvra}]}
+      buckets:
+        - {name: media, owner: cms, objects: 3200}
+      users:
+        - {uid: cms, name: "CMS uploads"}
+      seed: 1006
+      down_for: 600
+    faults:
+      - {type: pg_autoscale_overlap, pool: default.rgw.buckets.data, want: 512}
+    diagnose: ["ceph osd pool autoscale-status", "ceph osd df"]
+    root_cause: ["ceph osd pool ls detail"]
+    fix: ["ceph osd pool set .mgr crush_rule replicated_ssd", "ceph osd pool set .rgw.root crush_rule replicated_ssd", "ceph osd pool set default.rgw.log crush_rule replicated_ssd", "ceph osd pool set default.rgw.control crush_rule replicated_ssd"]
+    traps:
+      - {cmd: "ceph osd pool set default.rgw.buckets.data crush_rule replicated_rule", fa: "داده‌ی سنگین را روی چهار SSD کوچک هم پخش می‌کند؛ SSDها پر می‌شوند و همپوشانی ریشه‌ها هم سر جایش می‌ماند.", en: "Spreads the heavy data onto the four small SSDs too; they fill up and the roots still overlap."}
+      - {cmd: "ceph osd pool set default.rgw.buckets.data pg_num 512", by_model: true, fa: "عدد را دستی می‌گذاری و autoscaler را دور می‌زنی؛ علت که دو بار شمرده شدن OSDهاست سر جایش می‌ماند و با اولین تغییر بعدی دوباره به جان هم می‌افتید.", en: "Sets the number by hand around the autoscaler; the cause, OSDs counted twice, stays, and the next change starts the fight again."}
+      - {cmd: "ceph osd pool set threshold 1.0", fa: "آستانه را برای همه‌ی poolها پایین می‌آورد؛ autoscaler از این به بعد با هر تغییر کوچک PGها را جابه‌جا می‌کند.", en: "Lowers the threshold for every pool; from now on the autoscaler moves PGs on every small change."}
+      - {cmd: "ceph osd pool set noautoscale", fa: "autoscaler را برای همه‌ی poolها خاموش می‌کند؛ مشکل دیده نمی‌شود ولی حل هم نمی‌شود.", en: "Turns the autoscaler off for every pool; the problem goes out of sight, not away."}
+    title:
+      fa: "autoscaler که تکان نمی‌خورد"
+      en: "The autoscaler that will not move"
+    story:
+      fa: "ساعت ۱۰:۴۰ است. ماه پیش برای ایندکس سطل‌ها چهار SSD اضافه شد و دو pool کوچک RGW به قاعده‌ی تازه‌ی SSD رفتند. از آن موقع داده‌ی سطل‌ها دو برابر شده، ولی pool داده هنوز ۱۲۸ PG دارد و autoscale هم روشن است. چند HDD تقریباً پرند و balancer با این PGهای درشت کاری از دستش برنمی‌آید."
+      en: "It's 10:40. Last month four SSDs were added for the bucket index and two small RGW pools moved to the new SSD rule. Bucket data has doubled since, yet the data pool still has 128 PGs, with autoscale on. A few HDDs are nearly full and the balancer can do little with such big PGs."
+    story_ref: {ref: "07-cluster-operations#sec-07-7-4", fa: "فصل ۷ · مقیاس‌دهی خودکار PG", en: "Chapter 7 · Automatic PG scaling"}
+    complaints:
+      - {who: "monitoring", fa: "پایش: سه OSD از ۸۵٪ گذشته‌اند و هر روز بالاتر می‌روند.", en: "Monitoring: three OSDs are past 85% and climb every day."}
+      - {who: "cms", fa: "تیم محتوا: آپلودها کندتر شده‌اند.", en: "CMS team: uploads have got slower."}
+    hints:
+      - fa: "`autoscale-status` همه‌ی poolها را نشان می‌دهد؛ ستون RAW CAPACITY را برای poolهای مختلف با هم مقایسه کن. ظرفیت یک ریشه‌ی CRUSH باید با OSDهای آن بخواند."
+        en: "`autoscale-status` lists every pool; compare RAW CAPACITY across pools. A CRUSH root's capacity should match its OSDs."
+        ref: "07-cluster-operations#sec-07-7-4"
+        ref_t: {fa: "فصل ۷ · مقیاس‌دهی خودکار PG", en: "Chapter 7 · Automatic PG scaling"}
+      - fa: "قاعده‌ی بدون کلاس دستگاه کل درخت را می‌گیرد، یعنی HDDها و SSDها را. وقتی poolهای دیگر قاعده‌ی کلاس‌دار دارند، هر OSD بودجه‌ی PG خودش را بین دو ریشه تقسیم می‌کند و هدف pool داده نصف می‌شود."
+        en: "A rule without a device class takes the whole tree, HDDs and SSDs. When other pools use class rules, each OSD splits its PG budget between two roots and the data pool's target is halved."
+        ref: "08-under-the-hood#sec-08-3-5"
+        ref_t: {fa: "فصل ۸ · کلاس دستگاه و shadow tree", en: "Chapter 8 · Device classes and the shadow tree"}
+      - fa: "هیچ poolی نباید روی `replicated_rule` بماند. poolهای کوچک RGW و `.mgr` را به `replicated_ssd` ببر؛ autoscaler در دور بعدی خودش pool داده را بزرگ می‌کند."
+        en: "No pool should stay on `replicated_rule`. Move the small RGW pools and `.mgr` to `replicated_ssd`; the autoscaler grows the data pool on its next pass."
+        ref: "19-operations-maintenance#sec-19-7-1"
+        ref_t: {fa: "فصل ۱۹ · گرد کردن به توان دو و آستانه‌ی ۳ برابری", en: "Chapter 19 · Rounding to a power of two and the 3x threshold"}
+    debrief:
+      fa: "autoscaler برای poolهایی که ریشه‌های CRUSH همپوشان دارند، هر OSD را بین آن ریشه‌ها تقسیم می‌کند. پیشنهاد ۲۵۶ کمتر از سه برابر ۱۲۸ بود و هیچ اتفاقی نیفتاد؛ فقط یک خط هشدار در لاگ mgr. بعد از جدا کردن ریشه‌ها، بودجه‌ی کامل HDDها به pool داده رسید و ۵۱۲ بی‌معطلی اعمال شد. هر جا کلاس دستگاه را وارد قاعده‌ها می‌کنی، هیچ poolی را روی قاعده‌ی پیش‌فرض جا نگذار."
+      en: "For pools whose CRUSH roots overlap, the autoscaler splits each OSD between those roots. The suggestion of 256 was under three times 128, so nothing happened; only a warning line in the mgr log. Once the roots were separate, the HDDs' full budget went to the data pool and 512 applied at once. Whenever device classes enter the rules, leave no pool on the default rule."
+
+  - id: 122
+    rank: 21
+    time: 1200
+    record: 300
+    par: 3
+    host: node1
+    clock: "08:15"
+    cluster:
+      fsid: 8b2e4d17-c6f3-4a90-b1e8-5d7a3c9f2e04
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+        - {name: node4, addr: "10.0.0.14", osds: [9, 10, 11]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: vms, pgs: 64, size: 3, min_size: 2, objects: 1400, app: rbd, stored_gib: 220}
+      images: [db01, db02, web01, web02, ci01]
+      seed: 691
+      down_for: 600
+    faults:
+      - {type: bluestore_slow_ops, osd: 7, osds: [2], latency_ms: 1900}
+    diagnose: ["ceph health detail", "ceph osd perf"]
+    root_cause: ["ceph config get osd bluestore_slow_ops_warn_lifetime"]
+    fix: ["ceph osd out 7", "ceph orch daemon restart osd.7"]
+    traps:
+      - {cmd: "ceph config set osd bluestore_slow_ops_warn_threshold 0", fa: "هشدار را برای همه‌ی OSDها خاموش می‌کند؛ دیسکی که واقعاً دارد از کار می‌افتد هم دیگر دیده نمی‌شود.", en: "Silences the warning for every OSD; the disk that really is failing goes out of sight too."}
+      - {cmd: "ceph config set osd bdev_stalled_read_warn_threshold 0", fa: "هشدار خواندن گیرکرده را خاموش می‌کند، نه خود گیر کردن را.", en: "Silences the stalled-read warning, not the stalls."}
+      - {cmd: "ceph orch daemon restart osd.7", by_model: true, fa: "تا وقتی OSD در کلاستر است، I/O کلاینت‌ها به همان دیسک می‌رسد و رویداد تازه چند ثانیه بعد برمی‌گردد. اول out، بعد restart.", en: "While the OSD is in, client I/O still reaches that disk and a new event comes back in seconds. Out first, then restart."}
+      - {cmd: "ceph health mute BLUESTORE_SLOW_OP_ALERT", fa: "هشدار را پنهان می‌کند و دیسک خراب در مسیر نوشتن می‌ماند.", en: "Hides the warning and leaves the failing disk in the write path."}
+    title:
+      fa: "دو OSD کند، یک دیسک خراب"
+      en: "Two slow OSDs, one bad disk"
+    story:
+      fa: "ساعت ۰۸:۱۵ است. دیشب همه‌ی OSDها برای یک ارتقای جزئی یکی‌یکی ری‌استارت شدند و کلاستر تا صبح سبز بود. حالا هشدار عملیات کند BlueStore روی دو OSD آمده و یکی از تیم‌ها می‌گوید پایگاه داده‌اش گاهی چند ثانیه گیر می‌کند."
+      en: "It's 08:15. Last night every OSD was restarted one by one for a minor upgrade and the cluster stayed green until morning. Now a BlueStore slow operations warning is up on two OSDs, and one team says its database sometimes freezes for seconds."
+    story_ref: {ref: "17-troubleshooting#sec-17-2-1", fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+    complaints:
+      - {who: "dba", fa: "DBA: commitها گاهی دو سه ثانیه طول می‌کشند.", en: "DBA: commits sometimes take two or three seconds."}
+      - {who: "oncall", fa: "کشیک: یکی از این دو OSD دیشب در بازیابی بعد از ارتقا هم بود.", en: "On-call: one of these two OSDs was in last night's post-upgrade recovery too."}
+    hints:
+      - fa: "هر دو OSD یک هشدار دارند، ولی یکی رویداد تازه می‌سازد و دیگری نه. `ceph osd perf` را چند بار ببین."
+        en: "Both OSDs carry the same warning, but only one keeps making new events. Look at `ceph osd perf` a few times."
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+      - fa: "BlueStore زمان رویدادهای کند را در حافظه نگه می‌دارد و تا `bluestore_slow_ops_warn_lifetime` (یک روز) گزارششان می‌کند. یک رویداد قدیمی خودش کهنه می‌شود؛ دیسکی که دائم رویداد می‌سازد نه."
+        en: "BlueStore keeps the times of slow events in memory and reports them for `bluestore_slow_ops_warn_lifetime` (a day). An old event ages out by itself; a disk that keeps making them does not."
+        ref: "12-bluestore#sec-12-5-3"
+        ref_t: {fa: "فصل ۱۲ · ابزار ceph-bluestore-tool", en: "Chapter 12 · The ceph-bluestore-tool utility"}
+      - fa: "OSD خراب را out کن تا I/O کلاینت‌ها از آن دیسک برود، بعد daemonش را ری‌استارت کن تا صف رویدادها خالی شود. آستانه‌ها را دست نزن."
+        en: "Mark the failing OSD out so client I/O leaves that disk, then restart its daemon to empty the event queue. Leave the thresholds alone."
+        ref: "07-cluster-operations#sec-07-4-4"
+        ref_t: {fa: "فصل ۷ · حذف OSD", en: "Chapter 7 · Removing an OSD"}
+    debrief:
+      fa: "دو OSD یک هشدار داشتند و دو داستان: osd.2 یک رویداد از بازیابی دیشب داشت که چند دقیقه بعد کهنه می‌شد؛ osd.7 هر چند ده ثانیه رویداد تازه و خواندن گیرکرده می‌ساخت. آستانه‌ی صفر هر دو را پنهان می‌کرد و ری‌استارت پیش از out فقط ساعت را صفر می‌کرد. دیسک osd.7 حالا باید تعویض شود."
+      en: "Two OSDs carried one warning and two stories: osd.2 had one event from last night's recovery that would age out within minutes; osd.7 made a new slow event or stalled read every few dozen seconds. A zero threshold hid both, and a restart before out only reset the clock. The osd.7 disk now needs replacing."
+
+  - id: 123
+    rank: 21
+    time: 1200
+    record: 240
+    par: 3
+    host: node1
+    clock: "13:10"
+    cluster:
+      fsid: 4c8a1f62-d73e-4b05-a9c4-2e6f8b1d0a97
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 92300, app: rgw, stored_gib: 41}
+      rgw: {service: zone-b, port: 80, placement: [node1, node2], daemons: [{host: node1, id: rqxbte}, {host: node2, id: mvhzka}]}
+      buckets:
+        - {name: invoices, owner: finance, objects: 90980}
+        - {name: archive, owner: finance, objects: 1307}
+      users:
+        - {uid: finance, name: "Finance app"}
+      multisite: {realm: gold, zonegroup: main, zone: zone-b, master: zone-a}
+      clients:
+        - {name: rgw-a1, addr: "10.1.0.21", zone_master: true}
+      seed: 701
+      down_for: 900
+    faults:
+      - {type: multisite_bucket_false_complete, bucket: archive, local: 1307, remote: 48210}
+    diagnose: ["radosgw-admin sync status", "radosgw-admin bucket sync status --bucket=archive"]
+    root_cause: ["ssh rgw-a1 radosgw-admin bucket stats --bucket=archive"]
+    fix: ["radosgw-admin bucket sync init --source-zone=zone-a --bucket=archive"]
+    traps:
+      - {cmd: "ssh rgw-a1 radosgw-admin bucket sync init --source-zone=zone-b --bucket=archive", fa: "وضعیت همگام‌سازی zone اصلی را صفر می‌کند؛ آن طرف سالم بود و حالا باید همه چیز را از نو بررسی کند.", en: "Resets the master zone's own sync state; that side was healthy and now has to recheck everything."}
+      - {cmd: "radosgw-admin data sync init --source-zone=zone-a", fa: "همگام‌سازی داده‌ی همه‌ی سطل‌ها را از اول شروع می‌کند، برای یک سطل.", en: "Restarts data sync for every bucket, for the sake of one."}
+      - {cmd: "radosgw-admin bucket rm --bucket=archive --purge-objects", fa: "همان چند هزار شیئی را هم که رسیده بود پاک می‌کند.", en: "Deletes even the few thousand objects that did arrive."}
+    title:
+      fa: "همگام، ولی نصفه"
+      en: "In sync, but half of it"
+    story:
+      fa: "ساعت ۱۳:۱۰ است. هفته‌ی پیش سطل archive در zone اصلی با یک کار دسته‌ای از سیستم قدیمی پر شد. حسابرسی امروز از سایت دوم گزارش گرفته و می‌گوید بیشتر سندهای قدیمی نیستند. داشبورد همگام‌سازی سبز است و هیچ خطایی ثبت نشده."
+      en: "It's 13:10. Last week a batch job filled the archive bucket in the master zone from the old system. Today the auditors pulled a report from the second site and say most of the old documents are missing. The sync dashboard is green and no error is logged."
+    story_ref: {ref: "05-rgw-multisite#sec-05-8-2", fa: "فصل ۵ · ماشین حالت data sync", en: "Chapter 5 · The data sync state machine"}
+    complaints:
+      - {who: "audit", fa: "حسابرسی: در سایت دوم فقط حدود هزار و سیصد سند از چهل و هشت هزار تا هست.", en: "Audit: the second site has about thirteen hundred of the forty-eight thousand documents."}
+      - {who: "finance", fa: "مالی: سایت اصلی کامل است، ولی گزارش‌ها از سایت دوم خوانده می‌شوند.", en: "Finance: the main site is complete, but reports read from the second site."}
+    hints:
+      - fa: "`sync status` فقط عقب ماندن shardهای log را می‌شمارد. شمار شیءهای یک سطل را در دو zone با هم مقایسه کن."
+        en: "`sync status` only counts log shards that are behind. Compare one bucket's object count in the two zones."
+        ref: "05-rgw-multisite#sec-05-6-1"
+        ref_t: {fa: "فصل ۵ · sync status", en: "Chapter 5 · sync status"}
+      - fa: "هر سطل اول full sync می‌شود و بعد incremental. اگر full sync با وضعیت «تمام» ثبت شده باشد، incremental فقط تغییرهای بعدی را می‌آورد و چیزهای جاافتاده هرگز نمی‌رسند."
+        en: "Each bucket does a full sync, then incremental. If the full sync was recorded as finished, incremental brings only later changes and what was skipped never arrives."
+        ref: "05-rgw-multisite#sec-05-8-2"
+        ref_t: {fa: "فصل ۵ · ماشین حالت data sync", en: "Chapter 5 · The data sync state machine"}
+      - fa: "وضعیت همگام‌سازی همان یک سطل را در zone دوم صفر کن تا full sync دوباره اجرا شود: `bucket sync init` با `--source-zone=zone-a`."
+        en: "Reset that one bucket's sync state in the second zone so full sync runs again: `bucket sync init` with `--source-zone=zone-a`."
+        ref: "05-rgw-multisite#sec-05-6-2"
+        ref_t: {fa: "فصل ۵ · دستورهای تکمیلی", en: "Chapter 5 · Additional commands"}
+    debrief:
+      fa: "در هیچ shardی از log عقب‌ماندگی نبود، چون مشکل در log نبود: وضعیت full sync سطل archive در zone دوم «تمام» ثبت شده بود در حالی که فقط بخشی از آن کپی شده بود. `bucket sync init` همان وضعیت را صفر کرد و سطل دوباره از ابتدا خوانده شد. بعد از هر بارگذاری انبوه، شمار شیءها را در دو طرف مقایسه کن."
+      en: "No log shard was behind, because the problem was not in the log: the archive bucket's full sync was recorded as finished in the second zone after copying only part of it. `bucket sync init` reset that state and the bucket was read again from the start. After every bulk load, compare object counts on both sides."
+
+  - id: 124
+    rank: 21
+    time: 1200
+    record: 260
+    par: 3
+    host: node1
+    clock: "16:30"
+    cluster:
+      fsid: 9e1b7c35-4f2a-4d68-8b03-a6c2d9e5f174
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: []}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 120400, app: rgw, stored_gib: 33}
+      rgw: {service: zone-b, port: 80, placement: [node1, node2], daemons: [{host: node1, id: zpkwqe}, {host: node2, id: bnrtvx}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 118300}
+        - {name: carts, owner: shop, objects: 2100}
+      users:
+        - {uid: shop, name: "Shop app"}
+      multisite: {realm: gold, zonegroup: main, zone: zone-b, master: zone-a}
+      clients:
+        - {name: rgw-a1, addr: "10.1.0.21", zone_master: true}
+      config:
+        - {who: client.rgw.zone-b, key: rgw_run_sync_thread, value: "false"}
+      seed: 709
+      down_for: 4200
+    faults:
+      - {type: multisite_meta_stuck, host: node4, shards: 37, meta_shards: 1, stuck_for: 4200}
+      - {type: clock_skew, host: node4, seconds: -1020, stopped_for: 9000}
+    diagnose: ["radosgw-admin sync status", "ceph orch ps --daemon-type rgw"]
+    root_cause: ["ssh node4 timedatectl"]
+    fix: ["ssh node4 systemctl enable --now chronyd", "ssh node4 chronyc makestep"]
+    traps:
+      - {cmd: "radosgw-admin metadata sync init", fa: "همگام‌سازی فراداده را از صفر شروع می‌کند؛ با ساعت غلط همان‌قدر هم جلو نمی‌رود و حالا کل فراداده را از نو می‌خواهد.", en: "Restarts metadata sync from scratch; with the clock still wrong it gets nowhere, and now it wants all metadata again."}
+      - {cmd: "radosgw-admin period update --commit", fa: "پیکربندی realm مشکلی نداشت؛ commit از zone دوم فقط یک دوره‌ی تازه می‌سازد که zone اصلی قبولش ندارد.", en: "The realm config was fine; a commit from the second zone only makes a new period the master zone will not accept."}
+      - {cmd: "ceph config set client.rgw.zone-b rgw_run_sync_thread true", fa: "همگام‌سازی را روی gatewayهای مشتری‌ها هم روشن می‌کند؛ بار همگام‌سازی به مسیر کاربران می‌آید و میزبان خراب هم خراب می‌ماند.", en: "Turns sync on in the customer-facing gateways too; the sync load lands on the user path and the broken host stays broken."}
+    title:
+      fa: "۱۷ دقیقه عقب"
+      en: "Seventeen minutes behind"
+    story:
+      fa: "ساعت ۱۶:۳۰ است. در zone دوم همگام‌سازی روی یک میزبان جدا اجرا می‌شود و gatewayهای مشتری‌ها فقط درخواست جواب می‌دهند. از ظهر هیچ کاربر یا سطل تازه‌ای به این سایت نرسیده. صبح تیم سیستم روی همان میزبان کرنل را به‌روز و ری‌بوت کرده بود."
+      en: "It's 16:30. In the second zone sync runs on a host of its own and the customer gateways only serve requests. Since noon no new user or bucket has reached this site. This morning the systems team updated the kernel on that host and rebooted it."
+    story_ref: {ref: "05-rgw-multisite#sec-05-3-1", fa: "فصل ۵ · شبکه و زمان", en: "Chapter 5 · Network and time"}
+    complaints:
+      - {who: "support", fa: "پشتیبانی: مشتری تازه در سایت دوم نمی‌تواند وارد شود.", en: "Support: a new customer cannot sign in on the second site."}
+      - {who: "systems", fa: "تیم سیستم: ری‌بوت بی‌دردسر بود، همه‌ی سرویس‌ها بالا آمدند.", en: "Systems: the reboot was smooth, every service came up."}
+    hints:
+      - fa: "ببین همگام‌سازی کجا اجرا می‌شود و لاگ همان daemon چه می‌گوید. `ret=-13` یعنی درخواست رد شده است."
+        en: "Find where sync runs and read that daemon's log. `ret=-13` means the request was refused."
+        ref: "05-rgw-multisite#sec-05-8-1"
+        ref_t: {fa: "فصل ۵ · سه لاگ، سه لایه", en: "Chapter 5 · Three logs, three layers"}
+      - fa: "درخواست‌های امضاشده‌ی S3 فقط تا ۱۵ دقیقه اختلاف ساعت پذیرفته می‌شوند. ساعت میزبان همگام‌سازی را ببین."
+        en: "Signed S3 requests are accepted only within 15 minutes of clock difference. Check the sync host's clock."
+        ref: "05-rgw-multisite#sec-05-3-1"
+        ref_t: {fa: "فصل ۵ · شبکه و زمان", en: "Chapter 5 · Network and time"}
+      - fa: "chronyd را روی آن میزبان روشن و دائمی کن، بعد با `chronyc makestep` ساعت را یک‌باره درست کن؛ همگام‌سازی خودش ادامه پیدا می‌کند."
+        en: "Start and enable chronyd on that host, then step the clock with `chronyc makestep`; sync carries on by itself."
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+    debrief:
+      fa: "میزبان همگام‌سازی بعد از ری‌بوت بدون chronyd بالا آمده بود و ساعتش ۱۷ دقیقه عقب بود. zone اصلی هر درخواست امضاشده را با RequestTimeTooSkewed رد می‌کرد و لاگ فقط `ret=-13` نشان می‌داد. چون این میزبان MON ندارد، هیچ هشدار ساعتی در ceph health نیامد. پایش ساعت باید روی همه‌ی میزبان‌ها باشد، نه فقط MONها."
+      en: "The sync host came back from the reboot without chronyd and its clock was 17 minutes behind. The master zone refused every signed request with RequestTimeTooSkewed and the log only said `ret=-13`. With no MON on this host, ceph health raised no clock warning. Watch the clock on every host, not only the MONs."
+
+  - id: 125
+    rank: 21
+    time: 1200
+    record: 280
+    par: 3
+    host: node1
+    clock: "11:50"
+    cluster:
+      fsid: 2d7f9b40-1c85-4e3a-b6f2-8a0e4c7d9b51
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 40
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 12600, app: rgw, stored_gib: 42}
+      rgw: {service: s3, port: 80, placement: [node1, node2], daemons: [{host: node1, id: tfkqam}, {host: node2, id: xwpzne}]}
+      buckets:
+        - {name: web-assets, owner: web, objects: 9800}
+        - {name: reports, owner: web, objects: 2800}
+      users:
+        - {uid: web, name: "Web team"}
+      seed: 719
+      down_for: 900
+    faults:
+      - {type: rgw_orphans, pool: default.rgw.buckets.data, bucket: logs-2023, objects: 4100, obj_mb: 4}
+    diagnose: ["ceph df", "ceph osd df"]
+    root_cause: ["rgw-orphan-list default.rgw.buckets.data"]
+    fix: ["rgw-orphan-list default.rgw.buckets.data", "xargs -a orphan-list-*.out rados -p default.rgw.buckets.data rm"]
+    traps:
+      - {cmd: "ceph osd set-nearfull-ratio 0.95", fa: "هشدار را تا آستانه‌ی full عقب می‌برد؛ فضا آزاد نمی‌شود و دفعه‌ی بعد فرصتی برای واکنش نمی‌ماند.", en: "Pushes the warning up to the full line; no space is freed and next time there is no room to react."}
+      - {cmd: "rados purge default.rgw.buckets.data --yes-i-really-really-mean-it", fa: "همه‌ی شیءهای استخر داده را پاک می‌کند، داده‌ی زنده‌ی سطل‌ها هم.", en: "Deletes every object in the data pool, the live bucket data too."}
+      - {cmd: "xargs -a rados-*.intermediate rados -p default.rgw.buckets.data rm", fa: "فایل میانی فهرست همه‌ی شیءهای استخر است، نه یتیم‌ها؛ شیءهای زنده هم پاک می‌شوند.", en: "The intermediate file lists every object in the pool, not the orphans; live objects get deleted too."}
+    title:
+      fa: "سطلی که رفت، داده‌ای که ماند"
+      en: "The bucket went, the data stayed"
+    story:
+      fa: "ساعت ۱۱:۵۰ است. ده روز پیش سطل لاگ‌های ۲۰۲۳ با `--bypass-gc` حذف شد و همان لحظه gateway ری‌استارت شد. سطل دیگر در فهرست نیست، ولی مصرف استخر داده پایین نیامد و حالا یکی از OSDها نزدیک پر شدن است."
+      en: "It's 11:50. Ten days ago the 2023 logs bucket was removed with `--bypass-gc` and the gateway restarted in that very moment. The bucket is gone from every list, but the data pool's usage never went down and now one of the OSDs is close to full."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-9-1", fa: "فصل ۴ · دو جای جدا برای یک شیء S3", en: "Chapter 4 · Two separate places for one S3 object"}
+    complaints:
+      - {who: "monitoring", fa: "پایش: استخر داده‌ی RGW هر روز نزدیک‌تر به هشدار nearfull.", en: "Monitoring: the RGW data pool gets closer to nearfull every day."}
+      - {who: "web", fa: "تیم وب: حساب کردیم؛ سطل‌های ما حدود ۴۲ گیگ‌اند، نه ۵۸.", en: "Web team: we added it up; our buckets are about 42 GB, not 58."}
+    hints:
+      - fa: "اندازه‌ی سطل‌ها را با مصرف استخر داده مقایسه کن. چیزی در استخر هست که هیچ سطلی آن را نمی‌شناسد."
+        en: "Compare the buckets' size with the data pool's usage. Something in the pool belongs to no bucket."
+        ref: "04-object-storage-rgw#sec-04-9-1"
+        ref_t: {fa: "فصل ۴ · دو جای جدا برای یک شیء S3", en: "Chapter 4 · Two separate places for one S3 object"}
+      - fa: "`rgw-orphan-list` فهرست `rados ls` را با شیءهایی که ایندکس سطل‌ها می‌شناسند مقایسه می‌کند و تفاوت را در فایل `orphan-list-*.out` می‌نویسد."
+        en: "`rgw-orphan-list` compares `rados ls` with the objects the bucket indexes know and writes the difference to `orphan-list-*.out`."
+        ref: "04-object-storage-rgw#sec-04-10-4"
+        ref_t: {fa: "فصل ۴ · نام شیءهای RADOS: head، tail و multipart", en: "Chapter 4 · RADOS object names: head, tail and multipart"}
+      - fa: "فهرست را بخوان و فقط همان فایل `.out` را به `rados rm` بده: `xargs -a orphan-list-*.out rados -p default.rgw.buckets.data rm`."
+        en: "Read the list and feed only that `.out` file to `rados rm`: `xargs -a orphan-list-*.out rados -p default.rgw.buckets.data rm`."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    debrief:
+      fa: "`--bypass-gc` شیءهای tail را خودش پاک می‌کند به جای این که به gc بسپارد؛ ری‌استارت وسط کار ایندکس سطل را برداشت و tailها را جا گذاشت. هیچ ابزاری جز مقایسه‌ی کامل استخر با ایندکس‌ها آن‌ها را پیدا نمی‌کرد. خروجی rgw-orphan-list آزمایشی است: پیش از پاک کردن، چند نام را بخوان و مطمئن شو مال سطلی است که دیگر وجود ندارد."
+      en: "`--bypass-gc` deletes the tail objects itself instead of handing them to gc; a restart in the middle removed the bucket's index and left the tails behind. Nothing but a full comparison of the pool with the indexes would find them. rgw-orphan-list output is experimental: before deleting, read a few names and make sure they belong to a bucket that no longer exists."
+
+  - id: 126
+    rank: 21
+    time: 1200
+    record: 300
+    par: 4
+    host: node1
+    clock: "07:45"
+    cluster:
+      fsid: 6a3e8d21-b94c-4f17-8e5a-1c7b2f9d4e08
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 936000, app: rgw, stored_gib: 52}
+      rgw: {service: zone-b, port: 80, placement: [node1, node2], daemons: [{host: node1, id: kwmtzr}, {host: node2, id: hpxqae}]}
+      buckets:
+        - {name: backups, owner: backup, objects: 912398}
+        - {name: configs, owner: backup, objects: 23600}
+      users:
+        - {uid: backup, name: "Backup service"}
+      multisite: {realm: gold, zonegroup: main, zone: zone-b, master: zone-a}
+      clients:
+        - {name: rgw-a1, addr: "10.1.0.21", zone_master: true}
+      seed: 727
+      down_for: 5400
+    faults:
+      - {type: multisite_bucket_stuck, bucket: backups, shard: 93, bshard: 7, gen: 2, objects: 912406, stuck_for: 5400}
+    diagnose: ["radosgw-admin sync status", "radosgw-admin sync error list"]
+    root_cause: ["radosgw-admin data sync status --source-zone=zone-a --shard-id=93"]
+    fix: ["ssh rgw-a1 radosgw-admin bucket check --bucket=backups --fix", "ssh rgw-a1 radosgw-admin bucket sync disable --bucket=backups", "ssh rgw-a1 radosgw-admin bucket sync enable --bucket=backups"]
+    traps:
+      - {cmd: "radosgw-admin bucket sync disable --bucket=backups", fa: "روی zone دوم رد می‌شود؛ این تنظیم فقط روی zone اصلی فراداده عوض می‌شود.", en: "Refused on the second zone; this setting only changes on the metadata master zone."}
+      - {cmd: "radosgw-admin data sync init --source-zone=zone-a", fa: "همه‌ی ۱۲۸ shard داده را برای یک سطل از اول می‌خواند و ورودی خراب باز هم همان‌جا گیر می‌کند.", en: "Rereads all 128 data shards for one bucket, and the broken entry gets stuck in the same place again."}
+      - {cmd: "radosgw-admin metadata sync init", fa: "فراداده عقب نبود؛ این فقط همگام‌سازی سالم را از اول شروع می‌کند.", en: "Metadata was not behind; this only restarts a healthy sync."}
+    title:
+      fa: "یک shard که جلو نمی‌رود"
+      en: "One shard that will not move"
+    story:
+      fa: "ساعت ۰۷:۴۵ است. از دیشب zone دوم روی یک shard داده عقب مانده و شمارش پایین نمی‌آید. باقی سطل‌ها به‌روزند. دیشب سرویس پشتیبان‌گیری وسط یک بار سنگین چند بار با خطا قطع و وصل شده بود."
+      en: "It's 07:45. Since last night the second zone has been behind on one data shard and the number does not go down. Every other bucket is current. Last night the backup service dropped and reconnected a few times in the middle of a heavy run."
+    story_ref: {ref: "05-rgw-multisite#sec-05-9-1", fa: "فصل ۵ · کدام shard از datalog؟", en: "Chapter 5 · Which datalog shard?"}
+    complaints:
+      - {who: "dr", fa: "تیم DR: RPO سایت دوم از دیشب از دست رفته.", en: "DR team: the second site has missed its RPO since last night."}
+      - {who: "backup", fa: "پشتیبان‌گیری: کارهای امشب در همان سطل backups است.", en: "Backup: tonight's jobs write to the same backups bucket."}
+    hints:
+      - fa: "شماره‌ی shard عقب‌مانده را از `sync status` بردار و وضعیت همان shard را با `data sync status --shard-id` ببین. کدام سطل در recovering_buckets است؟"
+        en: "Take the behind shard's number from `sync status` and look at that shard with `data sync status --shard-id`. Which bucket sits in recovering_buckets?"
+        ref: "05-rgw-multisite#sec-05-9-1"
+        ref_t: {fa: "فصل ۵ · کدام shard از datalog؟", en: "Chapter 5 · Which datalog shard?"}
+      - fa: "ورودی‌های خراب در ایندکس سطلِ zone اصلی‌اند؛ zone دوم هر بار همان‌ها را می‌خواند و شکست می‌خورد. اول ایندکس را در zone اصلی تعمیر کن."
+        en: "The broken entries are in the master zone's bucket index; the second zone reads them every time and fails. Repair the index in the master zone first."
+        ref: "05-rgw-multisite#sec-05-8-2"
+        ref_t: {fa: "فصل ۵ · ماشین حالت data sync", en: "Chapter 5 · The data sync state machine"}
+      - fa: "روی zone اصلی (`ssh rgw-a1`): `bucket check --fix`، بعد `bucket sync disable` و `bucket sync enable` برای همان سطل تا همگام‌سازی‌اش از نو شروع شود."
+        en: "On the master zone (`ssh rgw-a1`): `bucket check --fix`, then `bucket sync disable` and `bucket sync enable` for that bucket so its sync starts over."
+        ref: "05-rgw-multisite#sec-05-6-2"
+        ref_t: {fa: "فصل ۵ · دستورهای تکمیلی", en: "Chapter 5 · Additional commands"}
+    debrief:
+      fa: "قطع و وصل‌های دیشب چند ورودی نیمه‌کاره در یک shard ایندکس سطل backups در zone اصلی جا گذاشت. zone دوم آن shard را در recovering نگه داشت و shard داده‌ی ۹۳ هرگز جلو نرفت. تعمیر ایندکس در zone اصلی و یک دور disable/enable، همگام‌سازی همان سطل را از نو ساخت. init کل zone هم همان ورودی خراب را دوباره می‌خواند."
+      en: "Last night's reconnects left a few half-written entries in one shard of the backups bucket index in the master zone. The second zone kept that shard in recovery and data shard 93 never moved. Repairing the index in the master zone and one disable/enable round rebuilt that bucket's sync. A whole-zone init would have read the same broken entry again."
+
+  - id: 127
+    rank: 21
+    time: 1200
+    record: 220
+    par: 2
+    host: node1
+    clock: "15:05"
+    cluster:
+      fsid: 1f4b6e93-a2d7-4c58-9b31-7e0c5a8d2f46
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 41, app: rgw}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 33, app: rgw}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 71200, app: rgw, stored_gib: 36}
+      rgw: {service: s3, port: 80, placement: [node1, node2], daemons: [{host: node1, id: vmqzrp}, {host: node2, id: gtkxwa}]}
+      buckets:
+        - {name: media-2025, owner: media, objects: 41300}
+        - {name: media-2026, owner: media, objects: 18200}
+        - {name: site-assets, owner: web, objects: 11700}
+      users:
+        - {uid: media, name: "Media library"}
+        - {uid: web, name: "Web team"}
+      seed: 733
+      down_for: 1800
+    faults:
+      - {type: rgw_user_stale_bucket_key, uid: media, stale: media-old-2024}
+    diagnose: ["radosgw-admin user info --uid=media", "radosgw-admin bucket list --uid=media"]
+    root_cause: ["rados -p default.rgw.meta -N users.uid listomapkeys media.buckets"]
+    fix: ["rados -p default.rgw.meta -N users.uid rmomapkey media.buckets media-old-2024", "radosgw-admin user enable --uid=media"]
+    traps:
+      - {cmd: "rados -p default.rgw.meta -N users.uid clearomap media.buckets", fa: "کل فهرست سطل‌های کاربر را پاک می‌کند، نه فقط ورودی کهنه را؛ دو سطل زنده‌اش بی‌صاحب می‌شوند.", en: "Wipes the user's whole bucket list, not only the stale entry; two live buckets lose their owner."}
+      - {cmd: "radosgw-admin user rm --uid=media --purge-data", fa: "کاربر را همراه با همه‌ی سطل‌ها و داده‌هایش پاک می‌کند.", en: "Deletes the user with every bucket and all their data."}
+      - {cmd: "rados -p default.rgw.meta -N users.uid rmomapkey media.buckets media-2025", fa: "یک سطل زنده را از فهرست کاربر برمی‌داری؛ برنامه دیگر آن را در فهرست سطل‌هایش نمی‌بیند.", en: "Takes a live bucket out of the user's list; the application no longer sees it among its buckets."}
+    title:
+      fa: "کاربری که فعال نمی‌شود"
+      en: "The user who will not come back"
+    story:
+      fa: "ساعت ۱۵:۰۵ است. کاربر S3 کتابخانه‌ی رسانه هفته‌ی پیش برای یک بازبینی امنیتی معلق شد. بازبینی تمام شده و حالا باید دوباره فعال شود، ولی دستور فعال‌سازی خطا می‌دهد و کاربر معلق می‌ماند. پارسال یکی از سطل‌های قدیمی این کاربر با یک اسکریپت پاک‌سازی حذف شده بود."
+      en: "It's 15:05. The media library's S3 user was suspended last week for a security review. The review is over and the user must come back, but the enable command fails and the user stays suspended. Last year one of this user's old buckets was removed by a cleanup script."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-4-1", fa: "فصل ۴ · ساختن کاربر radosgw", en: "Chapter 4 · Creating a radosgw user"}
+    complaints:
+      - {who: "media", fa: "رسانه: از صبح هیچ تصویری آپلود نمی‌شود؛ AccessDenied.", en: "Media: no image has uploaded since morning; AccessDenied."}
+      - {who: "security", fa: "امنیت: از طرف ما تمام است، کلیدها را عوض نکنید.", en: "Security: we are done, do not rotate the keys."}
+    hints:
+      - fa: "فعال کردن کاربر وضعیت همه‌ی سطل‌هایش را هم عوض می‌کند. پیام NOTICE نام سطلی را می‌دهد که دیگر نیست."
+        en: "Enabling a user changes the state of all its buckets too. The NOTICE line names a bucket that no longer exists."
+        ref: "04-object-storage-rgw#sec-04-4-1"
+        ref_t: {fa: "فصل ۴ · ساختن کاربر radosgw", en: "Chapter 4 · Creating a radosgw user"}
+      - fa: "فهرست سطل‌های هر کاربر کلیدهای omap شیء `<uid>.buckets` در فضای نام `users.uid` استخر `default.rgw.meta` است."
+        en: "Each user's bucket list is the omap keys of the `<uid>.buckets` object in the `users.uid` namespace of the `default.rgw.meta` pool."
+        ref: "40-spec-rgw-rados-data-model#sec-40-3-1"
+        ref_t: {fa: "فصل ۴۰ · اشیا و کلیدها", en: "Chapter 40 · Objects and keys"}
+      - fa: "فقط کلید همان سطل کهنه را با `rados ... rmomapkey` بردار، نه کل omap را؛ بعد کاربر را دوباره فعال کن."
+        en: "Remove only that stale bucket's key with `rados ... rmomapkey`, not the whole omap; then enable the user again."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    debrief:
+      fa: "اسکریپت پاک‌سازی پارسال فراداده‌ی سطل را حذف کرده بود ولی نامش را از فهرست سطل‌های کاربر برنداشته بود. فعال‌سازی برای هر سطل فهرست، فراداده‌اش را می‌خواند و به آن نام کهنه که رسید، کل کار را رها کرد. `user check --fix` آن ورودی را درست نمی‌کند. برداشتن همان یک کلید omap کافی بود؛ با clearomap فهرست سطل‌های زنده هم از دست می‌رفت."
+      en: "Last year's cleanup script removed the bucket's metadata but left its name in the user's bucket list. Enabling reads every listed bucket's metadata and gave up when it reached the stale name. `user check --fix` does not repair that entry. Removing that one omap key was enough; clearomap would have lost the live buckets from the list too."
+
+  - id: 128
+    rank: 21
+    time: 1200
+    record: 260
+    par: 2
+    host: node1
+    clock: "09:35"
+    cluster:
+      fsid: 7c2d5a18-e64f-4b93-a0d7-3f8e1b6c9a25
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 3, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 4, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 5, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 6, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 112, app: rgw}
+        - {id: 7, name: default.rgw.buckets.data, pgs: 64, size: 3, min_size: 2, objects: 488700, app: rgw, stored_gib: 310}
+      rgw: {service: s3, port: 80, placement: [node1, node2], daemons: [{host: node1, id: qdrnvc}, {host: node2, id: lzhwse}]}
+      buckets:
+        - {name: backups, owner: backup, objects: 162900}
+      users:
+        - {uid: backup, name: "Backup service"}
+      seed: 739
+      down_for: 1200
+    faults:
+      - {type: rgw_index_gen_incomplete, bucket: backups, total: 162900, missing: 41233, from: 11, to: 101, file: /root/missing-keys.txt}
+    diagnose: ["radosgw-admin bucket stats --bucket=backups", "radosgw-admin bucket layout --bucket=backups"]
+    root_cause: ["radosgw-admin object stat --bucket=backups --object=db/2026-11-01/full-0000-00.tar.zst"]
+    fix: ["radosgw-admin object reindex --bucket=backups --objects-file=/root/missing-keys.txt"]
+    traps:
+      - {cmd: "radosgw-admin bucket reshard --bucket=backups --num-shards=101", fa: "reshard فقط ورودی‌هایی را که در ایندکس هست جابه‌جا می‌کند؛ ورودی‌های جاافتاده باز هم جا می‌مانند و یک نسل تازه‌ی ایندکس ساخته می‌شود.", en: "A reshard only moves the entries the index has; the missing ones stay missing, under a new index generation."}
+      - {cmd: "radosgw-admin bucket rm --bucket=backups --purge-objects", fa: "سطل و همه‌ی پشتیبان‌ها را پاک می‌کند.", en: "Deletes the bucket and every backup in it."}
+      - {cmd: "rados -p default.rgw.buckets.data rm a1c0e9d4-5b6f-4e3a-8d2c-1f0b9e8d7c6a.14787.1_db/2026-11-01/full-0000-00.tar.zst", fa: "این شیء یتیم نیست؛ داده‌ی یک پشتیبان واقعی است که فقط ورودی ایندکسش گم شده.", en: "This object is not an orphan; it is a real backup whose index entry is missing."}
+    title:
+      fa: "پشتیبان‌هایی که در فهرست نیستند"
+      en: "Backups that are not in the list"
+    story:
+      fa: "ساعت ۰۹:۳۵ است. دیشب سطل backups دستی از ۱۱ به ۱۰۱ shard برده شد و کار نزدیک به پایان، با قطع برق یکی از gatewayها، نیمه‌کاره ماند. reshard تمام‌شده نشان داده می‌شود ولی برنامه‌ی پشتیبان‌گیری می‌گوید حدود یک‌چهارم فایل‌های نوامبر در فهرست S3 نیستند. تیمش فهرست کلیدهای گم‌شده را در `/root/missing-keys.txt` گذاشته."
+      en: "It's 09:35. Last night the backups bucket was taken from 11 to 101 shards by hand, and near the end a power cut on one gateway interrupted it. The reshard shows as finished, but the backup application says about a quarter of November's files are not in the S3 listing. Its team put the list of missing keys in `/root/missing-keys.txt`."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-10-2", fa: "فصل ۴ · reshard پویا: کی و به چند shard؟", en: "Chapter 4 · Dynamic reshard: when, and to how many shards?"}
+    complaints:
+      - {who: "backup", fa: "پشتیبان‌گیری: بازیابی آزمایشی دیروز پیدا نشد، ولی GET مستقیم همان کلید کار می‌کند.", en: "Backup: yesterday's test restore was not found, yet a direct GET of the same key works."}
+      - {who: "finance", fa: "مالی: صورت‌حساب این سطل یک‌چهارم کم شده.", en: "Finance: this bucket's bill dropped by a quarter."}
+    hints:
+      - fa: "شیء در استخر داده هست (object stat آن را پیدا می‌کند) ولی در فهرست و آمار سطل نیست. مشکل در ایندکس است، نه در داده."
+        en: "The object is in the data pool (object stat finds it) but not in the bucket's listing or stats. The problem is the index, not the data."
+        ref: "40-spec-rgw-rados-data-model#sec-40-3-2"
+        ref_t: {fa: "فصل ۴۰ · ورودی ایندکس", en: "Chapter 40 · The index entry"}
+      - fa: "`bucket layout` نسل فعلی ایندکس را نشان می‌دهد. reshard ورودی‌ها را از نسل قبل به نسل تازه کپی می‌کند؛ هر چه کپی نشد، در نسل تازه نیست."
+        en: "`bucket layout` shows the current index generation. A reshard copies entries from the old generation to the new one; whatever was not copied is not in the new one."
+        ref: "04-object-storage-rgw#sec-04-10-2"
+        ref_t: {fa: "فصل ۴ · reshard پویا: کی و به چند shard؟", en: "Chapter 4 · Dynamic reshard: when, and to how many shards?"}
+      - fa: "`radosgw-admin object reindex` ورودی ایندکس را از روی شیء head می‌سازد؛ با `--objects-file` همه‌ی کلیدهای فهرست را یک‌جا."
+        en: "`radosgw-admin object reindex` rebuilds the index entry from the head object; with `--objects-file`, every key in the list at once."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    debrief:
+      fa: "reshard ورودی‌ها را دسته‌دسته به نسل تازه‌ی ایندکس می‌نوشت و قطع برق آخرین دسته‌ها را از دست داد، ولی layout به نسل تازه رفته بود. شیءها سالم بودند؛ فقط ایندکس آن‌ها را نمی‌شناخت. reshard دوباره چیزی برنمی‌گرداند و rgw-orphan-list هم همین شیءها را «یتیم» نشان می‌داد؛ پاک کردنشان یعنی پاک کردن پشتیبان‌ها. `object reindex` ورودی‌ها را از روی head ساخت."
+      en: "The reshard wrote entries to the new index generation in batches and the power cut lost the last batches, yet the layout had already moved to the new generation. The objects were whole; only the index did not know them. Another reshard would bring nothing back, and rgw-orphan-list showed these very objects as orphans; deleting them means deleting backups. `object reindex` rebuilt the entries from the heads."

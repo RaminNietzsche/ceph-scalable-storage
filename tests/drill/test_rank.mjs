@@ -2,7 +2,7 @@
 /*
  * The rank in the drill's header (DrillCore.rankStatus; `make check-sims`): a rank is earned when every scenario of it
  * and of every rank below is solved, and the header shows the progress toward the next rank. Run on the real
- * levels of templates/site/drill.yaml (6 per rank).
+ * levels of templates/site/drill.yaml (6 per rank, 8 in the last).
  */
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -25,7 +25,8 @@ eq(st(upto(6)), { earned: 1, next: 2, done: 0, total: 6 }, '1-6 solved: rank 1 (
 eq(st(upto(7)), { earned: 1, next: 2, done: 1, total: 6 }, '1-7 solved (the reported case): rank 1, 1 of 6 to rank 2');
 eq(st(upto(6).concat([7, 8, 9, 10, 11, 12])), { earned: 2, next: 3, done: 0, total: 6 }, '1-12 solved: rank 2');
 eq(st([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]), { earned: 0, next: 1, done: 5, total: 6 }, 'a gap in rank 1 holds every rank back');
-eq(st(upto(data.levels.length)), { earned: 20, next: 0, done: 0, total: 0 }, 'everything solved: rank 20, no next rank');
+eq(st(upto(120)), { earned: 20, next: 21, done: 0, total: 8 }, '1-120 solved: rank 20, 0 of 8 to rank 21');
+eq(st(upto(data.levels.length)), { earned: 21, next: 0, done: 0, total: 0 }, 'everything solved: rank 21, no next rank');
 eq([data.ranks[0].fa, data.ranks[1].fa, data.ranks[1].en], ['سرباز', 'سرباز دوم', data.ranks[1].en], 'rank names');
 eq([data.fa.includes('{a}') && data.fa.includes('{b}') && data.fa.includes('{r}'), data.en.includes('{a}') && data.en.includes('{r}')], [true, true], 'rank_next has {a}, {b}, {r} in fa and en');
 

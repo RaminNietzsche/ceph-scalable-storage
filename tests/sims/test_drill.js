@@ -2,7 +2,7 @@
 /*
  * Tests for the Ceph incident drill (templates/site/drill.js, drill.yaml; `make check-sims`).
  * The level data is read through python3 + PyYAML (already needed by the build). Checks: the data
- * shape (20 ranks, 10 medals, fa/en parity, level ranks), level 1 starts unhealthy with the fault the story
+ * shape (21 ranks, 10 medals, fa/en parity, level ranks), level 1 starts unhealthy with the fault the story
  * describes, the diagnostic commands show it, the fix brings the cluster to HEALTH_OK, wrong and invalid
  * commands are counted, and the score and medal rules hold. Then every level: it does not start solved (nor
  * solve itself), its fix list solves it in time, each trap counts as a wrong command, the read-only
@@ -23,9 +23,10 @@ function ok(c, what) { if (c) pass++; else { fail++; fails.push(what); } }
 function eq(a, b, what) { ok(JSON.stringify(a) === JSON.stringify(b), `${what}: got ${JSON.stringify(a)} want ${JSON.stringify(b)}`); }
 
 // data shape
-eq(data.ranks.length, 20, 'ranks');
+eq(data.ranks.length, 21, 'ranks');
 eq(data.ranks[0].fa, 'سرباز', 'first rank');
-eq(data.ranks[19].fa, 'سپهبد', 'last rank');
+eq(data.ranks[19].fa, 'سپهبد', 'twentieth rank');
+eq([data.ranks[20].fa, data.ranks[20].levels], ['ارتشبد', 8], 'last rank: eight scenarios');
 eq(data.medals.map((m) => m.id), ['nohint', 'half', 'diagnose', 'clean', 'fewest', 'rootcause', 'reader', 'streak', 'perfect', 'record'], 'medal ids');
 eq(Object.keys(data.strings.fa).sort(), Object.keys(data.strings.en).sort(), 'string keys fa = en');
 data.levels.forEach((L, i) => {
@@ -96,14 +97,14 @@ eq(D.complete('ceph orch daemon st').list.length, 2, 'completion lists start/sto
 eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
-const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 120, 'a hundred and twenty levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+const RANK_OF = (n) => (n <= 120 ? Math.ceil(n / 6) : 21);
+eq(data.levels.length, 128, 'a hundred and twenty-eight levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.ranks[k - 1].levels || data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed', 'lost_object_deleted', 'lost_pg_recreated', 'lost_only_copy_lost', 'lost_writes_lost'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed', 'lost_object_deleted', 'lost_pg_recreated', 'lost_only_copy_lost', 'lost_writes_lost', 'lost_s3_objects_deleted', 'lost_bucket_index_wiped', 'lost_user_buckets_wiped'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }

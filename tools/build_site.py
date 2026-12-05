@@ -1834,10 +1834,13 @@ emit(LAB, f'<article class="content app app-lab" id="top"><header class="page-he
 
 
 def drill_data():
-    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (20 ranks, 10 medals, level ids and ranks, fa/en parity, hint links, practice names)."""
+    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (21 ranks, 10 medals, level ids and ranks, fa/en parity, hint links, practice names)."""
     d = DRILL
-    if len(d['ranks']) != 20 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
-        sys.exit('build_site: drill.yaml needs 20 ranks, each with fa, en and abbr')
+    nr = len(d['ranks'])
+    if nr != 21 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
+        sys.exit('build_site: drill.yaml needs 21 ranks, each with fa, en and abbr')
+    if any('levels' in r and not (isinstance(r['levels'], int) and r['levels'] >= 1) for r in d['ranks']):
+        sys.exit('build_site: drill.yaml rank levels must be a positive whole number')
     mids = [m['id'] for m in d['medals']]
     if len(mids) != 10 or len(set(mids)) != 10:
         sys.exit('build_site: drill.yaml needs 10 medals with unique ids')
@@ -1850,10 +1853,11 @@ def drill_data():
         if lv['id'] != i:
             sys.exit(f'build_site: drill.yaml level ids must run 1, 2, 3, ... (got {lv["id"]})')
         rk = lv.get('rank')
-        if not isinstance(rk, int) or not prev_rank <= rk <= 20:
-            sys.exit(f'build_site: drill.yaml level {i}: rank must be 1..20 and not lower than the level before it')
-        if sum(1 for x in d['levels'] if x.get('rank') == rk) > per:
-            sys.exit(f'build_site: drill.yaml rank {rk} has more than {per} levels')
+        if not isinstance(rk, int) or not prev_rank <= rk <= nr:
+            sys.exit(f'build_site: drill.yaml level {i}: rank must be 1..{nr} and not lower than the level before it')
+        cap = d['ranks'][rk - 1].get('levels', per)
+        if sum(1 for x in d['levels'] if x.get('rank') == rk) > cap:
+            sys.exit(f'build_site: drill.yaml rank {rk} has more than {cap} levels')
         prev_rank = rk
         if not lv.get('fix') or any(not (t.get('cmd') and t.get('fa') and t.get('en')) for t in lv.get('traps', [])):
             sys.exit(f'build_site: drill.yaml level {i}: needs a fix list, and every trap needs cmd, fa and en')

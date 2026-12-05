@@ -602,6 +602,7 @@ RANK_FINALS = {
     18: (108, ['ceph fs fail cephfs', 'cephfs-journal-tool --rank=cephfs:0 journal export /root/journal-backup.bin', 'cephfs-journal-tool --rank=cephfs:0 event recover_dentries summary', 'cephfs-journal-tool --rank=cephfs:0 journal reset --yes-i-really-really-mean-it', 'cephfs-table-tool cephfs:all reset session', 'ceph mds repaired cephfs:0', 'ceph fs set cephfs joinable true'], 'journal'),
     19: (114, ['ceph osd set noout', 'ssh node4 sudo cephadm shell --name osd.6 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-6 --pgid 7.9 --op export --file /var/log/ceph/pg7.9.export', 'ssh node4 sudo cephadm shell --name osd.6 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-6 --pgid 7.1b --op export --file /var/log/ceph/pg7.1b.export', 'ssh node4 sudo cephadm shell --name osd.6 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-6 --pgid 7.14 --op export --file /var/log/ceph/pg7.14.export', 'ssh node4 sudo cephadm unit --name osd.7 stop', 'ssh node4 sudo cephadm shell --name osd.7 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-7 --op import --file /var/log/ceph/pg7.9.export', 'ssh node4 sudo cephadm shell --name osd.7 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-7 --op import --file /var/log/ceph/pg7.1b.export', 'ssh node4 sudo cephadm shell --name osd.7 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-7 --op import --file /var/log/ceph/pg7.14.export', 'ssh node4 sudo cephadm unit --name osd.7 start', 'ceph osd lost 2 --yes-i-really-mean-it', 'ceph osd pool set legacy size 3', 'ceph osd pool set legacy min_size 2', 'ceph osd unset noout', 'ceph orch osd rm 6 --replace --zap', 'ceph orch osd rm 2 --replace', 'ceph crash archive-all'], 'legacy'),
     20: (120, ['rbd mirror pool promote --force vms', 'radosgw-admin zone modify --rgw-zone=zone-b --master --default', 'radosgw-admin period update --commit', 'ceph orch restart rgw.zone-b', 'ceph fs snapshot mirror disable backupfs', 'rsync -a /mnt/backupfs/shared/.snap/scheduled-2026-12-05-10_00_00_UTC/ /mnt/backupfs/shared/'], 'dr'),
+    21: (128, ['radosgw-admin bucket stats --bucket=backups', 'radosgw-admin object reindex --bucket=backups --objects-file=/root/missing-keys.txt'], 'reindex'),
 }
 
 
@@ -786,7 +787,7 @@ def drill_scenarios(browser):
             ranktab()
             rk = page.locator('#dr-ladder .dr-ranks > li').nth(k - 1)
             st = rk.locator('.dr-rs').inner_text()
-            if ('به‌زودی' if lang == 'fa' else 'soon') in st or rk.locator('button.dr-pick').count() != 6:
+            if ('به‌زودی' if lang == 'fa' else 'soon') in st or rk.locator('button.dr-pick').count() != (8 if k == 21 else 6):
                 problems.append(f'[{where}] rank {k} on the ladder is not complete: {st!r}, {rk.locator("button.dr-pick").count()} scenarios')
             snap(f'{19 + 2 * k}-ladder-rank{k}')
         ctx.close()

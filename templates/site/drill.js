@@ -67,9 +67,12 @@
     osd_scrub_end_hour: ['osd', 'advanced', '0'], osd_max_scrubs: ['osd', 'advanced', '3'], osd_crush_initial_weight: ['osd', 'advanced', '-1.000000'],
     osd_op_queue: ['osd', 'advanced', 'mclock_scheduler'], mon_warn_on_osd_down_out_interval_zero: ['mon', 'advanced', 'true'],
     rgw_dynamic_resharding: ['client', 'advanced', 'true'], rgw_max_objs_per_shard: ['client', 'advanced', '100000'],
-    osd_deep_scrub_large_omap_object_key_threshold: ['osd', 'advanced', '200000'], mds_health_cache_threshold: ['mds', 'advanced', '1.500000'], target_max_misplaced_ratio: ['mgr', 'basic', '0.050000'], osd_heartbeat_grace: ['osd', 'advanced', '20'], osd_mclock_override_recovery_settings: ['osd', 'advanced', 'false']
+    osd_deep_scrub_large_omap_object_key_threshold: ['osd', 'advanced', '200000'], mds_health_cache_threshold: ['mds', 'advanced', '1.500000'], target_max_misplaced_ratio: ['mgr', 'basic', '0.050000'], osd_heartbeat_grace: ['osd', 'advanced', '20'], osd_mclock_override_recovery_settings: ['osd', 'advanced', 'false'],
+    bluestore_slow_ops_warn_threshold: ['osd', 'advanced', '1'], bluestore_slow_ops_warn_lifetime: ['osd', 'advanced', '86400'],
+    bdev_stalled_read_warn_threshold: ['osd', 'advanced', '1'], bdev_stalled_read_warn_lifetime: ['osd', 'advanced', '86400'],
+    bluestore_log_op_age: ['osd', 'advanced', '5.000000'], rgw_run_sync_thread: ['client', 'advanced', 'true'], mon_target_pg_per_osd: ['mgr', 'advanced', '100']
   };
-  var NUMERIC = /interval|allowed|ratio|max|target|size|backfills|active|sleep/;
+  var NUMERIC = /interval|allowed|ratio|max|target|size|backfills|active|sleep|threshold|lifetime|op_age/;
 
   function noLimit() { return { enabled: false, maxReadOps: 0, maxWriteOps: 0, maxReadBytes: 0, maxWriteBytes: 0 }; }
 
@@ -170,7 +173,7 @@
     this.rules = [{ name: 'replicated_rule', id: 0, cls: null, root: 'default', type: 'host' }].concat((c.rules || []).map(function (r, i) { return { name: r.name, id: i + 1, cls: r['class'] || null, root: 'default', type: r.type || 'host', hybrid: !!r.hybrid }; }));
     this.pools = c.pools.map(function (p) {
       return { rule: p.rule || 'replicated_rule', id: p.id, name: p.name, pgs: p.pgs, size: p.size, min: p.min_size, objects: p.objects, app: p.app || null, bytes: 0,
-        stored: p.stored_gib ? p.stored_gib * GIB : 0, quotaBytes: 0, quotaObjects: 0, pgTarget: p.pgs, change: 41, ec: p.ec || null };
+        stored: p.stored_gib ? p.stored_gib * GIB : 0, quotaBytes: 0, quotaObjects: 0, pgTarget: p.pgs, change: 41, ec: p.ec || null, bulk: !!p.bulk };
     });
     this.pgs = [];
     this.pools.forEach(function (p) {
@@ -324,6 +327,7 @@
 
   Cluster.prototype.applyFault = function (f, at) {
     var self = this, d, o, p, h;
+    if (SRE[f.type]) { SRE[f.type].apply.call(this, f, at); return; }
     switch (f.type) {
       case 'daemon_stopped': case 'daemon_failed':
         d = this.daemon(f.daemon);
@@ -1117,6 +1121,7 @@
   Cluster.prototype.second = function (s) {
     var self = this;
     this.autoOut(s);
+    this.sre('second', s);
     this.pgs.forEach(function (pg) {   // how long each PG has been unable to serve IO (slow ops, stuck reports)
       if (self.pgActive(pg)) delete pg.inactSince; else if (pg.inactSince === undefined) pg.inactSince = s;
     });
@@ -1155,7 +1160,7 @@
       var pw2 = this.fault('pool_rule_wrong'), slowMeta = pw2 && (this.pool(pw2.pool).rule !== pw2.want || this.pgs.some(function (pg) { return pg.pool.name === pw2.pool && !sameSet(pg.up, pg.acting); }));
       this.mdsTrim.segments = slowMeta ? Math.min(900, this.mdsTrim.segments + (s % 4 === 0 ? 1 : 0)) : Math.max(64 + hash(this.seed, 'seg') % 40, this.mdsTrim.segments - 45);
     }
-    if (this.sync && (this.sync.denied || this.sync.split)) { /* the zone's RGWs present the old key, or run a stale period: nothing syncs */ }
+    if (this.sync && (this.sync.denied || this.sync.split || this.sre('held'))) { /* the zone's RGWs present the old key, or run a stale period: nothing syncs */ }
     else if (this.sync && this.daemons.some(function (d) { return d.type === 'rgw' && d.state === 'running'; })) {
       if (this.sync.meta) this.sync.meta = Math.max(0, this.sync.meta - 1);
       if (this.sync.data) this.sync.data = Math.max(0, this.sync.data - 4);
@@ -1742,6 +1747,7 @@
     if (nored.length && this.cfg('mon_warn_on_pool_no_redundancy', 'mon') === 'true') add('POOL_NO_REDUNDANCY', 'WRN', nored.length + ' pool(s) have no replicas configured', nored.map(function (p) { return "pool '" + p.name + "' has no replicas configured"; }));
     var crashed = this.crashes.filter(function (k) { return !k.archived; });
     if (crashed.length) add('RECENT_CRASH', 'WRN', crashed.length + ' daemons have recently crashed', crashed.map(function (k) { return k.entity + ' crashed on host ' + k.host + ' at ' + k.ts; }));
+    this.sre('health', add);
     checks.sort(function (a, b) { return a.code < b.code ? -1 : 1; });
     var sev = checks.some(function (k) { return k.sev === 'ERR'; }) ? 'HEALTH_ERR' : (checks.length ? 'HEALTH_WARN' : 'HEALTH_OK');
     return { status: sev, checks: checks };
@@ -1869,7 +1875,7 @@
       case 'auth_insecure_reclaim': var lj = this.client(f.host).job; return lj.connected && !this.libOld(this.client(f.host)) && this.cfg('auth_allow_insecure_global_id_reclaim', 'mon') === 'false';
       case 'rbd_mirror_need_failover': return !!this.mirror && this.mirror.enabled && this.mirror.primary;
       case 'mon_disk_low': return this.varPct(this.host(f.host)) >= 30 && this.cfgNum('mon_data_avail_warn', 'mon') >= 30 && this.cfgNum('mon_data_avail_crit', 'mon') >= 5;
-      default: return true;
+      default: return SRE[f.type] && SRE[f.type].resolved ? SRE[f.type].resolved.call(this, f) : true;
     }
   };
   Cluster.prototype.goalMet = function (g) {
@@ -1887,7 +1893,7 @@
     var self = this, L = this.level;
     if (this.lost) return false;
     if (this.health().status !== 'HEALTH_OK') return false;
-    if (!Object.keys(this.osds).every(function (id) { return self.osds[id].up && (self.osds[id].inn || (self.osds[id].slow && self.fault('osd_slow_disk', function (f) { return f.osd === +id; }))); })) return false;
+    if (!Object.keys(this.osds).every(function (id) { return self.osds[id].up && (self.osds[id].inn || (self.osds[id].slow && self.fault('osd_slow_disk', function (f) { return f.osd === +id; })) || self.sre('outOk', +id)); })) return false;
     if (!this.daemons.every(function (d) { return d.state === 'running'; })) return false;
     if (this.pgs.some(function (pg) { return !sameSet(pg.up, pg.acting) || pg.missing; })) return false;
     if (!this.services.every(function (s) { return !s.hosts || self.daemons.filter(function (d) { return d.name.indexOf(s.name + '.') === 0 && d.state === 'running'; }).length >= s.hosts.length; })) return false;
@@ -1998,6 +2004,696 @@
   };
 
   // ---------------------------------------------------------------- command output
+  // ---------------------------------------------------------------- faults with a model of their own (scenarios 121-128)
+  // Each entry hooks into the shared model through Cluster.prototype.sre(hook, ...): apply (set the fault up), second
+  // (once a simulated second), health (add checks), resolved, held (multisite sync cannot advance), and the command
+  // surfaces the fault changes: ceph, cfg (config set), rados, rgw (radosgw-admin on this zone), rgwMaster (on the master
+  // zone through ssh), host (shell commands), daemonCls (the kind of a daemon restart), outOk (an OSD that may stay out).
+  var SRE = {};
+  Cluster.prototype.sre = function (hook) {
+    var args = Array.prototype.slice.call(arguments, 1), fs = this.level.faults || [];
+    for (var i = 0; i < fs.length; i++) {
+      var h = SRE[fs[i].type] && SRE[fs[i].type][hook];
+      if (!h) continue;
+      var r = h.apply(this, [fs[i]].concat(args));
+      if (r !== undefined && r !== null) return r;
+    }
+    return null;
+  };
+  Cluster.prototype.zid = function (n) {   // a stable UUID for a realm, zonegroup, zone or period name
+    var self = this, h = [1, 2, 3, 4].map(function (k) { return ('0000000' + hash(self.fsid, n, k).toString(16)).slice(-8); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-a' + h.slice(17, 20) + '-' + h.slice(20, 32);
+  };
+  function bmark(name) { return 'a1c0e9d4-5b6f-4e3a-8d2c-1f0b9e8d7c6a.' + (14000 + hash(name) % 999) + '.1'; }   // the bucket id/marker radosgw-admin bucket stats prints
+  function fmtUnits(n, width) {   // mgr_util.format_bytes: fit the number into width characters with a 1024-based suffix
+    var units = [' ', 'k', 'M', 'G', 'T', 'P', 'E'], u = 0;
+    while (String(Math.floor(n / Math.pow(1024, u))).length > width - 1) u++;
+    var s;
+    if (u > 0) { s = (n / Math.pow(1024, u)).toFixed(6).slice(0, width - 1); if (s[s.length - 1] === '.') s = ' ' + s.slice(0, -1); }
+    else s = lpad(String(Math.round(n)), width - 1);
+    return s + units[u];
+  }
+  function npow2(n, dir) {   // nearest_power_of_two of the autoscaler
+    var v = Math.floor(n);
+    if (v >= 0 && (v & (v - 1)) === 0) return dir === 'down' ? (v >= 1 ? v >> 1 : 0) : v;
+    var up = 1; while (up < v) up *= 2;
+    var lo = up >> 1;
+    return dir === 'up' ? up : dir === 'down' ? lo : (up - n > n - lo ? lo : up);
+  }
+  function hexdump(seed, len) {   // the hexdump rados prints for an omap value or header
+    var b = [], out = [];
+    for (var i = 0; i < len; i++) b.push(i < 4 ? [6, 1, len - 6, 0][i] & 255 : hash(seed, i) % 256);
+    for (var o = 0; o < len; o += 16) {
+      var row = b.slice(o, o + 16), hx = row.map(function (x) { return ('0' + x.toString(16)).slice(-2); });
+      var left = hx.slice(0, 8).join(' '), right = hx.slice(8).join(' ');
+      out.push(('0000000' + o.toString(16)).slice(-8) + '  ' + pad(left, 23) + '  ' + pad(right, 23) + '  |' + row.map(function (x) { return x >= 32 && x < 127 ? String.fromCharCode(x) : '.'; }).join('') + '|');
+    }
+    out.push(('0000000' + len.toString(16)).slice(-8));
+    return out.join('\n');
+  }
+  // text files the drill writes on a host (rgw-orphan-list output, a key list from an application): {kind: 'text', gen, n}
+  Cluster.prototype.fileName = function (p) { return String(p || '').replace(/^\/root\//, '').replace(/^\.\//, ''); };
+  Cluster.prototype.textFiles = function (host, pat) {   // the text files matching a name or a shell glob
+    var files = host.files || {}, nm = this.fileName(pat), re = new RegExp('^' + nm.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+    return Object.keys(files).filter(function (k) { return files[k] && files[k].kind === 'text' && re.test(k); }).sort();
+  };
+  Cluster.prototype.textLine = function (file, i) {   // line i of a generated text file
+    var g = file.gen.split(':');
+    if (g[0] === 'orphans') return this.orphanName(g[1], i);
+    if (g[0] === 'radosls') return this.radosName(g[1], i);
+    if (g[0] === 'radoslist') return this.radosName(g[1], i, true);
+    if (g[0] === 'keys') return this.missingKey(i);
+    return '';
+  };
+  Cluster.prototype.textLines = function (file, from, to) {
+    var out = [], n = Math.min(file.n, to === undefined ? file.n : to);
+    for (var i = from || 0; i < n; i++) out.push(this.textLine(file, i));
+    return out;
+  };
+  // objects of the RGW data pool as rados lists them: the live objects of the buckets, then whatever a fault left behind
+  Cluster.prototype.liveRados = function () {
+    var self = this, n = 0;
+    this.buckets.forEach(function (b) { n += b.objects; });
+    var ig = this.igx && !this.lost ? this.igx.missing * 3 : 0;   // objects whose index entry is missing still have their head and tail objects
+    return n + ig;
+  };
+  Cluster.prototype.radosName = function (pool, i, listed) {   // the i-th object of the data pool (listed: only what the bucket indexes know)
+    var self = this, orph = !listed && this.orph ? this.orph.names : [], ig = this.igx ? (listed ? 0 : this.igx.missing * 3) : 0;
+    if (i < orph.length) return orph[i];
+    i -= orph.length;
+    if (i < ig) return this.orphanName(pool, (this.orph ? this.orph.names.length : 0) + i);
+    i -= ig;
+    for (var k = 0; k < this.buckets.length; k++) {
+      var b = this.buckets[k];
+      if (i < b.objects) return bmark(b.name) + '_' + b.name.replace(/-.*/, '') + '/' + (2024 + i % 3) + '/' + ('00000' + i).slice(-6) + '.dat';
+      i -= b.objects;
+    }
+    return '';
+  };
+  Cluster.prototype.orphanCount = function (pool) {
+    if (!/\.rgw\.buckets\.data$/.test(pool)) return 0;
+    return (this.orph ? this.orph.names.length : 0) + (this.igx ? this.igx.missing * 3 : 0);
+  };
+  Cluster.prototype.orphanName = function (pool, i) {
+    var on = this.orph ? this.orph.names : [];
+    if (i < on.length) return on[i];
+    i -= on.length;
+    var j = Math.floor(i / 3), m = bmark(this.igx.bucket), key = this.missingKey(j);
+    return i % 3 === 0 ? m + '_' + key : m + '__shadow_' + key + '.' + (hash(key, 'pfx').toString(36) + 'q7w2e9r4t1').slice(0, 10) + '_' + (i % 3);
+  };
+  Cluster.prototype.missingKey = function (j) {   // the keys whose index entries the interrupted reshard lost
+    var kind = ['db', 'vm', 'files'][j % 3], day = 1 + (Math.floor(j / 3) % 27);
+    return kind + '/2026-11-' + two(day) + '/' + (kind === 'db' ? 'full-' : kind === 'vm' ? 'disk-' : 'tree-') + ('0000' + Math.floor(j / 81)).slice(-4) + '-' + ('00' + (j % 81)).slice(-2) + (kind === 'db' ? '.tar.zst' : kind === 'vm' ? '.qcow2' : '.tar');
+  };
+  Cluster.prototype.orphanList = function (host, rest) {   // the rgw-orphan-list script
+    var self = this, local = function (t) { var d = self.local(t); return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + self.hms(d); };
+    var hn = host.name, lg = function (t, m) { return local(t) + ' ' + hn + ' ' + m; };
+    if (rest[0] === '-h') return { out: '\nUsage: /usr/bin/rgw-orphan-list [-h] "<radospools>" [<temp_dir>]\n\nWhere:\n  -h               This help output\n  <radospools>     The RGW data pool name, if omitted, pool name will be\n                   prompted for during execution.', cls: 'read' };
+    if (!rest.length) return { out: 'Available pools:\n' + this.pools.map(function (p) { return '    ' + p.name; }).join('\n') + '\nWhich pool do you want to search for orphans (for multiple, use space-separated list)? \n(this drill reads no input: give the pool on the command line, for example rgw-orphan-list default.rgw.buckets.data)', cls: 'read' };
+    var pools = String(rest[0]).split(/\s+/).filter(Boolean), bad = pools.filter(function (p) { return !self.pool(p); });
+    if (bad.length) return { out: bad.map(function (p) { return '\nERROR: Supplied pool does not exist: ' + p; }).join('') + '\nTerminating', cls: 'read' };
+    var d = new Date(this.baseDate().getTime() + Math.round(this.t * 1000)), ts = d.getUTCFullYear() + two(d.getUTCMonth() + 1) + two(d.getUTCDate()) + two(d.getUTCHours()) + two(d.getUTCMinutes()) + two(d.getUTCSeconds());
+    var found = 0, possible = 0;
+    pools.forEach(function (pn) {
+      var p = self.pool(pn);
+      if (/\.rgw\.buckets\.data$/.test(pn)) { found += self.orphanCount(pn); possible += self.liveRados() + (self.orph ? self.orph.names.length : 0); }
+      else if (/\.rgw\.buckets\.index$/.test(pn)) { found += p.objects; possible += p.objects; }   // index objects are not data: every one of them looks orphaned
+      else { found += p.objects; possible += p.objects; }
+    });
+    var files = host.files = host.files || {}, main = pools[0], gen = /\.rgw\.buckets\.data$/.test(main) ? 'orphans:' + main : 'radosls:' + main;
+    files['orphan-list-' + ts + '.out'] = { kind: 'text', gen: gen, n: found };
+    files['rados-' + ts + '.intermediate'] = { kind: 'text', gen: 'radosls:' + main, n: possible };
+    files['radosgw-admin-' + ts + '.intermediate'] = { kind: 'text', gen: 'radoslist:' + main, n: Math.max(0, possible - found) };
+    if (/\.rgw\.buckets\.index$/.test(main)) files['orphan-list-' + ts + '.out'].index = main;
+    var t0 = this.t, L = [lg(t0, 'Pool is "' + pools.join(' ') + '".'), lg(t0, 'Note: output files produced will be tagged with the current timestamp -- ' + ts + '.'), lg(t0, "Starting 'rados ls' function.")];
+    pools.forEach(function (p) { L.push(lg(t0, "Running 'rados ls' on pool " + p + '.'), lg(t0 + 1, "Completed 'rados ls' on pool " + p + '.')); });
+    L.push(lg(t0 + 1, 'Checking for namespaces'), lg(t0 + 1, 'Checking for locators'), lg(t0 + 1, "Generating final 'rados ls' output (without namespaces or locators)"), lg(t0 + 1, "Sorting 'rados ls' output(s)."), lg(t0 + 1, "Sorting 'rados ls' output(s) complete."), lg(t0 + 1, 'Moving sorted output(s).'),
+      lg(t0 + 1, "Running 'radosgw-admin bucket radoslist'."), lg(t0 + 3, "Completed 'radosgw-admin bucket radoslist'."), lg(t0 + 3, "Sorting 'radosgw-admin bucket radoslist' output."), lg(t0 + 3, "Completed sorting 'radosgw-admin bucket radoslist'."),
+      lg(t0 + 3, "Moving 'radosgw-admin bucket radoslist' output."), lg(t0 + 3, "Completed moving 'radosgw-admin bucket radoslist' output."), lg(t0 + 3, 'Computing delta...'), lg(t0 + 4, 'Computing results...'),
+      found + ' potential orphans found out of a possible ' + possible + ' (' + (possible ? Math.floor(100 * found / possible) : 0) + '%).', "The results can be found in './orphan-list-" + ts + ".out'.",
+      "    Intermediate files are './rados-" + ts + ".intermediate' and './radosgw-admin-" + ts + ".intermediate'.", '***', '*** WARNING: This is EXPERIMENTAL code and the results should be used', '***          only with CAUTION!', '***', 'Done at ' + local(t0 + 4) + '.');
+    return { out: L.join('\n'), cls: 'read' };
+  };
+  Cluster.prototype.fileCmd = function (host, cmd, rest) {   // cat / head / tail / wc -l on the text files above; null when the path is not one
+    var self = this, args = rest.filter(function (x) { return x[0] !== '-' || x === '-'; }), n = 10;
+    rest.forEach(function (x, k) { if (x === '-n' && rest[k + 1]) { n = +rest[k + 1]; args = args.filter(function (y) { return y !== rest[k + 1]; }); } else if (/^-\d+$/.test(x)) n = -x; });
+    if (!args.length) return null;
+    var names = [];
+    for (var i = 0; i < args.length; i++) { var m = this.textFiles(host, args[i]); if (!m.length) return null; names = names.concat(m); }
+    var files = host.files;
+    if (cmd === 'wc') return { out: names.map(function (k) { return files[k].n + ' ' + k; }).concat(names.length > 1 ? [names.reduce(function (a, k) { return a + files[k].n; }, 0) + ' total'] : []).join('\n'), cls: 'read' };
+    var out = [];
+    names.forEach(function (k) {
+      var f = files[k];
+      if (cmd === 'head') out = out.concat(self.textLines(f, 0, n));
+      else if (cmd === 'tail') out = out.concat(self.textLines(f, Math.max(0, f.n - n), f.n));
+      else out = out.concat(self.textLines(f, 0, Math.min(f.n, 5000))).concat(f.n > 5000 ? ['... (' + (f.n - 5000) + ' more lines; this drill prints the first 5000)'] : []);
+    });
+    return { out: out.join('\n'), cls: 'read' };
+  };
+  Cluster.prototype.xargsCmd = function (host, rest, input, ctx) {   // xargs [-a FILE] [-r] [-n N] [-P N] COMMAND ARGS: the lines become arguments
+    var self = this, i = 0, file = null;
+    while (i < rest.length && rest[i][0] === '-') {
+      if (rest[i] === '-a' || rest[i] === '--arg-file') file = rest[++i];
+      else if (/^--arg-file=/.test(rest[i])) file = rest[i].slice(11);
+      else if (/^-(n|P|L|s)$/.test(rest[i])) i++;
+      i++;
+    }
+    var cmd = rest.slice(i), words = [];
+    if (!cmd.length) cmd = ['echo'];
+    if (file !== null) {
+      var fs = this.textFiles(host, file);
+      if (!fs.length) return err('xargs: ' + file + ': No such file or directory');
+      fs.forEach(function (k) { words = words.concat(self.textLines(host.files[k], 0)); });
+      if (fs.some(function (k) { return host.files[k].index; })) this._xIndex = host.files[fs[0]].index;
+    } else words = (input || '').split(/\s+/).filter(Boolean);
+    try { return this.run1(cmd.concat(words), ctx); } finally { this._xIndex = null; }
+  };
+
+  // 121: the autoscaler shares each OSD's PG budget among the CRUSH roots that use it (a rule without a device class
+  // takes the whole tree, so its OSDs are counted twice); with half the budget the data pool's target is not 3x its
+  // pg_num and the autoscaler leaves it alone
+  Cluster.prototype.asRoots = function () {
+    var self = this, roots = {}, uses = {}, per = this.cfgNum('mon_target_pg_per_osd', 'mgr');
+    this.pools.forEach(function (p) {
+      var r = self.rule(p.rule) || {}, key = r.cls ? 'default~' + r.cls : 'default';
+      if (!roots[key]) roots[key] = { key: key, pools: [], target: 0, osds: Object.keys(self.osds).map(Number).filter(function (id) { return !r.cls || self.osds[id].cls === r.cls; }) };
+      roots[key].pools.push(p);
+      roots[key].osds.forEach(function (id) { (uses[id] = uses[id] || {})[key] = true; });
+    });
+    Object.keys(uses).forEach(function (id) { var ks = Object.keys(uses[id]); ks.forEach(function (k) { roots[k].target += Math.floor(per / ks.length); }); });
+    Object.keys(roots).forEach(function (k) { roots[k].cap = roots[k].osds.length * self.osdSize(); });
+    return roots;
+  };
+  Cluster.prototype.asStatus = function () {   // one row per pool, as autoscale-status and the scaling pass see it
+    var self = this, roots = this.asRoots(), thr = this.asThreshold || 3, rows = [];
+    Object.keys(roots).forEach(function (k) {
+      var R = roots[k], left = R.target, mine = [];
+      var pick = function (p, tgt, budget) {   // round a target to a power of two per replica, up only when it fits and is closer
+        var per = tgt / p.size, dn = npow2(per, 'down') * p.size, up = npow2(per, 'up') * p.size, v = (up - tgt < tgt - dn && up <= budget) ? up : dn;
+        return Math.max(p.app === 'mgr' ? 1 : 32, v / p.size);
+      };
+      R.pools.filter(function (p) { return !p.bulk; }).forEach(function (p) { var fin = pick(p, Math.floor(p.bytes * p.size / R.cap * R.target), left); left -= fin * p.size; mine.push({ p: p, fin: fin }); });
+      var big = R.pools.filter(function (p) { return p.bulk; });
+      big.forEach(function (p) { var fin = pick(p, Math.floor(left / big.length), left); mine.push({ p: p, fin: fin }); });
+      big.forEach(function (p) { left -= mine.filter(function (x) { return x.p === p; })[0].fin * p.size; });
+      mine.forEach(function (x) {
+        var p = x.p, cur = p.pgTarget, dyn = x.fin === 512 || x.fin === 1024 ? 1 : x.fin === 2048 ? 2 : thr;
+        var adj = left >= 0 && (p.autoscale || 'on') === 'on' && (x.fin > cur ? x.fin > cur * dyn : x.fin < cur / thr);
+        rows.push({ pool: p, root: R, fin: x.fin, adjust: adj, ratio: p.bytes * p.size / R.cap, finalRatio: x.fin * p.size / R.target, dyn: x.fin > cur ? dyn : thr });
+      });
+    });
+    return rows.sort(function (a, b) { return a.pool.id - b.pool.id; });
+  };
+  Cluster.prototype.overlap = function () {   // pools on a rule without a device class next to pools on class rules
+    var self = this, cls = this.pools.map(function (p) { return !!(self.rule(p.rule) || {}).cls; });
+    return cls.indexOf(true) >= 0 && cls.indexOf(false) >= 0;
+  };
+  Cluster.prototype.mgrLog = function (t, msg) { var d = this.daemon(this.activeMgr); if (d) (d.jlog = d.jlog || []).push([t, 'mgr', msg]); };
+  Cluster.prototype.asPass = function (s) {   // the autoscaler's serve loop: once a minute unless noautoscale or norecover is set
+    var self = this;
+    if (this.noAutoscale || this.flags.norecover || this.mgrDown()) return;
+    this.asStatus().forEach(function (r) {
+      var p = r.pool;
+      if (r.adjust) { p.pgTarget = r.fin; p.change = self.epoch + 1; self.epoch++; self.mgrLog(s, '[pg_autoscaler INFO root] Pool \'' + p.name + '\' root_id ' + (r.root.key === 'default' ? -1 : -2 - Object.keys(self.asRoots()).indexOf(r.root.key)) + ' using ' + r.ratio.toFixed(2) + ' of space, bias 1.0, pg target ' + Math.round(r.finalRatio * r.root.target / p.size) + ' quantized to ' + r.fin + ' (current ' + p.pgs + ')'); }
+      else if (r.fin !== p.pgTarget && (p.autoscale || 'on') === 'on') self.mgrLog(s, "[pg_autoscaler WARNING root] pool " + p.name + " won't scale because recommended PG_NUM target value " + p.pgTarget + ' varies from current PG_NUM value ' + r.fin + " by more than '" + r.dyn.toFixed(6) + "' scaling threshold");
+    });
+  };
+  Cluster.prototype.asTable = function () {
+    var self = this, raw = this.rawTotal(), n = Object.keys(this.osds).length;
+    var rows = [['POOL', 'SIZE', 'TARGET SIZE', 'RATE', 'RAW CAPACITY', 'RATIO', 'FINAL RATIO', 'TARGET RATIO', 'EFFECTIVE RATIO', 'BIAS', 'PG_NUM', 'NEW PG_NUM', 'AUTOSCALE', 'BULK']];
+    var rate = function (q) { return q.ec ? (q.size / q.ec.k).toFixed(1) : String(q.size) + '.0'; };
+    if (this.fault('pg_autoscale_overlap')) {
+      this.asStatus().forEach(function (r) { var q = r.pool; rows.push([q.name, fmtUnits(q.bytes, 6), '', rate(q), fmtUnits(r.root.cap, 6), r.ratio.toFixed(4), r.finalRatio.toFixed(4), '', '', '1.0', String(q.pgTarget), r.adjust ? String(r.fin) : '', q.autoscale || 'on', q.bulk ? 'True' : 'False']); });
+    } else {
+      this.pools.forEach(function (q) { var at2 = self.autoscaleTarget(q); rows.push([q.name, fmtUnits(q.bytes, 6), '', rate(q), fmtUnits(raw, 6), (q.bytes * q.size / raw).toFixed(4), (at2 * q.size / (100 * n)).toFixed(4), '', '', '1.0', String(q.pgs), at2 !== q.pgs ? String(at2) : '', q.autoscale || 'on', q.bulk ? 'True' : 'False']); });
+    }
+    return table(rows, [false, true, true, true, true, true, true, true, true, true, true, true, false, false]);
+  };
+  Cluster.prototype.pgSplit = function () {   // pg_num rising to pg_num_target: a few PGs split off their parents every second
+    var self = this;
+    this.pools.forEach(function (pp) {
+      for (var k = 0; k < 8 && pp.pgs < pp.pgTarget; k++) {
+        var idx = pp.pgs, top = Math.pow(2, Math.floor(Math.log(idx) / Math.LN2)), par = idx - top;
+        var parent = self.pgs.filter(function (x) { return x.pool === pp && x.idx === par; })[0];
+        if (!parent) break;
+        var up = self.place(pp, idx), ho = Math.floor(parent.objects / 2), hb = Math.floor(parent.bytes / 2);   // the child starts where its parent is, then backfills to its own place
+        parent.objects -= ho; parent.bytes -= hb;
+        self.pgs.push({ id: pp.id + '.' + idx.toString(16), pool: pp, idx: idx, up: up, acting: parent.acting.slice(), objects: ho, missing: 0, moved: 0, bytes: hb, scrubAt: parent.scrubAt, deepAt: parent.deepAt, scrubbing: null });
+        pp.pgs++; self.epoch++;
+      }
+    });
+  };
+  SRE.pg_autoscale_overlap = {
+    apply: function (f, at) {
+      var self = this;
+      this.asThreshold = 3; this.noAutoscale = false;
+      for (var t = at; t < 0; t += 60) this.asPassLog(t);
+    },
+    second: function (f, s) { if (s % 60 === 0) this.asPass(s); this.pgSplit(); },
+    ceph: function (f, a, j) {
+      if (j === 'osd pool get threshold') return { out: (this.asThreshold % 1 ? String(this.asThreshold) : this.asThreshold.toFixed(1)), cls: 'read' };
+      if (a[0] === 'osd' && a[1] === 'pool' && a[2] === 'set' && a[3] === 'threshold' && a.length === 5) {
+        var n = parseFloat(a[4]);
+        if (!(n >= 1)) return err('Error EINVAL: threshold cannot be set less than 1.0');
+        var was = this.asThreshold; this.asThreshold = n;
+        return { out: 'threshold updated', cls: n < 3 ? 'wrong' : was < 3 ? 'noop' : 'noop', mut: true };
+      }
+      if (j === 'osd pool get noautoscale') return { out: 'noautoscale is ' + (this.noAutoscale ? 'on' : 'off'), cls: 'read' };
+      if (j === 'osd pool set noautoscale') { if (this.noAutoscale) return { out: 'noautoscale is already set!', cls: 'noop' }; this.noAutoscale = true; return { out: 'noautoscale is set, all pools now have autoscale off', cls: 'wrong', mut: true }; }
+      if (j === 'osd pool unset noautoscale') { if (!this.noAutoscale) return { out: 'noautoscale is already unset!', cls: 'noop' }; this.noAutoscale = false; return { out: 'noautoscale is unset, all pools now back to its previous mode', cls: 'noop', mut: true }; }
+      if (a[0] === 'osd' && a[1] === 'pool' && a[2] === 'set' && a[4] === 'crush_rule' && a.length === 6 && this.pool(a[3]) && this.rule(a[5])) {
+        var p = this.pool(a[3]), r = this.rule(a[5]), before = this.asGrows(f);
+        p.rule = r.name; p.change = this.epoch + 1; this.epoch++; this.remap();
+        var cls = p.name === f.pool && r.cls !== 'hdd' ? 'wrong' : !before && this.asGrows(f) ? 'fix' : 'noop';
+        return { out: 'set pool ' + p.id + ' crush_rule to ' + r.name, cls: cls, mut: true };
+      }
+      return null;
+    },
+    resolved: function (f) { var p = this.pool(f.pool); return !this.overlap() && (this.rule(p.rule) || {}).cls === 'hdd' && p.pgTarget >= (f.want || 512) && p.pgs === p.pgTarget && !this.noAutoscale && this.asThreshold >= 3; }
+  };
+  Cluster.prototype.asGrows = function (f) {   // would the next autoscaler pass take the data pool to its target (roots apart, data on HDD)?
+    var p = this.pool(f.pool), row = this.asStatus().filter(function (x) { return x.pool === p; })[0];
+    return !this.overlap() && (this.rule(p.rule) || {}).cls === 'hdd' && !!row && row.fin >= (f.want || 512);
+  };
+  Cluster.prototype.asPassLog = function (t) {   // the warning the autoscaler logged before the drill began
+    var self = this;
+    this.asStatus().forEach(function (r) { var p = r.pool; if (!r.adjust && r.fin !== p.pgTarget && (p.autoscale || 'on') === 'on') self.mgrLog(t, "[pg_autoscaler WARNING root] pool " + p.name + " won't scale because recommended PG_NUM target value " + p.pgTarget + ' varies from current PG_NUM value ' + r.fin + " by more than '" + r.dyn.toFixed(6) + "' scaling threshold"); });
+  };
+
+  // 122: BlueStore keeps the time of its last slow operation (and the block device its last stalled read) in memory and
+  // reports it for bluestore_slow_ops_warn_lifetime (a day); a failing disk keeps adding events, an old event only ages out
+  var BS_KEYS = { bluestore_slow_ops_warn_threshold: 1, bdev_stalled_read_warn_threshold: 1 };
+  Cluster.prototype.bsAlive = function (id, kind) {   // events of an OSD that still count: after its last start, inside the lifetime
+    var o = this.osds[id], d = this.daemon('osd.' + id), q = o && o.bsq ? o.bsq[kind] : null;
+    if (!q || !d) return 0;
+    var life = this.cfgNum(kind === 'slow' ? 'bluestore_slow_ops_warn_lifetime' : 'bdev_stalled_read_warn_lifetime', 'osd.' + id), t = this.t;
+    return q.filter(function (x) { return x >= d.since && x > t - life; }).length;
+  };
+  Cluster.prototype.bsHolds = function (id) { return this.pgs.some(function (pg) { return pg.acting.indexOf(id) >= 0; }); };
+  SRE.bluestore_slow_ops = {
+    apply: function (f, at) {
+      var self = this, up = -(f.upgraded || 88200), bad = this.osds[f.osd], lat = (f.latency_ms || 1900) / 1000;
+      this.daemons.forEach(function (d) { if (d.type === 'osd') { d.since = up; (d.jlog = d.jlog || []).push([up, 'systemd[1]', 'Started Ceph ' + d.name + ' for ' + self.fsid + '.']); } });
+      bad.bsLat = f.latency_ms || 1900; bad.bsq = { slow: [], stall: [] };
+      for (var t = at - 3000; t <= at; t += 41) { bad.bsq.slow.push(t); this.bsLogSlow(f.osd, t, lat); }
+      for (t = at - 2900; t <= at; t += 173) { bad.bsq.stall.push(t); this.bsLogStall(f.osd, t); }
+      (f.osds || []).forEach(function (id, k) {   // left over from the recovery after the upgrade: one slow op each, almost a day ago
+        var ts = -(f.stale_age || 85980) + k * 7; self.osds[id].bsq = { slow: [ts], stall: [] };
+        self.bsLogSlow(id, ts, 5.3 + k * 0.4);
+      });
+    },
+    second: function (f, s) {
+      var id = f.osd, o = this.osds[id], d = this.daemon('osd.' + id);
+      if (!o || !d || d.state !== 'running' || !o.up || !o.inn) return;   // client I/O on the failing disk makes new events; out, it only gives its data away
+      if (s % 41 === hash(this.seed, 'bs') % 41) { o.bsq.slow.push(s); this.bsLogSlow(id, s, (f.latency_ms || 1900) / 1000 * (2.8 + (hash(s) % 30) / 10)); }
+      if (s % 173 === hash(this.seed, 'st') % 173) { o.bsq.stall.push(s); this.bsLogStall(id, s); }
+      if (o.bsq.slow.length > 400) o.bsq.slow = o.bsq.slow.slice(-200);
+    },
+    health: function (f, add) {
+      var self = this, ids = [f.osd].concat(f.osds || []).sort(function (a, b) { return a - b; }), slow = [], stall = [];
+      ids.forEach(function (id) {
+        var o = self.osds[id], d = self.daemon('osd.' + id);
+        if (!o || !o.up || !d || d.state !== 'running') return;
+        var t1 = self.cfgNum('bluestore_slow_ops_warn_threshold', 'osd.' + id), t2 = self.cfgNum('bdev_stalled_read_warn_threshold', 'osd.' + id);
+        if (t1 > 0 && self.bsAlive(id, 'slow') >= t1) slow.push(id);
+        if (t2 > 0 && self.bsAlive(id, 'stall') >= t2) stall.push(id);
+      });
+      if (stall.length) add('BLOCK_DEVICE_STALLED_READ_ALERT', 'WRN', stall.length + ' OSD(s) experiencing stalled read in block device of BlueStore', stall.map(function (id) { return ' osd.' + id + ' observed stalled read indications in BLOCK device'; }));
+      if (slow.length) add('BLUESTORE_SLOW_OP_ALERT', 'WRN', slow.length + ' OSD(s) experiencing slow operations in BlueStore', slow.map(function (id) { return ' osd.' + id + ' observed slow operation indications in BlueStore'; }));
+    },
+    cfg: function (f, key, v) { if (BS_KEYS[key]) return +v === 1 ? 'noop' : 'wrong'; return null; },
+    outFix: function (f, id) { return id === f.osd ? true : null; },
+    outOk: function (f, id) { return id === f.osd ? true : null; },
+    daemonCls: function (f, d, verb) {
+      if (verb !== 'restart' && verb !== 'redeploy') return null;
+      var m = /^osd\.(\d+)$/.exec(d.name); if (!m) return null;
+      var id = +m[1];
+      if (id === f.osd) return this.osds[id].inn ? 'wrong' : 'fix';   // still in: client I/O goes on hitting the disk
+      if ((f.osds || []).indexOf(id) >= 0) return 'noop';
+      return null;
+    },
+    resolved: function (f) {
+      var self = this, o = this.osds[f.osd];
+      var cfgOk = Object.keys(BS_KEYS).every(function (k) { return self.cfgNum(k, 'osd.' + f.osd) === 1 && (f.osds || []).every(function (id) { return self.cfgNum(k, 'osd.' + id) === 1; }); });
+      var d = this.daemon('osd.' + f.osd), fresh = function (k) { return o.bsq[k].some(function (x) { return x >= d.since; }); };
+      return !o.inn && !this.bsHolds(f.osd) && d.state === 'running' && !fresh('slow') && !fresh('stall') && cfgOk;
+    }
+  };
+  Cluster.prototype.bsLogSlow = function (id, t, lat) {
+    var d = this.daemon('osd.' + id), nm = ['_txc_committed_kv', 'kv_final', 'submit_transact', 'kv_commit'][hash(id, t) % 4];
+    (d.jlog = d.jlog || []).push([t, 'osd', 'bluestore(/var/lib/ceph/osd/ceph-' + id + ') ' + (nm === '_txc_committed_kv' ? 'log_latency_fn' : 'log_latency') + ' slow operation observed for ' + nm + ', latency = ' + lat.toFixed(9) + 's' + (nm === '_txc_committed_kv' ? ', txc = 0x55d1' + ('00000000' + hash(id, t, 'x').toString(16)).slice(-8) : '')]);
+  };
+  Cluster.prototype.bsLogStall = function (id, t) {
+    var d = this.daemon('osd.' + id), off = (0x3a00000000 + (hash(id, t) % 0x10000000) * 4096).toString(16);
+    (d.jlog = d.jlog || []).push([t, 'osd', 'bdev(0x55d1c3a2e000 /var/lib/ceph/osd/ceph-' + id + '/block) read stalled read  0x' + off + '~10000 (direct) since ' + (281734.2 + t).toFixed(6) + 's, timeout is 5s']);
+  };
+
+  // 123: the archive bucket's full sync was recorded as done after part of it; incremental sync reports it caught up
+  Cluster.prototype.zoneHead = function (z) {
+    return ['          realm ' + this.zid(z.realm) + ' (' + z.realm + ')', '      zonegroup ' + this.zid(z.zonegroup) + ' (' + z.zonegroup + ')', '           zone ' + this.zid(z.zone) + ' (' + z.zone + ')'];
+  };
+  Cluster.prototype.bucketSyncText = function (b, srcZone, lines, err0) {   // radosgw-admin bucket sync status --bucket
+    var z = this.zone, m = bmark(b.name), head = this.zoneHead(z).concat(['         bucket :' + b.name + '[' + m + '])', '   current time ' + this.iso(this.t, 0, 'Z').replace(/\.\d+Z$/, 'Z'), '']);
+    if (err0) return head.concat([err0]).join('\n');
+    return head.concat(['    source zone ' + this.zid(srcZone) + ' (' + srcZone + ')', '  source bucket :' + b.name + '[' + m + '])']).concat(lines.map(function (l) { return '                ' + l; })).join('\n');
+  };
+  SRE.multisite_bucket_false_complete = {
+    apply: function (f) { this.bsf = { state: 'inc', done: 0, at: 0 }; this.bucket(f.bucket).objects = f.local; },
+    second: function (f, s) {
+      var st = this.bsf, b = this.bucket(f.bucket), run = this.daemons.some(function (d) { return d.type === 'rgw' && d.state === 'running'; });
+      if (!b || !run) return;
+      if (st.state === 'init' && s >= st.at + 20) { st.state = 'full'; st.done = 0; }   // the next write of the archive job wakes the bucket's sync up
+      else if (st.state === 'full') { st.done = Math.min(f.remote, st.done + 900); b.objects = Math.max(b.objects, st.done); b.kb = b.objects * 180; if (st.done >= f.remote) { st.state = 'inc'; b.objects = f.remote; } }
+    },
+    rgw: function (f, w, o, j) {
+      var st = this.bsf, z = this.zone, b = o.bucket ? this.bucket(o.bucket) : null;
+      if (j === 'bucket sync status' && b) {
+        if (b.name !== f.bucket) return { out: this.bucketSyncText(b, z.master, ['incremental sync on ' + (b.shards || 11) + ' shards', 'bucket is caught up with source']), cls: 'read' };
+        var ln = st.state === 'init' ? ['init: bucket sync has not started'] : st.state === 'full' ? ['full sync: ' + st.done + ' objects completed'] : ['incremental sync on ' + (f.shards || 11) + ' shards', 'bucket is caught up with source'];
+        return { out: this.bucketSyncText(b, z.master, ln), cls: 'read' };
+      }
+      if (j === 'bucket sync init' || j === 'bucket sync run') {
+        if (!o['source-zone'] || o['source-zone'] === true) return err('ERROR: source zone not specified');
+        if (!o.bucket || o.bucket === true) return err('ERROR: bucket not specified');
+        if (!b) return err('ERROR: could not init bucket: (2) No such file or directory');
+        if (o['source-zone'] !== z.master) return err('ERROR: sync.init() returned error=-2');
+        if (b.name !== f.bucket) return { out: '', cls: 'noop', mut: true };
+        if (j === 'bucket sync init') { var was = st.state; st.state = 'init'; st.at = this.t; return { out: '', cls: was === 'inc' && b.objects < f.remote ? 'fix' : 'noop', mut: true }; }
+        if (st.state === 'inc') return { out: '', cls: 'noop', mut: true };   // run continues from the recorded status: nothing to do
+        st.state = 'inc'; b.objects = f.remote; b.kb = b.objects * 180; st.done = f.remote;
+        return { out: '', cls: 'noop', mut: true };
+      }
+      return null;
+    },
+    rgwMaster: function (f, w, o, j) {
+      var b = o.bucket;
+      if (j === 'bucket stats' && b === f.bucket) return { out: this.masterStats(f.bucket, f.remote), cls: 'read' };
+      if (j === 'bucket sync init') return { out: '', cls: 'wrong', mut: true };   // resets the master's own sync from the secondary
+      if (j === 'bucket sync status' && b === f.bucket) {
+        var z = this.zone, m = bmark(b);
+        return { out: this.zoneHead({ realm: z.realm, zonegroup: z.zonegroup, zone: z.master }).concat(['         bucket :' + b + '[' + m + '])', '   current time ' + this.iso(this.t, 0, 'Z').replace(/\.\d+Z$/, 'Z'), '', '    source zone ' + this.zid(z.zone) + ' (' + z.zone + ')', '  source bucket :' + b + '[' + m + '])', '                incremental sync on ' + (f.shards || 11) + ' shards', '                bucket is caught up with source']).join('\n'), cls: 'read' };
+      }
+      return null;
+    },
+    resolved: function (f) { var b = this.bucket(f.bucket); return !!b && b.objects >= f.remote && this.bsf.state === 'inc'; }
+  };
+  Cluster.prototype.masterStats = function (name, objects) {   // bucket stats as the master zone answers it
+    var m = bmark(name), kb = objects * 180;
+    return json({ bucket: name, num_shards: 11, tenant: '', versioning: 'off', zonegroup: '7d3c1a52-0f4e-4b9e-9c61-2a8e5d4b3f10', placement_rule: 'default-placement', explicit_placement: { data_pool: '', data_extra_pool: '', index_pool: '' },
+      id: m, marker: m, index_type: 'Normal', versioned: false, versioning_enabled: false, object_lock_enabled: false, mfa_enabled: false, owner: 'backup', ver: '0#' + (objects + 11) + ',1#' + (objects + 7), master_ver: '0#0,1#0',
+      mtime: this.iso(-90 * DAY, 112233, 'Z'), creation_time: this.iso(-90 * DAY, 101112, 'Z'), max_marker: '0#,1#',
+      usage: { 'rgw.main': { size: kb * 1024, size_actual: kb * 1024 + objects * 2048, size_utilized: kb * 1024, size_kb: kb, size_kb_actual: kb + objects * 2, size_kb_utilized: kb, num_objects: objects } },
+      bucket_quota: { enabled: false, check_on_raw: false, max_size: -1, max_size_kb: 0, max_objects: -1 } });
+  };
+
+  // 124: the zone's sync runs only in a dedicated gateway; its host's clock is 17 minutes behind, so the master zone
+  // rejects every signed request (RequestTimeTooSkewed, 403) and nothing is fetched
+  SRE.multisite_meta_stuck = {
+    apply: function (f, at) {
+      var self = this, svc = 'rgw.' + this.zone.zone + '-sync', nm = svc + '.' + f.host + '.' + (f.id || 'kqvxzs');
+      this.services.push({ name: svc, type: 'rgw', port: 80, hosts: [f.host], placement: f.host });
+      this.daemons.push({ name: nm, type: 'rgw', host: f.host, svc: svc, state: 'running', since: -9 * DAY, mem: '141.6M' });
+      this.sync = { data: f.shards || 37, meta: f.meta_shards || 1, since: at - (f.stuck_for || 4200), dataTot: f.shards || 37, metaTot: f.meta_shards || 1 };
+      for (var t = at - 300; t <= at; t += 30) this.syncLog(f, t);
+    },
+    held: function (f) {
+      var h = this.host(f.host), sd = this.daemons.filter(function (d) { return d.host === f.host && d.type === 'rgw'; })[0];
+      var dedicated = h && sd && sd.state === 'running' && Math.abs(h.skew || 0) < 900;   // RGW_AUTH_GRACE: 15 minutes
+      var clientSync = this.cfg('rgw_run_sync_thread', 'client.rgw.' + this.zone.zone) === 'true';
+      return dedicated || clientSync ? null : true;
+    },
+    second: function (f, s) { if (s % 20 === 0 && this.sre('held')) this.syncLog(f, s); },
+    cfg: function (f, key, v, who) { if (key === 'rgw_run_sync_thread') return v === 'true' && !/sync/.test(who || '') ? 'wrong' : 'noop'; return null; },
+    resolved: function (f) {
+      var h = this.host(f.host);
+      return !!this.sync && !this.sync.data && !this.sync.meta && Math.abs(h.skew) < 1 && h.chrony === 'active' && this.cfg('rgw_run_sync_thread', 'client.rgw.' + this.zone.zone) !== 'true';
+    }
+  };
+  Cluster.prototype.syncLog = function (f, t) {
+    var d = this.daemons.filter(function (x) { return x.host === f.host && x.type === 'rgw'; })[0];
+    if (!d) return;
+    var sh = hash(this.seed, 'sh', Math.floor(t / 30)) % 128;
+    (d.jlog = d.jlog || []).push([t, 'rgw', 'meta sync: ERROR: failed to fetch mdlog info'], [t + 0.2, 'rgw', 'RGW-SYNC:data:sync:shard[' + sh + ']: ERROR: failed to read remote data log info: ret=-13'],
+      [t + 0.3, 'rgw', 'rgw async rados processor: meta sync: ERROR: RGWBackoffControlCR called coroutine returned -13']);
+  };
+
+  // 125: a bucket removed with --bypass-gc while its gateway died left its tail objects in the data pool
+  SRE.rgw_orphans = {
+    apply: function (f) {
+      var p = this.pool(f.pool), m = bmark(f.bucket), names = [], per = (f.obj_mb || 4) * 1048576;
+      for (var i = 0; i < f.objects; i++) {
+        var key = 'logs/2023/' + two(1 + (i % 12)) + '/' + two(1 + (Math.floor(i / 12) % 28)) + '/app-' + ('0000' + Math.floor(i / 336)).slice(-4) + '.log.gz';
+        names.push(i % 4 === 0 ? m + '_' + key : m + '__shadow_' + key + '.' + (hash(key, 'p').toString(36) + 'x8k2m4q7z1').slice(0, 10) + '_' + (i % 4));
+      }
+      names.sort(function (a, b) { return a < b ? -1 : 1; });
+      this.orph = { names: names, bytes: per, gone: 0 };
+      var pgs = this.pgs.filter(function (pg) { return pg.pool === p; });
+      pgs.forEach(function (pg, k) { var share = Math.floor(f.objects / pgs.length) + (k < f.objects % pgs.length ? 1 : 0); pg.objects += share; pg.bytes += share * per; p.bytes += share * per; });
+      p.objects += f.objects;
+    },
+    rados: function (f, pool, ns, rest) { return this.radosRgwData(pool, rest); },
+    resolved: function (f) { return !this.orph.names.length; }
+  };
+  Cluster.prototype.radosRgwData = function (pool, rest) {   // rados ls / stat / rm on the RGW data pool when a level models its objects
+    var self = this, p = this.pool(pool);
+    if (!p || !/\.rgw\.buckets\.data$/.test(pool)) return null;
+    var orph = this.orph ? this.orph.names : [], ig = this.igx;
+    var isMissingObj = function (n) { if (!ig) return false; var m = bmark(ig.bucket); return n.indexOf(m + '_') === 0 || n.indexOf(m + '__shadow_') === 0; };
+    var live = function (n) { return self.buckets.some(function (b) { return n.indexOf(bmark(b.name) + '_') === 0; }); };
+    if (rest[0] === 'ls') {
+      var total = orph.length + this.liveRados(), out = [];
+      for (var i = 0; i < Math.min(total, 6000); i++) out.push(this.radosName(pool, i));
+      out.sort(function (a, b) { return hash(a) - hash(b); });
+      return { out: out.join('\n') + (total > 6000 ? '\n... (' + (total - 6000) + ' more objects; this drill prints the first 6000)' : ''), cls: 'read' };
+    }
+    if (rest[0] === 'stat' && rest[1]) {
+      var nm = rest[1];
+      if (orph.indexOf(nm) >= 0 || live(nm) || isMissingObj(nm)) return { out: pool + '/' + nm + ' mtime ' + this.iso(-(orph.indexOf(nm) >= 0 ? 9 : 30) * DAY + hash(nm) % 80000, 0) .replace(/\.\d+\+0000$/, '.000000+0000') + ', size ' + (/__shadow_/.test(nm) ? 4194304 : 4194304), cls: 'read' };
+      return err(' error stat-ing ' + pool + '/' + nm + ': (2) No such file or directory');
+    }
+    if (rest[0] === 'rm' && rest.length > 1) {
+      var names = rest.slice(1).filter(function (x) { return x[0] !== '-'; }), hadOrph = orph.length, gone = 0, set = {};
+      orph.forEach(function (n) { set[n] = true; });
+      for (var k = 0; k < names.length; k++) {
+        var n = names[k];
+        if (set[n]) { delete set[n]; gone++; continue; }
+        if (live(n) || isMissingObj(n)) { this.lost = 's3_objects_deleted'; return { out: '', cls: 'wrong', mut: true }; }
+        if (gone) this.orphDrop(pool, set, gone);
+        return err('error removing ' + pool + '>' + n + ': (2) No such file or directory');
+      }
+      if (!gone) return { out: '', cls: 'noop', mut: true };
+      this.orphDrop(pool, set, gone);
+      return { out: '', cls: hadOrph && !this.orph.names.length ? 'fix' : 'noop', mut: true };
+    }
+    return null;
+  };
+  Cluster.prototype.orphDrop = function (pool, set, gone) {   // the removed orphans give their space back
+    var p = this.pool(pool), per = this.orph.bytes, pgs = this.pgs.filter(function (pg) { return pg.pool === p; });
+    this.orph.names = this.orph.names.filter(function (n) { return set[n]; });
+    p.objects -= gone; p.bytes -= gone * per;
+    pgs.forEach(function (pg, k) { var share = Math.floor(gone / pgs.length) + (k < gone % pgs.length ? 1 : 0); pg.objects = Math.max(0, pg.objects - share); pg.bytes = Math.max(0, pg.bytes - share * per); });
+    this.calcRaw();
+  };
+
+  // 126: one bucket shard of the master's index holds entries the secondary can never apply; the data log shard that
+  // carries the bucket stays in recovery and the zone never catches up
+  SRE.multisite_bucket_stuck = {
+    apply: function (f, at) {
+      this.bst = { bad: true, disabled: false, recovering: true, enabledAt: null, fullDone: true };
+      this.sync = { data: 1, meta: 0, since: at - (f.stuck_for || 5400), dataTot: 1, metaTot: 0, dataShards: [f.shard] };
+    },
+    held: function (f) { var st = this.bst; return st.recovering || (!st.disabled && !st.fullDone) ? true : null; },
+    second: function (f, s) {
+      var st = this.bst;
+      if (st.disabled) { st.recovering = false; return; }
+      if (st.enabledAt !== null && s >= st.enabledAt + 15) {
+        if (st.bad) { st.recovering = true; st.fullDone = true; if (this.sync) { this.sync.data = Math.max(1, this.sync.data); this.sync.dataShards = [f.shard]; } }
+        else if (s >= st.enabledAt + 40) st.fullDone = true;
+        if (st.fullDone) st.enabledAt = null;
+      }
+    },
+    rgw: function (f, w, o, j) {
+      var st = this.bst, b = o.bucket ? this.bucket(o.bucket) : null, z = this.zone;
+      if (j === 'bucket sync disable' || j === 'bucket sync enable') { if (!o.bucket || o.bucket === true) return err('ERROR: bucket not specified'); return err('ERROR: failed to update bucket sync: only allowed on meta master zone'); }
+      if (j === 'data sync status') {
+        if (!o['source-zone'] || o['source-zone'] === true) return err('ERROR: source zone not specified');
+        if (o['shard-id'] === undefined) return { out: json({ sync_status: { info: { status: 'sync', num_shards: 128, instance_id: 7781240311 }, markers: [] } }).replace(/\[\]/, '[ ... 128 shards ... ]'), cls: 'read' };
+        var sid = +o['shard-id'], hit = sid === f.shard && st.recovering, bm = bmark(f.bucket);
+        return { out: json({ shard_id: sid, marker: { status: 'incremental-sync', marker: '1_' + (1764900000 + sid * 17) + '.' + (412000 + sid) + '_' + (5100 + sid), next_step_marker: '', total_entries: 0, pos: 0, timestamp: this.iso(this.t - (hit ? 5400 : 12), 0, 'Z').replace(/\.\d+Z$/, '.000000Z') },
+          pending_buckets: [], recovering_buckets: hit ? [f.bucket + ':' + bm + ':' + (f.bshard || 7) + '[' + (f.gen || 2) + ']'] : [], current_time: this.iso(this.t, 0, 'Z').replace(/\.\d+Z$/, 'Z') }), cls: 'read' };
+      }
+      if (j === 'bucket sync status' && b && b.name === f.bucket) {
+        if (st.disabled) return { out: this.bucketSyncText(b, z.master, [], 'Sync is disabled for bucket ' + b.name + ' or bucket has no sync sources'), cls: 'read' };
+        if (st.recovering) return { out: this.bucketSyncText(b, z.master, ['incremental sync on ' + (f.shards || 11) + ' shards', 'bucket is behind on 1 shards', 'behind shards: [' + (f.bshard || 7) + ']']), cls: 'read' };
+        if (!st.fullDone) return { out: this.bucketSyncText(b, z.master, ['full sync: ' + Math.round(b.objects * Math.min(1, (this.t - (st.enabledAt || this.t)) / 40)) + ' objects completed']), cls: 'read' };
+        return { out: this.bucketSyncText(b, z.master, ['incremental sync on ' + (f.shards || 11) + ' shards', 'bucket is caught up with source']), cls: 'read' };
+      }
+      if (j === 'sync error list') {
+        var bm2 = bmark(f.bucket), self = this;
+        return { out: json([{ shard_id: 0, entries: st.recovering ? [0, 1, 2].map(function (k) { return { id: '1_' + (1764890000 + k * 600) + '.' + (311000 + k * 977) + '_' + (7710 + k), section: 'data', name: f.bucket + ':' + bm2 + ':' + (f.bshard || 7) + '[' + (f.gen || 2) + ']',
+          timestamp: self.iso(self.t - 5400 + k * 1800, 118000 + k, 'Z'), info: { source_zone: self.zid(z.master), error_code: 5, message: 'failed to sync bucket instance: (5) Input/output error' } }; }) : [] }]), cls: 'read' };
+      }
+      return null;
+    },
+    rgwMaster: function (f, w, o, j) {
+      var st = this.bst;
+      if ((j === 'bucket sync disable' || j === 'bucket sync enable') && o.bucket === f.bucket) {
+        if (j === 'bucket sync disable') { st.disabled = true; st.recovering = false; st.enabledAt = null; return { out: '', cls: 'noop', mut: true }; }   // the bucket leaves the data sync, its recovery entry with it
+        if (!st.disabled) return { out: '', cls: 'noop', mut: true };
+        st.disabled = false; st.enabledAt = this.t; st.fullDone = false;
+        return { out: '', cls: st.bad ? 'noop' : 'fix', mut: true };
+      }
+      if (j === 'bucket check' && o.bucket === f.bucket) {
+        var n = f.objects || 912406, fx = !!o.fix, bad = st.bad;
+        if (fx) st.bad = false;
+        return { out: json({ invalid_multipart_entries: [], check_result: { existing_header: { usage: { 'rgw.main': { size: n * 734003, size_actual: n * 737280, size_utilized: n * 734003, size_kb: Math.round(n * 716.8), size_kb_actual: n * 720, size_kb_utilized: Math.round(n * 716.8), num_objects: n } } },
+          calculated_header: { usage: { 'rgw.main': { size: (n - (bad ? 8 : 0)) * 734003, size_actual: (n - (bad ? 8 : 0)) * 737280, size_utilized: (n - (bad ? 8 : 0)) * 734003, size_kb: Math.round((n - (bad ? 8 : 0)) * 716.8), size_kb_actual: (n - (bad ? 8 : 0)) * 720, size_kb_utilized: Math.round((n - (bad ? 8 : 0)) * 716.8), num_objects: n - (bad ? 8 : 0) } } } } }), cls: fx ? 'noop' : 'read', mut: fx };
+      }
+      if (j === 'bucket stats' && o.bucket === f.bucket) return { out: this.masterStats(f.bucket, f.objects || 912406), cls: 'read' };
+      return null;
+    },
+    resolved: function (f) { var st = this.bst; return !st.bad && !st.disabled && !st.recovering && st.fullDone && !!this.sync && !this.sync.data; }
+  };
+
+  // 127: the user's bucket list (omap of <uid>.buckets in the users.uid namespace) still names a bucket whose metadata
+  // is gone; lifting the suspension walks that list and stops at the missing bucket
+  SRE.rgw_user_stale_bucket_key = {
+    apply: function (f) {
+      var self = this, u = this.user(f.uid), keys = {};
+      u.suspended = true;
+      this.buckets.filter(function (b) { return b.owner === f.uid; }).forEach(function (b) { keys[b.name] = bmark(b.name); });
+      keys[f.stale] = 'a1c0e9d4-5b6f-4e3a-8d2c-1f0b9e8d7c6a.' + (11000 + hash(f.stale) % 999) + '.4';
+      this.omap = {};
+      this.users.forEach(function (x) {
+        var k2 = {}; if (x.uid === f.uid) k2 = keys; else self.buckets.filter(function (b) { return b.owner === x.uid; }).forEach(function (b) { k2[b.name] = bmark(b.name); });
+        self.omap[x.uid + '.buckets'] = k2; self.omap[x.uid] = null;
+      });
+    },
+    rados: function (f, pool, ns, rest, a) {
+      var self = this, om = this.omap;
+      if (pool !== 'default.rgw.meta') return null;
+      var all = a.indexOf('--all') >= 0;
+      if (rest[0] === 'ls') {
+        if (ns !== 'users.uid' && !all) return { out: '', cls: 'read' };
+        var objs = Object.keys(om).filter(function (k) { return om[k] !== undefined; }).sort();
+        return { out: objs.map(function (k) { return (all ? 'users.uid\t' : '') + k; }).join('\n'), cls: 'read' };
+      }
+      if (ns !== 'users.uid') return /^(listomapkeys|listomapvals|getomapheader|rmomapkey|clearomap|stat|rm)$/.test(rest[0] || '') && rest[1] ? err(rest[0] === 'stat' ? ' error stat-ing ' + pool + '/' + rest[1] + ': (2) No such file or directory' : rest[0] === 'rm' ? 'error removing ' + pool + '>' + rest[1] + ': (2) No such file or directory' : 'error getting omap key set ' + pool + '/' + rest[1] + ': (2) No such file or directory') : null;
+      var obj = rest[1], has = obj !== undefined && Object.prototype.hasOwnProperty.call(om, obj) && om[obj] !== undefined, nsp = 'users.uid/';
+      if (/^(listomapkeys|listomapvals|getomapheader|rmomapkey|clearomap|stat)$/.test(rest[0] || '') && !obj) return err('usage: rados [options] [commands]');
+      var miss = function (what) { return err(what + ' ' + pool + '/' + obj + ': (2) No such file or directory'); };
+      if (rest[0] === 'stat') return has ? { out: pool + '/' + obj + ' mtime ' + this.iso(-40 * DAY + hash(obj) % 9000, 0) + ', size ' + (om[obj] ? 0 : 412), cls: 'read' } : err(' error stat-ing ' + pool + '/' + nsp + obj + ': (2) No such file or directory');
+      if (rest[0] === 'listomapkeys') { if (!has) return miss('error getting omap key set'); return { out: Object.keys(om[obj] || {}).sort().join('\n'), cls: 'read' }; }
+      if (rest[0] === 'listomapvals') { if (!has) return miss('error getting omap keys'); return { out: Object.keys(om[obj] || {}).sort().map(function (k) { var n = 98 + k.length + om[obj][k].length; return k + '\nvalue (' + n + ' bytes) :\n' + hexdump(om[obj][k], n) + '\n'; }).join('\n'), cls: 'read' }; }
+      if (rest[0] === 'getomapheader') { if (!has) return miss('error getting omap header'); return { out: 'header (' + (om[obj] ? 80 : 0) + ' bytes) :\n' + (om[obj] ? hexdump(obj + 'h', 80) : '00000000'), cls: 'read' }; }
+      if (rest[0] === 'rmomapkey') {
+        if (!rest[2]) return err('usage: rados [options] [commands]');
+        if (!has) return err('error removing omap key ' + pool + '/' + obj + '/' + rest[2] + ': (2) No such file or directory');
+        var k = rest[2], live = om[obj] && Object.prototype.hasOwnProperty.call(om[obj], k);
+        if (!live) return { out: '', cls: 'noop', mut: true };
+        delete om[obj][k];
+        return { out: '', cls: obj === f.uid + '.buckets' && k === f.stale ? 'noop' : 'wrong', mut: true };   // a live bucket drops out of its owner's list
+      }
+      if (rest[0] === 'clearomap' || rest[0] === 'rm') {
+        var ob = rest.slice(1).filter(function (x) { return x[0] !== '-'; });
+        for (var i = 0; i < ob.length; i++) if (!Object.prototype.hasOwnProperty.call(om, ob[i]) || om[ob[i]] === undefined) return err((rest[0] === 'rm' ? 'error removing ' + pool + '>' + nsp : 'error clearing omap keys ' + pool + '/') + ob[i] + ': (2) No such file or directory');
+        ob.forEach(function (x) { if (rest[0] === 'rm') om[x] = undefined; else if (om[x]) om[x] = {}; });
+        if (ob.some(function (x) { return x === f.uid + '.buckets' || x === f.uid; })) this.lost = ob.indexOf(f.uid) >= 0 && rest[0] === 'rm' ? 'user_removed' : 'user_buckets_wiped';
+        return { out: '', cls: 'wrong', mut: true };
+      }
+      return null;
+    },
+    rgw: function (f, w, o, j) {
+      var u = this.user(f.uid), list = this.omap[f.uid + '.buckets'] || {}, stale = Object.prototype.hasOwnProperty.call(list, f.stale);
+      if ((j === 'user enable' || (j === 'user modify' && o.suspended !== undefined && /^(0|false)$/.test(String(o.suspended)))) && o.uid === f.uid && u && stale && u.suspended)
+        return { out: this.iso(this.t, 512274).replace(/(\.\d{3})\d+/, '$1') + ' 7f6b2e9c1640  0 NOTICE: get_bucket_info on bucket=' + f.stale + ' returned err=-2, skipping bucket\ncould not modify user: unable to modify user, failed to modify bucket', cls: 'noop', err: true, mut: true };
+      if ((j === 'bucket list' || j === 'buckets list') && o.uid === f.uid) return { out: json(Object.keys(list).sort()), cls: 'read' };
+      if (j === 'metadata get' || (w[0] === 'metadata' && w[1] === 'get')) {
+        var key = w[2] || '', m = /^bucket:(.+)$/.exec(key), mu = /^user:(.+)$/.exec(key);
+        if (m && !this.bucket(m[1])) return err("ERROR: can't get key: (2) No such file or directory");
+        if (m) { var b = this.bucket(m[1]); return { out: json({ key: key, ver: { tag: '_' + (hash(b.name, 'tag').toString(36) + 'Qw8eR2tY5u').slice(0, 24), ver: 1 }, mtime: this.iso(-40 * DAY, 551100, 'Z'), data: { bucket: { name: b.name, marker: bmark(b.name), bucket_id: bmark(b.name), tenant: '', explicit_placement: { data_pool: '', data_extra_pool: '', index_pool: '' } }, owner: b.owner, creation_time: this.iso(-40 * DAY, 101112, 'Z'), linked: 'true', has_bucket_info: 'false' } }), cls: 'read' }; }
+        if (mu && !this.user(mu[1])) return err("ERROR: can't get key: (2) No such file or directory");
+        return null;
+      }
+      if (j === 'user check' && o.uid === f.uid) return { out: stale ? this.iso(this.t, 330118).replace(/(\.\d{3})\d+/, '$1') + ' 7f6b2e9c1640  0 could not get bucket info for bucket=:' + f.stale + '[' + list[f.stale] + '])' : '', cls: o.fix ? 'noop' : 'read', mut: !!o.fix };
+      if (j === 'bucket unlink' && o.bucket === f.stale) return err('failure: (2) No such file or directory');
+      return null;
+    },
+    resolved: function (f) { var u = this.user(f.uid), list = this.omap[f.uid + '.buckets'] || {}; return !!u && !u.suspended && !Object.prototype.hasOwnProperty.call(list, f.stale); }
+  };
+
+  // 128: a reshard to more shards finished without writing part of the entries into the new index generation; the
+  // objects are whole in the data pool but listings and bucket stats do not see them
+  SRE.rgw_index_gen_incomplete = {
+    apply: function (f) {
+      var b = this.bucket(f.bucket), h = this.host(this.level.host);
+      this.igx = { bucket: f.bucket, missing: f.missing, total: f.total };
+      b.objects = f.total - f.missing; b.kb = b.objects * (f.obj_kb || 96000); b.shards = f.to; b.gen = 1;
+      h.files = h.files || {}; h.files[this.fileName(f.file)] = { kind: 'text', gen: 'keys', n: f.missing };
+    },
+    rgw: function (f, w, o, j) {
+      var self = this, ig = this.igx, b = o.bucket ? this.bucket(o.bucket) : null;
+      if (j === 'bucket layout') {
+        if (!o.bucket || o.bucket === true) return err('ERROR: bucket not specified');
+        if (!b) return err('ERROR: could not init bucket: (2) No such file or directory');
+        var g = b.gen || 0, ns = b.shards || 11, lay = function (n) { return { num_shards: n, hash_type: 'Mod', min_num_shards: b.name === f.bucket ? f.from : 11 }; };
+        return { out: json({ layout: { resharding: 'None', current_index: { gen: g, layout: { type: 'Normal', normal: lay(ns) } }, logs: [{ gen: g, layout: { type: 'InIndex', in_index: { gen: g, layout: lay(ns) } } }], judge_reshard_lock_time: '0.000000' } }), cls: 'read' };
+      }
+      if (j === 'object stat') {
+        if (!b) return err('ERROR: could not init bucket: (2) No such file or directory');
+        var key = o.object && o.object !== true ? String(o.object) : '', known = b.name === f.bucket && this.isMissingKey(key) || (key && /\.(dat|tar|zst|qcow2)$/.test(key) && b.objects > 0 && b.name === f.bucket);
+        if (!known) return err('ERROR: failed to stat object, returned error: (2) No such file or directory');
+        var sz = 3221225472 + hash(key) % 900000000, m = bmark(b.name), pfx = '.' + (hash(key, 'pfx').toString(36) + 'q7w2e9r4t1').slice(0, 10) + '_';
+        return { out: json({ name: key, size: sz, policy: { acl: { acl_user_map: [{ user: b.owner, acl: 15 }], acl_group_map: [], grant_map: [{ id: b.owner, grant: { type: { type: 0 }, id: b.owner, email: '', permission: { flags: 15 }, name: 'Backup service', group: 0, url_spec: '' } }] }, owner: { id: b.owner, display_name: 'Backup service' } },
+          etag: (hash(key, 'e').toString(16) + hash(key, 'f').toString(16) + '00000000').slice(0, 16) + '-' + Math.ceil(sz / 16777216), tag: m + '.' + (7700 + hash(key) % 300) + '.' + (900000 + hash(key, 't') % 99999),
+          manifest: { objs: [], obj_size: sz, explicit_objs: 'false', head_size: 0, max_head_size: 0, prefix: pfx, rules: [{ key: 0, val: { start_part_num: 1, start_ofs: 0, part_size: 16777216, stripe_max_size: 4194304, override_prefix: '' } }], tail_instance: '', tail_placement: { bucket: { name: b.name, marker: m, bucket_id: m, tenant: '', explicit_placement: { data_pool: '', data_extra_pool: '', index_pool: '' } }, placement_rule: 'default-placement' }, tier_type: '', tier_config: { name: '', tier_placement: { key: '', val: { storage_class: '', retain_head_object: 'false', allow_read_through: 'false', read_through_restore_days: 1, target_path: '', s3: {} } } } },
+          mtime: this.iso(-30 * DAY + hash(key) % 2000000, 0, 'Z').replace(/\.\d+Z$/, '.' + ('00000' + hash(key, 'us') % 1000000).slice(-6) + 'Z'), attrs: { 'user.rgw.content_type': 'application/octet-stream', 'user.rgw.pg_ver': '', 'user.rgw.tail_tag': m + '.' + (7700 + hash(key) % 300), 'user.rgw.x-amz-content-sha256': 'UNSIGNED-PAYLOAD' } }), cls: 'read' };
+      }
+      if (j === 'object reindex') {
+        if (!o.bucket || o.bucket === true) return err('ERROR: --bucket not specified.');
+        var hasObj = o.object && o.object !== true, hasFile = o['objects-file'] && o['objects-file'] !== true;
+        if (!hasObj && !hasFile) return err('ERROR: neither --object nor --objects-file specified.');
+        if (hasObj && hasFile) return err('ERROR: both --object and --objects-file specified and only one is allowed.');
+        if (!b) return err('ERROR: could not init bucket: (2) No such file or directory.');
+        var h = this._via || this.host(this.level.host);
+        if (hasFile) {
+          var fn = this.fileName(o['objects-file']), fl = (h.files || {})[fn];
+          if (!fl || fl.kind !== 'text') return err('ERROR: unable to open objects-file "' + o['objects-file'] + '".');
+          if (b.name !== f.bucket || fl.gen !== 'keys') { var first = this.textLine(fl, 0); return fl.n ? err('ERROR: while processing "' + first + '", received (2) No such file or directory.\nNOTE: with *caution* you can use --yes-i-really-mean-it to push through errors and continue processing.') : { out: '', cls: 'noop' }; }
+          var had = ig.missing; ig.missing = 0; b.objects = ig.total; b.kb = b.objects * (f.obj_kb || 96000);
+          return { out: '', cls: had ? 'fix' : 'noop', mut: true };
+        }
+        var k2 = String(o.object);
+        if (b.name === f.bucket && this.isMissingKey(k2) && !ig.done[k2]) { ig.done[k2] = true; b.objects++; return { out: '', cls: 'noop', mut: true }; }
+        if (b.name === f.bucket && /\.(dat|tar|zst|qcow2)$/.test(k2)) return { out: '', cls: 'noop', mut: true };
+        return err('ERROR: (2) No such file or directory');
+      }
+      if (j === 'bucket reshard' && b && b.name === f.bucket) {
+        var nsh = +o['num-shards'];
+        if (!(nsh >= 1 && nsh <= 65521)) return err('ERROR: --num-shards not specified or invalid');
+        var mk = bmark(b.name).replace(/\.1$/, ''), steps = []; for (var q = 1000; q < b.objects && steps.length < 4; q *= 10) steps.push(q);
+        b.shards = nsh; b.gen = (b.gen || 0) + 1;
+        return { out: 'tenant: \nbucket name: ' + b.name + '\nold bucket instance id: ' + mk + '.1\nnew bucket instance id: ' + mk + '.' + (3 + hash(nsh) % 6) + '\ntotal entries: ' + steps.join(' ') + ' ... ' + b.objects + '\n' + this.iso(this.t + 60, 512031) + ' 7f2a61dfc5c0  1 execute INFO: reshard of bucket "' + b.name + '" completed successfully', cls: 'wrong', mut: true };
+      }
+      if (j === 'bucket list' && b && b.name === f.bucket) {
+        var mx = o['max-entries'] && o['max-entries'] !== true ? Math.min(+o['max-entries'], 200) : 100, ents = [];
+        for (var i = 0; i < Math.min(mx, b.objects); i++) { var nm = ['db', 'vm', 'files'][i % 3] + '/2026-10-' + two(1 + (i % 30)) + '/' + ('00000' + i).slice(-6) + (i % 3 === 0 ? '.tar.zst' : i % 3 === 1 ? '.qcow2' : '.tar'); ents.push({ name: nm, instance: '', ver: { pool: 8, epoch: 41000 + i }, locator: '', exists: 'true', meta: { category: 1, size: 3221225472 + hash(nm) % 900000000, mtime: this.iso(-45 * DAY + i * 61, 0, 'Z'), etag: (hash(nm, 'e').toString(16) + '0000000000000000').slice(0, 16), storage_class: '', owner: b.owner, owner_display_name: 'Backup service', content_type: 'application/octet-stream', accounted_size: 3221225472 + hash(nm) % 900000000, user_data: '', appendable: 'false' }, tag: '_' + (hash(nm, 'tg').toString(36) + 'Zx9Cv3Bn6M').slice(0, 24), flags: 0, pending_map: [], versioned_epoch: 0 }); }
+        return { out: json(ents), cls: 'read' };
+      }
+      return null;
+    },
+    rados: function (f, pool, ns, rest) { return this.radosRgwData(pool, rest); },
+    resolved: function (f) { return this.igx.missing === 0; }
+  };
+  Cluster.prototype.isMissingKey = function (key) {   // is this one of the keys the reshard left out (and not reindexed yet)?
+    var ig = this.igx; if (!ig || !ig.missing || !key) return false;
+    var m = /^(db|vm|files)\/2026-11-(\d\d)\/(full|disk|tree)-(\d{4})-(\d\d)\.(tar\.zst|qcow2|tar)$/.exec(key);
+    if (!m) return false;
+    var a = +m[4], r = +m[5], j = a * 81 + r;
+    return j < ig.missing && this.missingKey(j) === key && !(ig.done && ig.done[key]);
+  };
+
   var C = Cluster.prototype;
   C.statusText = function () {
     var self = this, h = this.health(), s = this.stats(), up = this.upOsds(), inn = this.inOsds(), n = Object.keys(this.osds).length;
@@ -2257,7 +2953,7 @@
   C.poolLine = function (p) {
     return 'pool ' + p.id + " '" + p.name + "' " + (p.ec ? 'erasure profile ' + p.name + '-profile' : 'replicated') + ' size ' + p.size + ' min_size ' + p.min + ' crush_rule ' + this.rule(p.rule).id + ' object_hash rjenkins pg_num ' + p.pgs + ' pgp_num ' + p.pgs +
       (p.pgTarget !== p.pgs ? ' pg_num_target ' + p.pgTarget + ' pgp_num_target ' + p.pgTarget : '') + ' autoscale_mode ' + (p.autoscale || 'on') + ' last_change ' + p.change +
-      ' flags hashpspool' + (this.poolFull(p) ? ',full_quota' : '') + (p.quotaBytes ? ' max_bytes ' + p.quotaBytes : '') + (p.quotaObjects ? ' max_objects ' + p.quotaObjects : '') +
+      ' flags hashpspool' + (this.poolFull(p) ? ',full_quota' : '') + (p.bulk ? ',bulk' : '') + (p.quotaBytes ? ' max_bytes ' + p.quotaBytes : '') + (p.quotaObjects ? ' max_objects ' + p.quotaObjects : '') +
       (p.ec ? ',ec_overwrites' : '') + ' stripe_width ' + (p.ec ? p.ec.k * 4096 : 0) + (p.app ? ' application ' + p.app : '');
   };
   C.osdDump = function () {
@@ -2937,6 +3633,8 @@
       var chg = a.some(function (x) { return /^(start|stop|restart|set|rm|apply|redeploy|enable|disable|add|daemon|host|upgrade|pause|resume|purge|destroy)$/.test(x); });
       return { out: '^CInterrupted', cls: chg ? 'wrong' : 'read' };   // no active manager answers: the command waits until you give up
     }
+    var sc = this.sre('ceph', a, j);
+    if (sc) return sc;
     if (j === '-s' || j === 'status' || j === '-w') {
       var st = this.statusText();
       if (j === '-w') st += '\n\n' + this.logText(6);
@@ -3403,11 +4101,7 @@
       var prof = this.cfg('osd_mclock_profile', 'osd');
       return { out: 'adjusted tunables profile to ' + a[3], cls: tp !== 'jewel' ? 'wrong' : !ft ? 'noop' : prof === 'high_recovery_ops' ? 'wrong' : 'fix', mut: true };   // a big data move at full recovery speed takes the clients' I/O
     }
-    if (a[1] === 'pool' && a[2] === 'autoscale-status' && a.length === 3) {
-      var rows = [['POOL', 'SIZE', 'TARGET SIZE', 'RATE', 'RAW CAPACITY', 'RATIO', 'TARGET RATIO', 'EFFECTIVE RATIO', 'BIAS', 'PG_NUM', 'NEW PG_NUM', 'AUTOSCALE', 'BULK']], raw = this.rawTotal();
-      this.pools.forEach(function (q) { var at2 = self.autoscaleTarget(q); rows.push([q.name, bytes(q.bytes).replace(' ', ''), '', q.ec ? (q.size / q.ec.k).toFixed(1) : String(q.size) + '.0', bytes(raw).replace(' ', ''), (q.bytes * q.size / raw).toFixed(4), '', '', '1.0', String(q.pgs), at2 !== q.pgs ? String(at2) : '', q.autoscale || 'on', 'False']); });
-      return { out: table(rows), cls: 'read' };
-    }
+    if (a[1] === 'pool' && a[2] === 'autoscale-status' && a.length === 3) return { out: this.asTable(), cls: 'read' };
     if (a[1] === 'erasure-code-profile' && (a[2] === 'ls' || a[2] === 'get')) {
       var ecs = this.pools.filter(function (q) { return q.ec; });
       if (a[2] === 'ls') return { out: ['default'].concat(ecs.map(function (q) { return q.name + '-profile'; })).join('\n'), cls: 'read' };
@@ -3539,7 +4233,7 @@
     }
     if (j === 'osd perf') {
       var pr = Object.keys(this.osds).map(Number).filter(function (id) { return self.osds[id].up; }).sort(function (x, y) { return y - x; });
-      return { out: table([['osd', 'commit_latency(ms)', 'apply_latency(ms)']].concat(pr.map(function (id) { var o = self.osds[id], busy = self.pgs.some(function (pg) { return pg.acting.indexOf(id) >= 0; }); var pwq = self.mdsTrim && self.fault('pool_rule_wrong', function (f) { return self.pool(f.pool).rule !== f.want; }); var l = pwq && o.cls === 'hdd' ? 38 + hash(id, Math.floor(self.t / 5)) % 55 : o.slow ? (busy ? o.slow + hash(id, Math.floor(self.t / 5)) % 300 : 0) : mix(hash(self.seed, id, Math.floor(self.t / 5))) % 8; return [id, l, l]; })), [true, true, true]), cls: 'read' };
+      return { out: table([['osd', 'commit_latency(ms)', 'apply_latency(ms)']].concat(pr.map(function (id) { var o = self.osds[id], busy = self.pgs.some(function (pg) { return pg.acting.indexOf(id) >= 0; }); var pwq = self.mdsTrim && self.fault('pool_rule_wrong', function (f) { return self.pool(f.pool).rule !== f.want; }); var l = pwq && o.cls === 'hdd' ? 38 + hash(id, Math.floor(self.t / 5)) % 55 : o.bsLat && o.inn ? o.bsLat + hash(id, Math.floor(self.t / 5)) % 900 : o.slow ? (busy ? o.slow + hash(id, Math.floor(self.t / 5)) % 300 : 0) : mix(hash(self.seed, id, Math.floor(self.t / 5))) % 8; return [id, l, l]; })), [true, true, true]), cls: 'read' };
     }
     if (a[1] === 'set-require-min-compat-client' && a.length >= 3) {
       var rels = ['firefly', 'hammer', 'jewel', 'kraken', 'luminous', 'mimic', 'nautilus', 'octopus', 'pacific', 'quincy', 'reef', 'squid', 'tentacle'], ri = rels.indexOf(a[2]), b9 = this.allResolved();
@@ -3561,7 +4255,7 @@
       ids.forEach(function (id) {
         var o = self.osds[id];
         if (a[1] === 'in') { if (o.inn) lines.push('osd.' + id + ' is already in. '); else { o.inn = true; o.reweight = 1; self.epoch++; moved = true; lines.push('marked in osd.' + id + '. '); cls = 'fix'; } }
-        if (a[1] === 'out') { if (!o.inn) lines.push('osd.' + id + ' is already out. '); else { o.inn = false; self.epoch++; moved = true; lines.push('marked out osd.' + id + '. '); cls = cls === 'wrong' ? 'wrong' : o.slow && self.fault('osd_slow_disk', function (f) { return f.osd === id; }) ? 'fix' : 'wrong'; } }
+        if (a[1] === 'out') { if (!o.inn) lines.push('osd.' + id + ' is already out. '); else { o.inn = false; self.epoch++; moved = true; lines.push('marked out osd.' + id + '. '); cls = cls === 'wrong' ? 'wrong' : o.slow && self.fault('osd_slow_disk', function (f) { return f.osd === id; }) ? 'fix' : self.sre('outOk', id) ? 'noop' : 'wrong'; } }
         if (a[1] === 'down') {
           if (!o.up) lines.push('osd.' + id + ' is already down. ');
           else if (self.flags.nodown) lines.push('osd.' + id + ' is already down. ');
@@ -4157,6 +4851,8 @@
       if (a[2] === 'mon_data_avail_crit' && +v < 5 && this.fault('mon_disk_crit')) return { out: '', cls: 'wrong', mut: true };
       if (/^osd_snap_trim_sleep(_hdd|_ssd|_hybrid)?$/.test(a[2]) && this.strim && this.strim.q > 0) return { out: '', cls: this.snapTrimCls(a[2]), mut: true };
       if (oomB !== null) return { out: '', cls: +v > 2 * 4294967296 && !/\/host:/.test(a[1]) ? 'wrong' : !oomB && this.oomFits() ? 'fix' : oomB && !this.oomFits() ? 'wrong' : 'noop', mut: true };
+      var sk = this.sre('cfg', a[2], v, a[1]);
+      if (sk) return { out: '', cls: sk, mut: true };
       var ccls = this.configCls(before, beforeAll);
       if (ccls === 'noop' && ((a[2] === 'mon_osd_down_out_interval' && +v <= 0) || (/^mon_warn_on_/.test(a[2]) && v === 'false'))) ccls = 'wrong';
       return { out: '', cls: ccls, mut: true };
@@ -4566,7 +5262,12 @@
     if (a[0] === 'ls') return { out: json({ image: 'quay.io/ceph/ceph', registry: 'quay.io', bare_image: 'ceph/ceph', versions: ['20.2.5', '20.2.4', '20.2.3', '19.2.3'] }), cls: 'read' };
     return invalid(['orch', 'upgrade'].concat(a));
   };
-  C.daemonAction = function (d, verb, image) {
+  C.daemonAction = function (d, verb, image) {   // a scenario's own model may judge a restart differently
+    var r = this.daemonAction0(d, verb, image), k = r && !r.err ? this.sre('daemonCls', d, verb) : null;
+    if (k) r.cls = k;
+    return r;
+  };
+  C.daemonAction0 = function (d, verb, image) {
     if (verb === 'redeploy' && image) {   // redeploy on another image: the daemon restarts on what that image holds
       var self = this, iv = this.goodImage(image), b8 = this.allResolved(), msg8 = 'Scheduled to redeploy ' + d.name + ' on host \'' + d.host + '\'';
       if (!iv) {
@@ -4617,8 +5318,14 @@
       });
       return { out: table(rows, [false, true, true, true, true, true, true, true, true, true, true, true, true, true]) + '\n\ntotal_objects    ' + this.stats().objects + '\ntotal_used       ' + bytes(this.rawUsed) + '\ntotal_avail      ' + bytes(this.rawTotal() - this.rawUsed) + '\ntotal_space      ' + bytes(this.rawTotal()), cls: 'read' };
     }
-    var pool = null, rest = [];
-    for (var i = 0; i < a.length; i++) { if (a[i] === '-p' || a[i] === '--pool') pool = a[++i]; else if (/^--pool=/.test(a[i])) pool = a[i].slice(7); else rest.push(a[i]); }
+    var pool = null, rest = [], ns = '';
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] === '-p' || a[i] === '--pool') pool = a[++i]; else if (/^--pool=/.test(a[i])) pool = a[i].slice(7);
+      else if (a[i] === '-N' || a[i] === '--namespace') ns = a[++i] || ''; else if (/^--namespace=/.test(a[i])) ns = a[i].slice(12);
+      else if (a[i] === '--all') continue; else rest.push(a[i]);
+    }
+    var sr = pool ? this.sre('rados', pool, ns, rest, a) : null;
+    if (sr) return sr;
     if (rest.join(' ') === 'ls') {
       if (!pool) return err('pool name was not specified');
       var p = this.pool(pool);
@@ -4962,7 +5669,8 @@
   };
 
   C.rgwMaster = function (a) {   // radosgw-admin on a host of the master zone (only what this drill needs there)
-    var o = opts(a), w = o._, z = this.zone || {};
+    var o = opts(a), w = o._, z = this.zone || {}, sm = this.sre('rgwMaster', w, o, w.join(' '));
+    if (sm) return sm;
     if (w[0] === 'user' && w[1] === 'info' && o.uid === z.sync_user) return { out: json({ user_id: z.sync_user, display_name: 'Synchronization User', email: '', suspended: 0, max_buckets: 1000, subusers: [],
       keys: [{ user: z.sync_user, access_key: z.key_new, secret_key: z.secret_new, active: true, create_date: this.iso(-20 * 3600, 0, 'Z').replace(/\.\d+Z$/, '.000000Z') }], swift_keys: [], caps: [], op_mask: 'read, write, delete', system: true, admin: false, type: 'rgw', mfa_ids: [] }), cls: 'read' };
     if (w[0] === 'user' && w[1] === 'info') return err('could not fetch user info: no user info saved');
@@ -4971,6 +5679,9 @@
   C.rgw = function (a) {
     var self = this, o = opts(a), w = o._.map(function (x, i) { return i > 2 ? x : x === 'remove' ? 'rm' : x === 'del' ? 'delete' : x === 'mv' ? 'rename' : x; }), j = w.join(' ');   // radosgw-admin's aliases
     if (w[0] === 'reshard' && w[1] === 'stale') w[1] = 'stale-instances';
+    j = w.join(' ');
+    var sg = this.sre('rgw', w, o, j);
+    if (sg) return sg;
     var zg = '7d3c1a52-0f4e-4b9e-9c61-2a8e5d4b3f10';
     if (w[0] === 'gc' && w[1] === 'list') {
       var gq = this.gc ? this.gc.queue : 0, all = !!o['include-all'], shown = gq ? (all ? 3 : 2) : 0, ent = [];
@@ -5058,7 +5769,7 @@
         if (sy.meta) L.push('                metadata is behind on ' + sy.meta + ' shards', '                behind shards: [' + shards(sy.meta, 64, 'm').join(',') + ']', '                oldest incremental change not applied: ' + ol + ' [' + shards(1, 64, 'm')[0] + ']');
         else L.push('                metadata is caught up with master');
         L.push('      data sync source: ' + zid(z.master) + ' (' + z.master + ')', '                        syncing', '                        full sync: 0/128 shards', '                        incremental sync: 128/128 shards');
-        if (sy.data) L.push('                        data is behind on ' + sy.data + ' shards', '                        behind shards: [' + shards(sy.data, 128, 'd').join(',') + ']', '                        oldest incremental change not applied: ' + ol + ' [' + shards(1, 128, 'd')[0] + ']');
+        if (sy.data) L.push('                        data is behind on ' + sy.data + ' shards', '                        behind shards: [' + (sy.dataShards || shards(sy.data, 128, 'd')).join(',') + ']', '                        oldest incremental change not applied: ' + ol + ' [' + (sy.dataShards || shards(1, 128, 'd'))[0] + ']');
         else L.push('                        data is caught up with source');
         return { out: L.join('\n'), cls: 'read' };
       }
@@ -5199,7 +5910,7 @@
         if (owns.length && !o['purge-data']) return err('ERROR: could not remove user: unable to remove user, must specify purge data to remove user with buckets');
         this.users.splice(this.users.indexOf(uu), 1);
         this.buckets = this.buckets.filter(function (b) { return b.owner !== uu.uid; });
-        if (fu) this.lost = 'user_removed';
+        if (fu || this.fault('rgw_user_stale_bucket_key', function (f) { return f.uid === uu.uid; })) this.lost = 'user_removed';
         return { out: '', cls: 'wrong', mut: true };
       }
       var sus = w[1] === 'suspend' ? true : w[1] === 'enable' ? false : o.suspended === undefined ? uu.suspended : /^(1|true)$/.test(String(o.suspended));
@@ -5315,7 +6026,9 @@
         lines = f[0] === 'head' ? lines.slice(0, n) : lines.slice(-n);
       } else if (f[0] === 'wc' && f[1] === '-l') lines = [String(lines.length)];
       else if (f[0] === 'sort') lines = lines.slice().sort();
-      else if (f[0] === 'less' || f[0] === 'more' || f[0] === 'cat') { /* pass through */ } else { return err('bash: ' + f[0] + ': command not found'); }
+      else if (f[0] === 'less' || f[0] === 'more' || f[0] === 'cat') { /* pass through */ }
+      else if (f[0] === 'xargs') { r = this.xargsCmd(this._via || this.host(this.level.host), f.slice(1), lines.join('\n'), ctx); continue; }
+      else { return err('bash: ' + f[0] + ': command not found'); }
       r = { out: lines.join('\n'), cls: r.cls, err: r.err, tag: r.tag, mut: r.mut };
     }
     return r;
@@ -5381,6 +6094,13 @@
   C.hostCmd = function (host, a, ctx) {
     var self = this, cmd = a[0], rest = a.slice(1), local = host.name === this.level.host;
     var at = function () { return self.t + host.skew; };
+    if (cmd === 'rgw-orphan-list' || cmd === '/usr/bin/rgw-orphan-list') return this.orphanList(host, rest);
+    if (cmd === 'xargs') return this.xargsCmd(host, rest, '', ctx);
+    if (/^(cat|head|tail|wc|less|more)$/.test(cmd)) { var fc = this.fileCmd(host, cmd === 'less' || cmd === 'more' ? 'cat' : cmd, rest); if (fc) return fc; }
+    if (cmd === 'ls' && host.files && !rest.some(function (x) { return x[0] !== '-' && !/^(\/root\/?|\.\/?|~\/?)$/.test(x); })) {
+      var tf = this.textFiles(host, '*');
+      if (tf.length) return { out: tf.join('  '), cls: 'read' };
+    }
     switch (cmd) {
       case 'hostname': return { out: host.name, cls: 'shell' };
       case 'whoami': return { out: 'root', cls: 'shell' };
@@ -6469,7 +7189,7 @@
   function sanitizeProgress(p, maxTs) {
     var o = { v: 1, rank: 0, lv: {}, lang: null, last: null, cur: null, ts: 0 };
     if (!p || typeof p !== 'object') return o;
-    o.rank = pInt(p.rank, 0, 20);
+    o.rank = pInt(p.rank, 0, 21);
     if (p.lv && typeof p.lv === 'object') {
       Object.keys(p.lv).slice(0, 999).forEach(function (k) {
         var id = Number(k), r = p.lv[k];
@@ -6594,7 +7314,7 @@
   function refHref(ref) { var p = ref.split('#'); return '../' + lang + '/' + p[0] + '.html' + (p[1] ? '#' + p[1] : ''); }
 
   // ---- art: rank insignia and medals (inline SVG, no image files)
-  function insignia(n) {   // n = 1..20
+  function insignia(n) {   // n = 1..21
     var g = '', i;
     if (n <= 7) {
       var ch = Math.min(n, 3), rk = Math.max(0, n - 3);
@@ -6611,8 +7331,8 @@
       var k = n - 13;
       for (i = 0; i < k; i++) { var cx = 16 + (i - (k - 1) / 2) * 8.5; g += '<circle cx="' + cx + '" cy="16" r="3.2" /><path d="M' + cx + ' 10.5v2M' + cx + ' 19.5v2M' + (cx - 5.5) + ' 16h2M' + (cx + 3.5) + ' 16h2" />'; }
     } else {
-      var st = n - 16;
-      for (i = 0; i < st; i++) { var x = 16 + (i - (st - 1) / 2) * 7, y = 16; g += '<path class="fill" d="M' + x + ' ' + (y - 3.6) + 'l1 2.4 2.5.2-1.9 1.6.6 2.5-2.2-1.3-2.2 1.3.6-2.5-1.9-1.6 2.5-.2z" />'; }
+      var st = n - 16, gap = st > 4 ? 5.8 : 7;
+      for (i = 0; i < st; i++) { var x = 16 + (i - (st - 1) / 2) * gap, y = 16; g += '<path class="fill" d="M' + x + ' ' + (y - 3.6) + 'l1 2.4 2.5.2-1.9 1.6.6 2.5-2.2-1.3-2.2 1.3.6-2.5-1.9-1.6 2.5-.2z" />'; }
     }
     return '<svg class="dr-ins" viewBox="0 0 32 32" aria-hidden="true">' + g + '</svg>';
   }
@@ -7088,7 +7808,7 @@
       var n = i + 1, won = P.rank >= n, ls = D.levels.filter(function (l) { return lvRank(l) === n; });
       var done = ls.filter(function (l) { return isSolved(l.id); }).length, open = ls.some(playable);
       var cls = won ? 'won' : open ? 'next' : 'locked';
-      var stat = !ls.length ? S('soon') : S('rank_progress', { a: digits(done), b: digits(ls.length) }) + (ls.length < per ? ' · ' + S('more_soon', { n: digits(per - ls.length) }) : '');
+      var want = r.levels || per, stat = !ls.length ? S('soon') : S('rank_progress', { a: digits(done), b: digits(ls.length) }) + (ls.length < want ? ' · ' + S('more_soon', { n: digits(want - ls.length) }) : '');
       var list = ls.length ? '<ol class="dr-scen">' + ls.map(function (l) {
         var rec = P.lv[l.id], ok = isSolved(l.id), can = playable(l), cur = l.id === cl.id;
         var meta = ok ? S('best', { s: digits(rec.best) }) + ' · ' + digits(rec.medals.length) + '/' + digits(D.medals.length) : can ? S('play') : S('scen_locked');

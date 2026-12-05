@@ -215,7 +215,7 @@ function int(x, lo, hi) {
 export function sanitizeProgress(p, maxTs) {
   const o = { v: 1, rank: 0, lv: {}, lang: null, last: null, cur: null, ts: 0 };
   if (!p || typeof p !== 'object') return o;
-  o.rank = int(p.rank, 0, 20);
+  o.rank = int(p.rank, 0, 21);
   if (p.lv && typeof p.lv === 'object') {
     Object.keys(p.lv).slice(0, MAX_LEVEL).forEach((k) => {
       const id = Number(k);
