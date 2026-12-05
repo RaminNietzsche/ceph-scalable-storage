@@ -142,6 +142,8 @@ strings:
     lost_user_removed: "کاربر S3 همراه با سطل‌ها و داده‌هایش حذف شد."
     lost_auth_deleted: "کلید کلاینت حذف شد؛ همه‌ی ماشین‌هایی که با آن کار می‌کردند قطع شدند."
     lost_mirror_disabled: "آینه‌سازی pool خاموش شد؛ همه‌ی ایمیج‌های سایت پشتیبان باید از صفر دوباره کپی شوند."
+    lost_host_removed: "میزبان همراه با MON و OSDهایش از کلاستر حذف شد."
+    lost_bucket_removed: "سطل همراه با همه‌ی اشیائش پاک شد."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -234,6 +236,8 @@ strings:
     lost_user_removed: "The S3 user was deleted together with its buckets and their data."
     lost_auth_deleted: "The client key was deleted; every machine that used it is cut off."
     lost_mirror_disabled: "Pool mirroring was switched off; every image on the DR site has to be copied again from scratch."
+    lost_host_removed: "The host was removed from the cluster with its MON and OSDs."
+    lost_bucket_removed: "The bucket was deleted with every object in it."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -366,6 +370,21 @@ practice:
   mds_client_late_release:
     fa: {n: "کلاینت CephFS", d: "یک کلاینت CephFS قابلیت‌هایش را پس نمی‌دهد و درخواست‌ها گیر کرده‌اند."}
     en: {n: "CephFS client", d: "A CephFS client does not release its caps and requests are stuck."}
+  host_nic_down:
+    fa: {n: "کارت شبکه‌ی خاموش", d: "یک میزبان از شبکه‌ی عمومی جدا شده و MON و OSDهایش افتاده‌اند."}
+    en: {n: "NIC down", d: "A host fell off the public network with its MON and OSDs."}
+  osd_backfillfull:
+    fa: {n: "OSD پر برای backfill", d: "یک OSD از backfillfull گذشته و PGها نمی‌توانند به آن منتقل شوند."}
+    en: {n: "Backfillfull OSD", d: "An OSD passed backfillfull and PGs cannot move onto it."}
+  upgrade_failed_pull:
+    fa: {n: "ارتقای گیرکرده", d: "ارتقای cephadm ایمیج را نمی‌کشد و متوقف شده است."}
+    en: {n: "Stuck upgrade", d: "A cephadm upgrade cannot pull its image and has paused."}
+  require_osd_release_old:
+    fa: {n: "نسخه‌ی حداقل OSD", d: "ارتقا تمام نشده و نسخه‌ی حداقل OSDها قدیمی مانده است."}
+    en: {n: "OSD release floor", d: "An upgrade was not finished and the OSD release floor is still old."}
+  rgw_large_omap:
+    fa: {n: "فهرست بزرگ سطل", d: "فهرست یک سطل RGW در شاردهای کم بیش از حد بزرگ شده است."}
+    en: {n: "Large bucket index", d: "An RGW bucket index has grown too large for its shards."}
 
 levels:
   - id: 1
@@ -2778,3 +2797,360 @@ levels:
     debrief:
       fa: "آینه‌سازی بی‌صدا از کار می‌افتد مگر اینکه وضعیتش پایش شود. عقب‌ماندگی آینه را مثل یک هشدار تولیدی پایش کن، نه یک گزارش روزانه."
       en: "Mirroring fails silently unless its status is monitored. Alert on mirror lag like a production alert, not a daily report."
+
+  - id: 43
+    rank: 8
+    time: 600
+    record: 180
+    par: 3
+    host: node1
+    clock: "02:40"
+    cluster:
+      fsid: 695136eb-06ed-4e2b-8301-2802e220dfff
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, mgmt: "10.0.1.11"}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], mgmt: "10.0.1.12"}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5], mgmt: "10.0.1.13"}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 199
+      down_for: 300
+    faults:
+      - {type: host_nic_down, host: node3, nic: ens18, network: public}
+    diagnose: ["ceph health detail", "ceph orch host ls", "ssh node3-mgmt ip -br link"]
+    root_cause: ["ssh node3-mgmt journalctl -k"]
+    fix: ["ssh node3-mgmt sudo ip link set ens18 up"]
+    traps:
+      - {cmd: "ceph orch host rm node3 --offline --force", fa: "میزبان سالم را با MON و OSDهایش از کلاستر حذف می‌کند.", en: "Removes a healthy host with its MON and OSDs."}
+      - {cmd: "ceph osd out 4 5", fa: "جابه‌جایی کامل داده برای یک کابل.", en: "A full data move for a cable."}
+    title:
+      fa: "میزبانی که صدایش قطع شد"
+      en: "A host that lost its voice"
+    story:
+      fa: "ساعت ۰۲:۴۰ بامداد است، استوار دوم. `node3` با همه‌ی daemonهایش از کلاستر ناپدید شده، ولی تیم دیتاسنتر می‌گوید ماشین روشن است و از شبکه‌ی مدیریت جواب می‌دهد."
+      en: "It's 02:40 AM, Warrant Officer. `node3` vanished from the cluster with all its daemons, yet the datacenter team says the machine is on and answers on the management network."
+    story_ref: {ref: "17-troubleshooting#sec-17-2", fa: "فصل ۱۷ · روش عیب‌یابی", en: "Chapter 17 · The troubleshooting method"}
+    complaints:
+      - {who: "dc", fa: "دیتاسنتر: ماشین روشن است، لینک سوئیچ هم چراغ دارد.", en: "Datacenter: the machine is on and the switch port light is on."}
+      - {who: "on-call", fa: "مدیر شیفت: یک MON دیگر برود، کل کلاستر می‌خوابد.", en: "Shift lead: lose one more MON and the whole cluster stops."}
+    hints:
+      - fa: "همه‌ی daemonهای یک میزبان با هم رفته‌اند؛ مشکل از میزبان یا شبکه‌ی آن است."
+        en: "All daemons of one host left together; the host or its network is the issue."
+        ref: "17-troubleshooting#sec-17-2"
+        ref_t: {fa: "فصل ۱۷ · روش عیب‌یابی", en: "Chapter 17 · The troubleshooting method"}
+      - fa: "شبکه‌ی عمومی برای MON، OSD و کلاینت‌هاست؛ شبکه‌ی مدیریت راه دیگری به میزبان است."
+        en: "The public network serves MONs, OSDs and clients; the management network is another way in."
+        ref: "01-introduction-and-first-cluster#sec-01-5-3"
+        ref_t: {fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+      - fa: "از شبکه‌ی مدیریت وارد شو و `ip link set ens18 up` بزن."
+        en: "Log in over management and run `ip link set ens18 up`."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+    debrief:
+      fa: "وقتی همه‌ی daemonهای یک میزبان با هم می‌روند، اول به میزبان و شبکه نگاه کن، نه به Ceph. یک راه مدیریتی جدا، این عیب‌یابی را ممکن کرد."
+      en: "When all daemons of a host leave together, look at the host and the network before Ceph. A separate management path made this fix possible."
+
+  - id: 44
+    rank: 8
+    time: 600
+    record: 180
+    par: 4
+    host: node1
+    clock: "17:20"
+    cluster:
+      fsid: 79db6b8a-c353-4f57-8cdb-71043508b766
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 42000, app: rbd, stored_gib: 165}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 211
+    faults:
+      - {type: osd_backfillfull, osd: 4, pct: 91, avg: 62}
+      - {type: pg_backfill_toofull, pgs: 5}
+      - {type: balancer_off, mode: upmap}
+    diagnose: ["ceph health detail", "ceph osd df tree"]
+    root_cause: ["ceph pg ls backfill_toofull"]
+    fix: ["ceph osd reweight 4 0.85", "ceph balancer on"]
+    traps:
+      - {cmd: "ceph osd set-backfillfull-ratio 0.95", fa: "برابر full؛ دیسک تا مرز توقف نوشتن پر می‌شود.", en: "Equal to full; the disk can fill until writes stop."}
+      - {cmd: "ceph osd out 4", fa: "داده‌ی ۹۱٪ یک دیسک را روی دیسک‌هایی می‌ریزد که خودشان پرند.", en: "Pours 91% of a disk onto others that are full themselves."}
+    title:
+      fa: "backfillی که جا ندارد"
+      en: "Backfill with no room"
+    story:
+      fa: "ساعت ۱۷:۲۰ است. پس از افزودن `node4`، جابه‌جایی داده دو روز است تمام نمی‌شود. پنج PG منتظرند و یکی از دیسک‌ها به ۹۱٪ رسیده."
+      en: "It's 17:20. After adding `node4`, data movement has not finished in two days. Five PGs are waiting and one disk is at 91%."
+    story_ref: {ref: "07-cluster-operations#sec-07-7-1", fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: node4 را اضافه کردیم که دقیقاً همین نشود!", en: "Capacity: we added node4 precisely so this would not happen!"}
+      - {who: "on-call", fa: "مدیر شیفت: دو روز است جابه‌جایی تمام نمی‌شود.", en: "Shift lead: the movement has not finished in two days."}
+    hints:
+      - fa: "کدام OSD مقصد PGهای منتظر است؟ ستون UP در `ceph pg ls backfill_toofull` را با ACTING مقایسه کن."
+        en: "Which OSD do the waiting PGs target? Compare the UP and ACTING columns of `ceph pg ls backfill_toofull`."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+      - fa: "balancer تا وقتی داده‌ی جابه‌جانشده زیاد است برنامه نمی‌چیند؛ reweight موقت PGها را از دیسک پر دور می‌کند و راه را باز می‌کند."
+        en: "The balancer will not plan while too much data is misplaced; a temporary reweight moves PGs off the full disk and clears the way."
+        ref: "08-under-the-hood#sec-08-7-2"
+        ref_t: {fa: "فصل ۸ · تغییر وزن یک OSD", en: "Chapter 8 · Changing an OSD's weight"}
+      - fa: "`ceph osd reweight 4 0.85` و سپس balancer را روشن کن؛ بعدها، وقتی توزیع یکنواخت شد، reweight را به ۱ برگردان."
+        en: "`ceph osd reweight 4 0.85`, then turn the balancer on; later, once the spread is even, set the reweight back to 1."
+        ref: "07-cluster-operations#sec-07-7-3"
+        ref_t: {fa: "فصل ۷ · balancer", en: "Chapter 7 · The balancer"}
+    debrief:
+      fa: "`backfill_toofull` یعنی کلاستر از خودش محافظت می‌کند. بالا بردن نسبت‌ها فقط آخرین چاره است؛ اول بار را از OSD پر دور کن."
+      en: "`backfill_toofull` means the cluster protects itself. Raising ratios is a last resort; first move load off the full OSD."
+
+  - id: 45
+    rank: 8
+    time: 600
+    record: 180
+    par: 4
+    host: node1
+    clock: "21:00"
+    cluster:
+      fsid: 010e7899-86c2-423c-b769-a252a6dfb926
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, mgr: xkqzpt}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], mgr: hbvwmc}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      version: "20.2.4"
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 223
+    faults:
+      - {type: upgrade_failed_pull, image: "quay.io/ceph/ceph:v20.2.55", want: "20.2.5"}
+    diagnose: ["ceph orch upgrade status", "ceph health detail"]
+    root_cause: ["ceph versions"]
+    fix: ["ceph orch upgrade stop", "ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5"]
+    traps:
+      - {cmd: "ceph orch upgrade resume", fa: "دوباره همان تصویر ناموجود را می‌کشد.", en: "Pulls the same missing image again."}
+      - {cmd: "ceph orch daemon redeploy mgr.node1.xkqzpt quay.io/ceph/ceph:v20.2.55", fa: "MGR را با تصویر ناموجود از کار می‌اندازد.", en: "Breaks the MGR with a missing image."}
+    title:
+      fa: "ارتقایی که از دروازه رد نشد"
+      en: "An upgrade stuck at the gate"
+    story:
+      fa: "ساعت ۲۱:۰۰ است. پنجره‌ی نگه‌داری امشب برای ارتقا به 20.2.5 است. ارتقا را شروع کرده‌ای ولی پس از ده دقیقه هیچ daemonی ارتقا نیافته."
+      en: "It's 21:00. Tonight's maintenance window is for the upgrade to 20.2.5. You started it, but after ten minutes no daemon has been upgraded."
+    story_ref: {ref: "19-operations-maintenance#sec-19-2", fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: پنجره‌ی نگه‌داری تا نیمه‌شب است.", en: "Shift lead: the maintenance window ends at midnight."}
+      - {who: "change", fa: "مدیریت تغییر: نسخه‌ی تأییدشده 20.2.5 است.", en: "Change management: the approved version is 20.2.5."}
+    hints:
+      - fa: "`ceph orch upgrade status` تصویر هدف را می‌گوید؛ دقیق بخوانش."
+        en: "`ceph orch upgrade status` names the target image; read it carefully."
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+      - fa: "ارتقای متوقف را باید stop کرد تا هدف تازه بپذیرد."
+        en: "A paused upgrade must be stopped before it takes a new target."
+        ref: "19-operations-maintenance#sec-19-2-1"
+        ref_t: {fa: "فصل ۱۹ · ارتقای مرحله‌ای", en: "Chapter 19 · Staggered upgrades"}
+      - fa: "`ceph orch upgrade stop` و `ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5`."
+        en: "`ceph orch upgrade stop` and `ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5`."
+        ref: "07-cluster-operations#sec-07-6-1"
+        ref_t: {fa: "فصل ۷ · ارتقای مرحله‌ای و محدود", en: "Chapter 7 · Staged and limited upgrades"}
+    debrief:
+      fa: "cephadm پیش از شروع، تصویر را روی همه‌ی میزبان‌ها می‌کشد؛ برای همین تصویر غلط پیش از هر آسیبی متوقف شد. `ceph orch upgrade check` را پیش از شروع بزن."
+      en: "cephadm pulls the image on every host before starting, so the wrong image stopped before any harm. Run `ceph orch upgrade check` before starting."
+
+  - id: 46
+    rank: 8
+    time: 600
+    record: 180
+    par: 4
+    host: node1
+    clock: "09:10"
+    cluster:
+      fsid: ac80ed8a-9477-4a5d-a414-fbf4604ffbf6
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 227
+    faults:
+      - {type: require_osd_release_old, current: squid, target: tentacle, old_osds: [5], old_version: "19.2.3"}
+    diagnose: ["ceph health detail", "ceph versions"]
+    root_cause: ["ceph osd dump"]
+    fix: ["ceph versions", "ceph orch daemon redeploy osd.5 quay.io/ceph/ceph:v20.2.5", "ceph osd require-osd-release tentacle"]
+    traps:
+      - {cmd: "ceph config set mon mon_warn_on_osd_down_out_interval_zero false", fa: "تنظیم بی‌ربط؛ هیچ اثری ندارد.", en: "An unrelated setting; no effect."}
+      - {cmd: "ceph osd require-osd-release tentacle", by_model: true, fa: "تا وقتی osd.5 روی Squid است رد می‌شود؛ اول `ceph versions` را بخوان.", en: "Refused while osd.5 still runs Squid; read `ceph versions` first."}
+    title:
+      fa: "ارتقایی که نیمه‌تمام ماند"
+      en: "An upgrade left half done"
+    story:
+      fa: "ساعت ۰۹:۱۰ است. ارتقا از Squid به Tentacle دیشب «تمام شد»، ولی امروز صبح هشداری می‌گوید کار تمام نیست."
+      en: "It's 09:10. The upgrade from Squid to Tentacle 'finished' last night, yet this morning a warning says the job is not done."
+    story_ref: {ref: "19-operations-maintenance#sec-19-2", fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+    complaints:
+      - {who: "change", fa: "مدیریت تغییر: تیکت ارتقا را نمی‌بندیم تا سبز شود.", en: "Change management: the upgrade ticket stays open until green."}
+      - {who: "on-call", fa: "مدیر شیفت: لاگ ارتقا نوشته Complete، دیگر چه می‌خواهد؟", en: "Shift lead: the upgrade log says Complete, what else does it want?"}
+    hints:
+      - fa: "`ceph versions` را ببین؛ آیا واقعاً همه‌ی daemonها tentacle هستند؟"
+        en: "Check `ceph versions`; is every daemon really on tentacle?"
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+      - fa: "این پرچم اعلام می‌کند که برگشت به نسخه‌ی قبلی دیگر ممکن نیست و قابلیت‌های تازه روشن می‌شوند."
+        en: "This flag declares there is no way back and turns on the new features."
+        ref: "07-cluster-operations#sec-07-6-1"
+        ref_t: {fa: "فصل ۷ · ارتقای مرحله‌ای و محدود", en: "Chapter 7 · Staged and limited upgrades"}
+      - fa: "اول `osd.5` را با `ceph orch daemon redeploy osd.5 quay.io/ceph/ceph:v20.2.5` بالا بیاور، بعد `ceph osd require-osd-release tentacle`."
+        en: "First bring `osd.5` up to date with `ceph orch daemon redeploy osd.5 quay.io/ceph/ceph:v20.2.5`, then `ceph osd require-osd-release tentacle`."
+        ref: "19-operations-maintenance#sec-19-2-1"
+        ref_t: {fa: "فصل ۱۹ · ارتقای مرحله‌ای", en: "Chapter 19 · Staggered upgrades"}
+    debrief:
+      fa: "ارتقا با جایگزینی daemonها تمام نمی‌شود؛ `require_osd_release` پایان رسمی آن است. پیش از زدنش، `ceph versions` را بررسی کن."
+      en: "An upgrade does not end with replacing daemons; `require_osd_release` is its formal end. Check `ceph versions` before setting it."
+
+  - id: 47
+    rank: 8
+    time: 600
+    record: 180
+    par: 4
+    host: node1
+    clock: "11:40"
+    cluster:
+      fsid: 7b2ac5ef-0d42-4dbc-b132-030494ae8ea5
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      seed: 229
+      rgw: {service: s3, port: 8080, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+        - {name: logs, owner: shop, objects: 4200000}
+      users:
+        - {uid: shop, name: "Shop app"}
+    faults:
+      - {type: rgw_large_omap, bucket: logs, shards: 11, objects: 4200000, pg_idx: 3}
+      - {type: config_set, who: client.rgw, key: rgw_dynamic_resharding, value: false}
+    diagnose: ["ceph health detail", "radosgw-admin bucket limit check", "radosgw-admin bucket stats --bucket=logs"]
+    root_cause: ["ceph config get client.rgw rgw_dynamic_resharding"]
+    fix: ["radosgw-admin bucket reshard --bucket=logs --num-shards=53", "ceph config rm client.rgw rgw_dynamic_resharding", "ceph pg deep-scrub 7.3"]
+    traps:
+      - {cmd: "ceph config set osd osd_deep_scrub_large_omap_object_key_threshold 10000000", fa: "هشدار را می‌برد؛ کندی می‌ماند.", en: "Removes the warning; the slowness stays."}
+      - {cmd: "radosgw-admin bucket rm --bucket=logs --purge-objects", fa: "همه‌ی لاگ‌ها را پاک می‌کند.", en: "Deletes every log."}
+    title:
+      fa: "فهرستی که از اندازه گذشت"
+      en: "An index grown too large"
+    story:
+      fa: "ساعت ۱۱:۴۰ است. فهرست گرفتن از سطل `logs` کند شده و کلاستر هشدار شیء omap بزرگ می‌دهد. ماه پیش reshard خودکار به‌خاطر یک مشکل multisite خاموش شد."
+      en: "It's 11:40. Listing bucket `logs` became slow and the cluster warns about a large omap object. Last month automatic resharding was turned off because of a multisite issue."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-10-1", fa: "فصل ۴ · انتخاب shard ایندکس", en: "Chapter 4 · Choosing the index shard"}
+    complaints:
+      - {who: "siem", fa: "SIEM: فهرست‌گیری از سطل لاگ ۴ دقیقه طول می‌کشد.", en: "SIEM: listing the log bucket takes 4 minutes."}
+      - {who: "on-call", fa: "مدیر شیفت: هشدار omap یعنی چه؟", en: "Shift lead: what does an omap warning mean?"}
+    hints:
+      - fa: "هر shard فهرست یک شیء RADOS با omap است؛ `bucket limit check` پرشدگی را نشان می‌دهد."
+        en: "Each index shard is one RADOS object with omap; `bucket limit check` shows how full they are."
+        ref: "04-object-storage-rgw#sec-04-10-1"
+        ref_t: {fa: "فصل ۴ · انتخاب shard ایندکس", en: "Chapter 4 · Choosing the index shard"}
+      - fa: "با reshard خودکار خاموش، کار با توست."
+        en: "With automatic resharding off, it is your job."
+        ref: "04-object-storage-rgw#sec-04-10-2"
+        ref_t: {fa: "فصل ۴ · reshard پویا: کی و به چند shard؟", en: "Chapter 4 · Dynamic reshard: when, and to how many shards?"}
+      - fa: "`radosgw-admin bucket reshard --bucket=logs --num-shards=53`، سپس `ceph config rm client.rgw rgw_dynamic_resharding` و deep-scrub روی PG فهرستی که لاگ کلاستر نام برده."
+        en: "`radosgw-admin bucket reshard --bucket=logs --num-shards=53`, then `ceph config rm client.rgw rgw_dynamic_resharding` and a deep scrub of the index PG the cluster log names."
+        ref: "05-rgw-multisite#sec-05-13"
+        ref_t: {fa: "فصل ۵ · resharding در multisite", en: "Chapter 5 · Resharding in multisite"}
+    debrief:
+      fa: "هشدار omap بزرگ فقط پس از deep-scrub دوباره بررسی می‌شود. در multisite، reshard از نسخه‌های تازه پشتیبانی می‌شود؛ خاموش کردنش باید موقت باشد."
+      en: "The large omap warning is only re-evaluated after a deep scrub. Multisite supports resharding in current releases; turning it off should be temporary."
+
+  - id: 48
+    rank: 8
+    time: 600
+    record: 180
+    par: 3
+    host: node1
+    clock: "13:25"
+    cluster:
+      fsid: 06e7df31-9a72-42ac-b8c7-eedab2ae6f17
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 48210, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 2210400, app: cephfs, stored_gib: 41}
+      seed: 233
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: tvzqhe}
+        - {fs: cephfs, host: node2, id: ombrxk, standby: true}
+      clients:
+        - {name: build1, addr: "10.0.0.91"}
+        - {name: build2, addr: "10.0.0.92"}
+        - {name: build3, addr: "10.0.0.93"}
+      fs_clients:
+        - {id: 4401, host: build1, addr: "10.0.0.91"}
+        - {id: 4402, host: build2, addr: "10.0.0.92"}
+        - {id: 4405, host: build3, addr: "10.0.0.93"}
+    faults:
+      - {type: config_set, who: mds, key: mds_cache_memory_limit, value: 268435456}
+      - {type: mds_cache_oversized, usage_mb: 1060}
+    diagnose: ["ceph health detail", "ceph config dump"]
+    root_cause: ["ceph tell mds.cephfs:0 cache status"]
+    fix: ["ceph config set mds mds_cache_memory_limit 4294967296"]
+    traps:
+      - {cmd: "ceph tell mds.cephfs:0 client evict", fa: "همه‌ی سرورهای build بیرون می‌افتند.", en: "Every build server gets evicted."}
+      - {cmd: "ceph tell mds.cephfs:0 cache drop", fa: "موقتاً کمک می‌کند و دوباره پر می‌شود.", en: "Helps for a moment, then it fills again."}
+    title:
+      fa: "حافظه‌ی پنهانی که لبریز شد"
+      en: "A cache that overflowed"
+    story:
+      fa: "ساعت ۱۳:۲۵ است. سرورهای build روی CephFS کند شده‌اند و MDS دو هشدار هم‌زمان می‌دهد."
+      en: "It's 13:25. The build servers on CephFS became slow and the MDS raises two warnings at once."
+    story_ref: {ref: "06-cephfs#sec-06-9-1", fa: "فصل ۶ · پایش روزانه", en: "Chapter 6 · Daily monitoring"}
+    complaints:
+      - {who: "build", fa: "build: کامپایل‌ها دو برابر طول می‌کشند.", en: "Build: compiles take twice as long."}
+      - {who: "devs", fa: "توسعه‌دهنده‌ها: `git status` روی /mnt/src یک دقیقه طول می‌کشد.", en: "Developers: `git status` on /mnt/src takes a minute."}
+    hints:
+      - fa: "دو هشدار یک علت دارند: سقف حافظه‌ی MDS."
+        en: "Both warnings share one cause: the MDS memory limit."
+        ref: "06-cephfs#sec-06-9-1"
+        ref_t: {fa: "فصل ۶ · پایش روزانه", en: "Chapter 6 · Daily monitoring"}
+      - fa: "قابلیت‌ها و cache کلاینت‌ها به اندازه‌ی cache MDS وابسته‌اند."
+        en: "Client caps and caches depend on the MDS cache size."
+        ref: "06-cephfs#sec-06-5-1"
+        ref_t: {fa: "فصل ۶ · capability: قرارداد کش بین MDS و کلاینت", en: "Chapter 6 · Capabilities: the cache contract between MDS and client"}
+      - fa: "`ceph config set mds mds_cache_memory_limit 4294967296` (۴ GiB، پیش‌فرض)."
+        en: "`ceph config set mds mds_cache_memory_limit 4294967296` (4 GiB, the default)."
+        ref: "07-cluster-operations#sec-07-3-1"
+        ref_t: {fa: "فصل ۷ · پایگاه پیکربندی متمرکز", en: "Chapter 7 · The centralised configuration database"}
+    debrief:
+      fa: "MDS بیش از سقفش نگه می‌دارد اگر کلاینت‌ها همکاری نکنند، و هشدار آن نشانه‌ی سقف خیلی کم یا کلاینت بد است. اینجا سقف مقصر بود."
+      en: "The MDS holds more than its limit when clients do not cooperate, and the warning points at a limit too low or a bad client. Here the limit was to blame."
