@@ -141,6 +141,7 @@ strings:
     lost_pool_deleted: "یک pool همراه با داده‌هایش حذف شد."
     lost_user_removed: "کاربر S3 همراه با سطل‌ها و داده‌هایش حذف شد."
     lost_auth_deleted: "کلید کلاینت حذف شد؛ همه‌ی ماشین‌هایی که با آن کار می‌کردند قطع شدند."
+    lost_mirror_disabled: "آینه‌سازی pool خاموش شد؛ همه‌ی ایمیج‌های سایت پشتیبان باید از صفر دوباره کپی شوند."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -232,6 +233,7 @@ strings:
     lost_pool_deleted: "A pool was deleted together with its data."
     lost_user_removed: "The S3 user was deleted together with its buckets and their data."
     lost_auth_deleted: "The client key was deleted; every machine that used it is cut off."
+    lost_mirror_disabled: "Pool mirroring was switched off; every image on the DR site has to be copied again from scratch."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -352,6 +354,18 @@ practice:
   crush_weight_zero:
     fa: {n: "وزن CRUSH صفر", d: "OSDهای تازه بالا هستند ولی هیچ داده‌ای نمی‌گیرند."}
     en: {n: "Zero CRUSH weight", d: "New OSDs are up but take no data."}
+  recovery_slow:
+    fa: {n: "بازیابی کند", d: "نسخه‌های یک میزبان برگشته خیلی آهسته بازیابی می‌شوند."}
+    en: {n: "Slow recovery", d: "The copies of a returning host recover far too slowly."}
+  crush_host_moved:
+    fa: {n: "میزبان در ریشه‌ی دیگر", d: "یک میزبان در نقشه‌ی CRUSH زیر ریشه‌ی دیگری رفته است."}
+    en: {n: "Host under another root", d: "A host sits under another root in the CRUSH map."}
+  admin_keyring_missing:
+    fa: {n: "کلید ادمین", d: "دستور ceph روی میزبان مدیریت دیگر به کلاستر وصل نمی‌شود."}
+    en: {n: "Admin keyring", d: "ceph on the admin host no longer reaches the cluster."}
+  mds_client_late_release:
+    fa: {n: "کلاینت CephFS", d: "یک کلاینت CephFS قابلیت‌هایش را پس نمی‌دهد و درخواست‌ها گیر کرده‌اند."}
+    en: {n: "CephFS client", d: "A CephFS client does not release its caps and requests are stuck."}
 
 levels:
   - id: 1
@@ -2422,3 +2436,345 @@ levels:
     debrief:
       fa: "میزبان‌های Ceph را با سرویس‌های دیگر شریک نکن، یا دست‌کم پورت‌هایش را رزرو کن. علت ریشه‌ای بیرون از Ceph بود."
       en: "Do not share Ceph hosts with other services, or at least reserve their ports. The root cause was outside Ceph."
+
+  - id: 37
+    rank: 7
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "23:30"
+    cluster:
+      fsid: 60c8ff49-2184-4646-ba9c-0e9591942fae
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 960, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 173
+      down_for: 7200
+    faults:
+      - {type: recovery_slow, profile: high_client_ops, host: node3}
+      - {type: config_set, who: osd, key: osd_max_backfills, value: 8}
+    diagnose: ["ceph -s", "ceph config dump"]
+    root_cause: ["ceph config show osd.0"]
+    fix: ["ceph config set osd osd_mclock_profile high_recovery_ops", "ceph config rm osd osd_max_backfills"]
+    traps:
+      - {cmd: "ceph config set osd osd_recovery_max_active 64", fa: "زیر mClock نادیده گرفته می‌شود؛ فقط تنظیم بی‌اثر دیگری اضافه می‌کند.", en: "Ignored under mClock; just another dead setting."}
+      - {cmd: "ceph config set osd osd_op_queue wpq", fa: "تغییر زمان‌بند نیاز به ری‌استارت همه‌ی OSDها دارد؛ وسط بازیابی خطرناک است.", en: "Changing the scheduler needs every OSD restarted; risky mid-recovery."}
+    title:
+      fa: "بازیابی لاک‌پشتی"
+      en: "A tortoise recovery"
+    story:
+      fa: "ساعت ۲۳:۳۰ است، گروهبان یکم. `node3` پس از دو ساعت قطعی برگشته و بازیابی شروع شده، ولی تخمین پایانش فردا ظهر است. شب است و کاربر کم؛ مدیر می‌خواهد تا صبح تمام شود."
+      en: "It's 23:30, Sergeant First Class. `node3` returned after a two-hour outage and recovery started, but the estimate is tomorrow noon. It is night with few users; the manager wants it done by morning."
+    story_ref: {ref: "21-performance-tuning#sec-21-4-1", fa: "فصل ۲۱ · الگوریتم dmClock", en: "Chapter 21 · The dmClock algorithm"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: تا ۷ صبح باید سبز باشیم.", en: "Shift lead: we must be green by 7 AM."}
+      - {who: "backup", fa: "پشتیبان: کار شبانه پشت بازیابی گیر کرده.", en: "Backup: the nightly job is stuck behind the recovery."}
+    hints:
+      - fa: "از Quincy به بعد زمان‌بند پیش‌فرض mClock است؛ تنظیمات قدیمی بازیابی را نادیده می‌گیرد."
+        en: "Since Quincy the default scheduler is mClock; it ignores the old recovery settings."
+        ref: "21-performance-tuning#sec-21-4-1"
+        ref_t: {fa: "فصل ۲۱ · الگوریتم dmClock", en: "Chapter 21 · The dmClock algorithm"}
+      - fa: "پروفایل‌ها سهم کلاینت و بازیابی را تعیین می‌کنند."
+        en: "Profiles set the share of clients versus recovery."
+        ref: "21-performance-tuning#sec-21-4-2"
+        ref_t: {fa: "فصل ۲۱ · پروفایل‌ها", en: "Chapter 21 · Profiles"}
+      - fa: "`ceph config set osd osd_mclock_profile high_recovery_ops`؛ صبح برگردانش."
+        en: "`ceph config set osd osd_mclock_profile high_recovery_ops`; switch it back in the morning."
+        ref: "07-cluster-operations#sec-07-10-3"
+        ref_t: {fa: "فصل ۷ · کنترل سرعت بازیابی و backfill", en: "Chapter 7 · Controlling recovery and backfill speed"}
+    debrief:
+      fa: "زیر mClock، سرعت بازیابی را با پروفایل کنترل می‌کنی نه با `osd_max_backfills`. پس از پایان بازیابی، پروفایل را به `balanced` برگردان."
+      en: "Under mClock you steer recovery speed with the profile, not `osd_max_backfills`. When recovery ends, set the profile back to `balanced`."
+
+  - id: 38
+    rank: 7
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "03:05"
+    cluster:
+      fsid: 196e3dc8-5e61-4798-b84d-8394df463626
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 179
+      down_for: 250
+    faults:
+      - {type: daemon_stopped, daemon: osd.1}
+      - {type: pool_size, pool: rbd, size: 3, min_size: 3, want_min: 2, max_min: 2}
+    diagnose: ["ceph health detail", "ceph osd pool ls detail", "ceph pg dump_stuck"]
+    root_cause: ["ceph orch ps"]
+    fix: ["ceph osd pool set rbd min_size 2", "ceph orch daemon start osd.1"]
+    traps:
+      - {cmd: "ceph osd pool set rbd min_size 1", fa: "نوشتن روی یک نسخه را می‌پذیرد؛ خطر از دست رفتن داده.", en: "Accepts writes on one copy; risks data loss."}
+      - {cmd: "ceph osd pool set rbd size 2", fa: "حاشیه‌ی امنیت را برای همیشه کم می‌کند.", en: "Cuts the safety margin for good."}
+    title:
+      fa: "یک OSD رفت، همه‌چیز ایستاد"
+      en: "One OSD left and everything stopped"
+    story:
+      fa: "ساعت ۰۳:۰۵ بامداد است. فقط یک OSD down شده، ولی نیمی از ماشین‌ها کاملاً قفل‌اند. در سطح ۱ یاد گرفتی که یک OSD نباید چنین کند."
+      en: "It's 03:05 AM. Only one OSD is down, but half the VMs are fully frozen. In level 1 you learned one OSD should not do that."
+    story_ref: {ref: "08-under-the-hood#sec-08-9-2", fa: "فصل ۸ · حالت‌های PG", en: "Chapter 8 · PG states"}
+    complaints:
+      - {who: "web-app", fa: "وب: نیمی از سرورها کاملاً قفل‌اند.", en: "Web: half the servers are completely stuck."}
+      - {who: "dba", fa: "DBA: پایگاه داده‌ی B بالا نمی‌آید.", en: "DBA: database B will not start."}
+    hints:
+      - fa: "`peered` یعنی PG نسخه‌ها را پیدا کرده ولی برای active شدن کم دارد."
+        en: "`peered` means the PG found its copies but has too few to go active."
+        ref: "08-under-the-hood#sec-08-9-2"
+        ref_t: {fa: "فصل ۸ · حالت‌های PG", en: "Chapter 8 · PG states"}
+      - fa: "`min_size` را در `ceph osd pool ls detail` ببین."
+        en: "Check `min_size` in `ceph osd pool ls detail`."
+        ref: "08-under-the-hood#sec-08-9-3"
+        ref_t: {fa: "فصل ۸ · min_size و size", en: "Chapter 8 · min_size and size"}
+      - fa: "`min_size` را ۲ کن و `osd.1` را راه بینداز."
+        en: "Set `min_size` to 2 and start `osd.1`."
+        ref: "17-troubleshooting#sec-17-5"
+        ref_t: {fa: "فصل ۱۷ · وضعیت‌های PG", en: "Chapter 17 · PG states"}
+    debrief:
+      fa: "`size 3 / min_size 2` تعادل استاندارد است: یک خرابی تحمل می‌شود و هیچ نوشتنی تک‌نسخه‌ای نیست. `min_size 3` یعنی هر ری‌استارت، قطعی."
+      en: "`size 3 / min_size 2` is the standard balance: one failure is tolerated and no write is single-copy. `min_size 3` turns every restart into an outage."
+
+  - id: 39
+    rank: 7
+    time: 540
+    record: 160
+    par: 3
+    host: node1
+    clock: "14:50"
+    cluster:
+      fsid: 3eacf893-770a-478d-ba91-e0538e3477f6
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 181
+    faults:
+      - {type: crush_host_moved, host: node3, root: spare}
+    diagnose: ["ceph osd tree", "ceph osd crush rule dump"]
+    root_cause: ["ceph health detail"]
+    fix: ["ceph osd crush move node3 root=default"]
+    traps:
+      - {cmd: "ceph osd pool set rbd size 2", fa: "با مشکل کنار می‌آید به جای حلش.", en: "Lives with the problem instead of fixing it."}
+      - {cmd: "ceph osd crush rule create-replicated tmp default osd", fa: "دامنه‌ی خرابی را osd می‌کند؛ دو نسخه روی یک میزبان.", en: "Sets the failure domain to osd; two copies on one host."}
+    title:
+      fa: "میزبانی که به ریشه‌ی اشتباه رفت"
+      en: "A host under the wrong root"
+    story:
+      fa: "ساعت ۱۴:۵۰ است. یک همکار برای آزمایش یک pool ایزوله، ریشه‌ی `spare` ساخت و «فقط برای امتحان» `node3` را زیرش برد. حالا همه‌ی PGها undersized هستند."
+      en: "It's 14:50. A colleague created a root `spare` to test an isolated pool and moved `node3` under it 'just to try'. Now every PG is undersized."
+    story_ref: {ref: "08-under-the-hood#sec-08-3-1", fa: "فصل ۸ · سلسله‌مراتب", en: "Chapter 8 · The hierarchy"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: یک‌سوم داده degraded؟ چه شد؟", en: "Shift lead: a third of the data degraded? What happened?"}
+      - {who: "colleague", fa: "همکار: من فقط یک ریشه‌ی تازه ساختم...", en: "Colleague: I only made a new root..."}
+    hints:
+      - fa: "`ceph osd tree` را از بالا بخوان؛ چند ریشه هست؟"
+        en: "Read `ceph osd tree` from the top; how many roots are there?"
+        ref: "08-under-the-hood#sec-08-3-1"
+        ref_t: {fa: "فصل ۸ · سلسله‌مراتب", en: "Chapter 8 · The hierarchy"}
+      - fa: "قاعده از `root default` با دامنه‌ی host انتخاب می‌کند."
+        en: "The rule picks from `root default` with failure domain host."
+        ref: "08-under-the-hood#sec-08-3-4"
+        ref_t: {fa: "فصل ۸ · قانون‌ها", en: "Chapter 8 · Rules"}
+      - fa: "`ceph osd crush move node3 root=default`."
+        en: "`ceph osd crush move node3 root=default`."
+        ref: "08-under-the-hood#sec-08-7-1"
+        ref_t: {fa: "فصل ۸ · افزودن یک میزبان", en: "Chapter 8 · Adding a host"}
+    debrief:
+      fa: "تغییر درخت CRUSH روی کلاستر تولید یک تغییر داده‌ای است، نه آزمایش بی‌خطر. آزمایش را روی کلاستر آزمایشی یا با `crushtool --test` انجام بده."
+      en: "Changing the CRUSH tree on production is a data change, not a harmless test. Try it on a lab cluster or with `crushtool --test`."
+
+  - id: 40
+    rank: 7
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "07:55"
+    cluster:
+      fsid: ab56a231-641c-41f7-aa88-92e42122b375
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], labels: _admin}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 191
+    faults:
+      - {type: admin_keyring_missing, host: node1}
+    diagnose: ["ls /etc/ceph"]
+    root_cause: ["ssh node2 ceph orch host ls"]
+    fix: ["ssh node2 sudo ceph orch host label add node1 _admin", "ceph -s"]
+    traps:
+      - {cmd: "ceph auth get-or-create client.admin", fa: "بدون اتصال به کلاستر اجرا نمی‌شود؛ و ساخت کلید ادمین تازه کار درستی نیست.", en: "Cannot run without a connection; and minting a new admin key is not the fix."}
+      - {cmd: "ssh node2 sudo ceph orch host label rm node2 _admin", fa: "آخرین میزبان ادمین را هم از دست می‌دهی!", en: "Loses the last admin host too!"}
+    title:
+      fa: "کلید ادمین گم شد"
+      en: "The admin key is gone"
+    story:
+      fa: "ساعت ۰۷:۵۵ است. روی `node1` هیچ دستور `ceph` کار نمی‌کند. دیروز کسی «برچسب‌های اضافه» میزبان‌ها را مرتب کرده."
+      en: "It's 07:55. No `ceph` command works on `node1`. Yesterday someone 'tidied up' the host labels."
+    story_ref: {ref: "01-introduction-and-first-cluster#sec-01-7-3", fa: "فصل ۱ · دسترسی به خط فرمان Ceph", en: "Chapter 1 · Accessing the Ceph command line"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: اسکریپت‌های پایش روی node1 همه شکسته‌اند.", en: "Shift lead: every monitoring script on node1 is broken."}
+      - {who: "colleague", fa: "همکار: فکر کردم `_admin` برچسب بی‌مصرفی است.", en: "Colleague: I thought `_admin` was a useless label."}
+    hints:
+      - fa: "پیام می‌گوید keyring نیست. کدام میزبان هنوز دارد؟"
+        en: "The message says the keyring is missing. Which host still has it?"
+        ref: "01-introduction-and-first-cluster#sec-01-7-3"
+        ref_t: {fa: "فصل ۱ · دسترسی به خط فرمان Ceph", en: "Chapter 1 · Accessing the Ceph command line"}
+      - fa: "cephadm فایل‌های ادمین را روی میزبان‌های دارای برچسب `_admin` نگه می‌دارد."
+        en: "cephadm keeps the admin files on hosts with the `_admin` label."
+        ref: "01-introduction-and-first-cluster#sec-01-7-4"
+        ref_t: {fa: "فصل ۱ · افزودن میزبان‌ها", en: "Chapter 1 · Adding hosts"}
+      - fa: "از node2: `ceph orch host label add node1 _admin`."
+        en: "From node2: `ceph orch host label add node1 _admin`."
+        ref: "11-deployment#sec-11-6-3"
+        ref_t: {fa: "فصل ۱۱ · پس از bootstrap", en: "Chapter 11 · After bootstrap"}
+    debrief:
+      fa: "برچسب‌های cephadm معنا دارند: `_admin` یعنی «این میزبان فایل‌های ادمین را می‌گیرد». همیشه دست‌کم دو میزبان ادمین داشته باش."
+      en: "cephadm labels mean something: `_admin` says 'this host gets the admin files'. Always keep at least two admin hosts."
+
+  - id: 41
+    rank: 7
+    time: 540
+    record: 160
+    par: 3
+    host: node1
+    clock: "15:35"
+    cluster:
+      fsid: 4ce53d24-e95d-40c6-a104-1d60bab6f8ad
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 2210, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 51200, app: cephfs, stored_gib: 61}
+      seed: 193
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: tvzqhe}
+        - {fs: cephfs, host: node2, id: ombrxk, standby: true}
+      clients:
+        - {name: render3, addr: "10.0.0.73"}
+        - {name: render7, addr: "10.0.0.77"}
+        - {name: web2, addr: "10.0.0.82"}
+      fs_clients:
+        - {id: 4211, host: render3, addr: "10.0.0.73"}
+        - {id: 4267, host: web2, addr: "10.0.0.82"}
+    faults:
+      - {type: mds_client_late_release, client_id: 4305, host: render7, addr: "10.0.0.77", fs: cephfs}
+    diagnose: ["ceph health detail", "ceph tell mds.cephfs:0 session ls"]
+    root_cause: ["ceph fs status"]
+    fix: ["ceph tell mds.cephfs:0 client evict id=4305"]
+    traps:
+      - {cmd: "ceph mds fail cephfs:0", fa: "کل فایل‌سیستم را برای همه به replay می‌برد و کلاینت خراب برمی‌گردد.", en: "Sends the whole file system into replay for everyone; the bad client comes back."}
+      - {cmd: "ceph tell mds.cephfs:0 client evict", by_model: true, fa: "بدون فیلتر، همه‌ی کلاینت‌ها را بیرون می‌اندازد!", en: "Without a filter it evicts every client!"}
+    title:
+      fa: "کلاینتی که قابلیت‌ها را پس نمی‌دهد"
+      en: "A client that will not give caps back"
+    story:
+      fa: "ساعت ۱۵:۳۵ است. نیمی از تیم نمی‌تواند فایل `scene.blend` را باز کند و `ls` در آن پوشه گیر کرده. ماشین `render7` از صبح هنگ کرده است."
+      en: "It's 15:35. Half the team cannot open `scene.blend` and `ls` hangs in that folder. The machine `render7` has been hung since morning."
+    story_ref: {ref: "06-cephfs#sec-06-2-2", fa: "فصل ۶ · capability: هماهنگی cache بین کلاینت‌ها", en: "Chapter 6 · Capabilities: coordinating caches between clients"}
+    complaints:
+      - {who: "design", fa: "طراحی: فایل باز نمی‌شود، کل تیم بیکار است.", en: "Design: the file will not open, the whole team is idle."}
+      - {who: "render", fa: "رندر: render7 جواب ping هم نمی‌دهد.", en: "Render: render7 does not even answer ping."}
+    hints:
+      - fa: "پیام شناسه‌ی کلاینت را می‌دهد؛ `session ls` جزئیاتش را."
+        en: "The message gives the client id; `session ls` gives its details."
+        ref: "06-cephfs#sec-06-2-2"
+        ref_t: {fa: "فصل ۶ · capability: هماهنگی cache بین کلاینت‌ها", en: "Chapter 6 · Capabilities: coordinating caches between clients"}
+      - fa: "کلاینت خراب باید بیرون انداخته شود تا MDS قابلیت‌ها را پس بگیرد."
+        en: "The broken client must be evicted so the MDS can take the caps back."
+        ref: "06-cephfs#sec-06-5-1"
+        ref_t: {fa: "فصل ۶ · capability: قرارداد کش بین MDS و کلاینت", en: "Chapter 6 · Capabilities: the cache contract between MDS and client"}
+      - fa: "`ceph tell mds.cephfs:0 client evict id=4305`."
+        en: "`ceph tell mds.cephfs:0 client evict id=4305`."
+        ref: "06-cephfs#sec-06-9-2"
+        ref_t: {fa: "فصل ۶ · evict کردن کلاینت", en: "Chapter 6 · Evicting a client"}
+    debrief:
+      fa: "evict کلاینت را blocklist هم می‌کند تا داده‌ی کهنه ننویسد. پس از برگشت `render7`، mount آن باید دوباره انجام شود."
+      en: "Eviction also blocklists the client so it cannot write stale data. When `render7` comes back, its mount has to be redone."
+
+  - id: 42
+    rank: 7
+    time: 540
+    record: 160
+    par: 3
+    host: node1
+    clock: "06:10"
+    cluster:
+      fsid: 7f6b55ad-80a0-4869-b04e-2d6f1c34c63e
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 3071, app: rbd}
+      images: [db01, db02, db03, db04, web01, web02, web03, web04, app01, app02, app03, app04]
+      seed: 197
+      rbd_mirror: {host: node1, id: qhvzra, site: site-b, peer: site-a, images: [db01, db02, db03, db04, web01, web02, web03, web04, app01, app02, app03, app04]}
+    faults:
+      - {type: daemon_stopped, daemon: rbd-mirror.node1.qhvzra}
+    diagnose: ["rbd mirror pool status"]
+    root_cause: ["ceph orch ps"]
+    fix: ["ceph orch daemon start rbd-mirror.node1.qhvzra"]
+    traps:
+      - {cmd: "rbd mirror image resync rbd/db01", fa: "کپی کامل از صفر؛ تا daemon نباشد کاری نمی‌کند و بعد هم بی‌دلیل سنگین است.", en: "A full copy from scratch; does nothing without the daemon and is needlessly heavy after."}
+      - {cmd: "rbd mirror pool disable rbd", fa: "آینه‌سازی را کامل خاموش می‌کند.", en: "Turns mirroring off completely."}
+    title:
+      fa: "آینه‌ای که دیگر نشان نمی‌دهد"
+      en: "The mirror stopped reflecting"
+    story:
+      fa: "ساعت ۰۶:۱۰ است. گزارش روزانه‌ی DR می‌گوید تصویرهای سایت پشتیبان ۹ ساعت عقب‌اند. اگر امروز سایت اصلی بیفتد، ۹ ساعت داده از دست می‌رود."
+      en: "It's 06:10. The daily DR report says the images at the backup site are 9 hours behind. If the main site fails today, 9 hours of data are lost."
+    story_ref: {ref: "02-block-device-rbd#sec-02-6-6", fa: "فصل ۲ · بررسی وضعیت همگام‌سازی", en: "Chapter 2 · Checking the synchronisation status"}
+    complaints:
+      - {who: "dr", fa: "تیم DR: RPO ما ۱۵ دقیقه است، نه ۹ ساعت.", en: "DR team: our RPO is 15 minutes, not 9 hours."}
+      - {who: "audit", fa: "ممیزی: گزارش DR امروز قرمز است.", en: "Audit: today's DR report is red."}
+    hints:
+      - fa: "`daemon health: ERROR` یعنی مشکل از خود daemon است، نه تصویرها."
+        en: "`daemon health: ERROR` points at the daemon itself, not the images."
+        ref: "02-block-device-rbd#sec-02-6-6"
+        ref_t: {fa: "فصل ۲ · بررسی وضعیت همگام‌سازی", en: "Chapter 2 · Checking the synchronisation status"}
+      - fa: "rbd-mirror در سایت مقصد اجرا می‌شود و تصویرها را می‌کشد."
+        en: "rbd-mirror runs at the destination site and pulls the images."
+        ref: "02-block-device-rbd#sec-02-6-3"
+        ref_t: {fa: "فصل ۲ · استقرار rbd-mirror", en: "Chapter 2 · Deploying rbd-mirror"}
+      - fa: "`ceph orch daemon start rbd-mirror.node1.qhvzra` در site-b."
+        en: "`ceph orch daemon start rbd-mirror.node1.qhvzra` on site-b."
+        ref: "18-disaster-recovery#sec-18-4-1"
+        ref_t: {fa: "فصل ۱۸ · ساختار daemon", en: "Chapter 18 · Daemon structure"}
+    debrief:
+      fa: "آینه‌سازی بی‌صدا از کار می‌افتد مگر اینکه وضعیتش پایش شود. عقب‌ماندگی آینه را مثل یک هشدار تولیدی پایش کن، نه یک گزارش روزانه."
+      en: "Mirroring fails silently unless its status is monitored. Alert on mirror lag like a production alert, not a daily report."
