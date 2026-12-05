@@ -340,6 +340,18 @@ practice:
   rbd_watcher:
     fa: {n: "ایمیج در حال استفاده", d: "یک ایمیج RBD که باید حذف شود هنوز watcher دارد."}
     en: {n: "Image still watched", d: "An RBD image to delete still has a watcher."}
+  osd_imbalance:
+    fa: {n: "دیسک نامتوازن", d: "یک OSD خیلی پرتر از بقیه است و هشدار nearfull داده."}
+    en: {n: "Uneven disk", d: "One OSD is far fuller than the rest and warns nearfull."}
+  ratios_out_of_order:
+    fa: {n: "نسبت‌های پرشدن", d: "آستانه‌های nearfull، backfillfull و full ترتیب درستی ندارند."}
+    en: {n: "Fill ratios", d: "The nearfull, backfillfull and full thresholds are out of order."}
+  device_class_wrong:
+    fa: {n: "کلاس دستگاه", d: "چند OSD کلاس اشتباهی دارند و یک قاعده‌ی CRUSH جایی برای PGهایش پیدا نمی‌کند."}
+    en: {n: "Device class", d: "Some OSDs carry the wrong class and a CRUSH rule finds nowhere to put its PGs."}
+  crush_weight_zero:
+    fa: {n: "وزن CRUSH صفر", d: "OSDهای تازه بالا هستند ولی هیچ داده‌ای نمی‌گیرند."}
+    en: {n: "Zero CRUSH weight", d: "New OSDs are up but take no data."}
 
 levels:
   - id: 1
@@ -2064,3 +2076,349 @@ levels:
     debrief:
       fa: "«خاموش کردن پایگاه داده» با «جدا کردن دیسک» فرق دارد. blocklist ابزار درستی برای کلاینت مرده یا ناپاسخ‌گوست، نه برای کلاینت زنده‌ای که می‌شود با آن حرف زد."
       en: "Shutting the database down is not unmapping its disk. Blocklisting is for a dead or unresponsive client, not for a live one you can simply talk to."
+
+  - id: 31
+    rank: 6
+    time: 480
+    record: 140
+    par: 4
+    host: node1
+    clock: "16:45"
+    cluster:
+      fsid: f8803193-e3f6-40fb-8d3c-84e8d625df35
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 15620, app: rbd, stored_gib: 60.6}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 139
+    faults:
+      - {type: osd_imbalance, osd: 4, pct: 86.4, avg: 61}
+      - {type: balancer_off}
+    diagnose: ["ceph osd df", "ceph balancer status"]
+    root_cause: ["ceph health detail"]
+    fix: ["ceph balancer mode upmap", "ceph balancer on"]
+    traps:
+      - {cmd: "ceph osd set-nearfull-ratio 0.95", fa: "هشدار را دیر می‌کند و مرز را با full یکی می‌کند.", en: "Delays the warning and sets it equal to full."}
+      - {cmd: "ceph osd out 4", fa: "داده‌ی یک دیسک را روی بقیه می‌ریزد؛ بقیه هم پرتر می‌شوند.", en: "Pours one disk's data onto the others; they fill up too."}
+    title:
+      fa: "یک دیسک لب‌پر"
+      en: "One disk at the brim"
+    story:
+      fa: "ساعت ۱۶:۴۵ است، گروهبان دوم. کلاستر هنوز ۴۰٪ جای خالی دارد، ولی یک OSD به مرز nearfull رسیده و تیم ظرفیت نگران است."
+      en: "It's 16:45, Staff Sergeant. The cluster still has 40% free, yet one OSD reached nearfull and the capacity team is worried."
+    story_ref: {ref: "07-cluster-operations#sec-07-7-2", fa: "فصل ۷ · ظرفیت «قابل استفاده» واقعی", en: "Chapter 7 · The real \"usable\" capacity"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: داشبورد می‌گوید ۴۰٪ خالی، هشدار می‌گوید پر. کدام درست است؟", en: "Capacity: the dashboard says 40% free, the alert says full. Which is right?"}
+      - {who: "on-call", fa: "مدیر شیفت: پیش از رسیدن به backfillfull حلش کن.", en: "Shift lead: fix it before it reaches backfillfull."}
+    hints:
+      - fa: "`ceph osd df` ستون VAR و PGS را ببین؛ مشکل توزیع است نه ظرفیت."
+        en: "Look at the VAR and PGS columns of `ceph osd df`; it is distribution, not capacity."
+        ref: "07-cluster-operations#sec-07-7-2"
+        ref_t: {fa: "فصل ۷ · ظرفیت «قابل استفاده» واقعی", en: "Chapter 7 · The real \"usable\" capacity"}
+      - fa: "MAX AVAIL را پرترین OSD تعیین می‌کند."
+        en: "MAX AVAIL is set by the fullest OSD."
+        ref: "07-cluster-operations#sec-07-9-4"
+        ref_t: {fa: "فصل ۷ · MAX AVAIL در ceph df", en: "Chapter 7 · MAX AVAIL in ceph df"}
+      - fa: "`ceph balancer mode upmap` و `ceph balancer on`."
+        en: "`ceph balancer mode upmap` and `ceph balancer on`."
+        ref: "07-cluster-operations#sec-07-7-3"
+        ref_t: {fa: "فصل ۷ · balancer", en: "Chapter 7 · The balancer"}
+    debrief:
+      fa: "در Ceph پرترین OSD ظرفیت واقعی را تعیین می‌کند. balancer با upmap چند PG را جابه‌جا می‌کند تا همه هم‌سطح شوند و MAX AVAIL بالا می‌رود."
+      en: "In Ceph the fullest OSD sets the real capacity. The upmap balancer moves a few PGs until all are level, and MAX AVAIL goes up."
+
+  - id: 32
+    rank: 6
+    time: 480
+    record: 140
+    par: 4
+    host: node1
+    clock: "11:50"
+    cluster:
+      fsid: e02c8cb1-c688-4531-952a-921725cab3cf
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 149
+    faults:
+      - {type: ratios_out_of_order, nearfull: 0.9, backfillfull: 0.85, full: 0.95}
+    diagnose: ["ceph health detail", "ceph osd dump"]
+    root_cause: ["ceph osd df"]
+    fix: ["ceph osd set-nearfull-ratio 0.85", "ceph osd set-backfillfull-ratio 0.90"]
+    traps:
+      - {cmd: "ceph osd set-full-ratio 0.99", fa: "دیسک تا ته پر می‌شود و BlueStore ممکن است از کار بیفتد.", en: "Lets disks fill to the end; BlueStore may fail."}
+      - {cmd: "ceph osd set-backfillfull-ratio 0.96", fa: "از full بالاتر؛ ترتیب دوباره می‌شکند.", en: "Above full; the order breaks again."}
+    title:
+      fa: "نسبت‌های درهم"
+      en: "Ratios out of order"
+    story:
+      fa: "ساعت ۱۱:۵۰ است. یک همکار برای «ساکت کردن» هشدار nearfull، نسبتش را بالا برده. حالا هشدار تازه‌ای آمده."
+      en: "It's 11:50. A colleague raised the nearfull ratio to 'quiet' its warning. Now a new warning has appeared."
+    story_ref: {ref: "07-cluster-operations#sec-07-7-1", fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: چرا HEALTH_ERR؟ ما فقط یک عدد را عوض کردیم!", en: "Shift lead: why HEALTH_ERR? We only changed one number!"}
+      - {who: "audit", fa: "ممیزی: تغییر بدون بازبینی روی تولید.", en: "Audit: an unreviewed change in production."}
+    hints:
+      - fa: "سه نسبت ترتیب مشخصی دارند؛ پیام می‌گوید کدام جابه‌جا شده."
+        en: "The three ratios have a fixed order; the message says which pair swapped."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+      - fa: "`ceph osd dump | grep ratio` هر سه را نشان می‌دهد."
+        en: "`ceph osd dump | grep ratio` shows all three."
+        ref: "01-introduction-and-first-cluster#sec-01-5-4"
+        ref_t: {fa: "فصل ۱ · ظرفیت و نسبت پر شدن", en: "Chapter 1 · Capacity and fill ratios"}
+      - fa: "`ceph osd set-nearfull-ratio 0.85` و `ceph osd set-backfillfull-ratio 0.90`."
+        en: "`ceph osd set-nearfull-ratio 0.85` and `ceph osd set-backfillfull-ratio 0.90`."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    debrief:
+      fa: "nearfull هشدار زودهنگام است، backfillfull جلوی پر کردن OSD با backfill را می‌گیرد و full نوشتن را متوقف می‌کند. جابه‌جا کردن ترتیب یعنی هشدار بعد از ترمز."
+      en: "nearfull is the early warning, backfillfull stops backfill into an OSD, full stops writes. Swapping them means the warning comes after the brake."
+
+  - id: 33
+    rank: 6
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "13:10"
+    cluster:
+      fsid: 74f0f1c6-e06c-4df6-84b1-f5aa12b4ae6c
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 6], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3, 7]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5, 8]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 4, name: fast, pgs: 8, size: 3, min_size: 2, objects: 0, app: rbd, rule: ssd-rule}
+      rules:
+        - {name: ssd-rule, class: ssd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 151
+    faults:
+      - {type: device_class_wrong, osds: [6, 7, 8], actual: ssd, reported: hdd, pool: fast, rule: ssd-rule}
+    diagnose: ["ceph health detail", "ceph osd crush class ls", "ceph osd tree"]
+    root_cause: ["ceph osd crush rule dump ssd-rule"]
+    fix: ["ceph osd crush rm-device-class osd.6 osd.7 osd.8", "ceph osd crush set-device-class ssd osd.6 osd.7 osd.8"]
+    traps:
+      - {cmd: "ceph osd pool set fast crush_rule replicated_rule", fa: "pool سریع را روی HDDها می‌برد؛ سرعتی که خریدی هدر می‌رود.", en: "Puts the fast pool on HDDs; the speed you bought is wasted."}
+      - {cmd: "ceph osd crush set-device-class ssd osd.6 osd.7 osd.8", by_model: true, fa: "بدون rm-device-class قبلی رد می‌شود.", en: "Refused without an rm-device-class first."}
+    title:
+      fa: "SSDهایی که خودشان را HDD می‌دانند"
+      en: "SSDs that think they are HDDs"
+    story:
+      fa: "ساعت ۱۳:۱۰ است. سه دیسک NVMe تازه نصب شده و pool `fast` برای پایگاه داده ساخته شده، ولی هیچ PGی در آن فعال نمی‌شود."
+      en: "It's 13:10. Three new NVMe disks were installed and pool `fast` was created for the database, but none of its PGs becomes active."
+    story_ref: {ref: "17-troubleshooting#sec-17-5", fa: "فصل ۱۷ · وضعیت‌های PG", en: "Chapter 17 · PG states"}
+    complaints:
+      - {who: "dba", fa: "DBA: پایگاه داده‌ی تازه روی fast اصلاً نمی‌نویسد.", en: "DBA: the new database cannot write to fast at all."}
+      - {who: "purchasing", fa: "خرید: سه NVMe گران خریدیم؛ کار می‌کنند یا نه؟", en: "Purchasing: we bought three pricey NVMe; do they work?"}
+    hints:
+      - fa: "PG با `last acting []` یعنی CRUSH هیچ OSDی برایش پیدا نکرده."
+        en: "A PG with `last acting []` means CRUSH found no OSD for it."
+        ref: "17-troubleshooting#sec-17-5"
+        ref_t: {fa: "فصل ۱۷ · وضعیت‌های PG", en: "Chapter 17 · PG states"}
+      - fa: "قاعده کلاس `ssd` می‌خواهد؛ `ceph osd crush class ls` چه کلاس‌هایی دارد؟"
+        en: "The rule wants class `ssd`; which classes does `ceph osd crush class ls` show?"
+        ref: "08-under-the-hood#sec-08-3-5"
+        ref_t: {fa: "فصل ۸ · کلاس دستگاه و shadow tree", en: "Chapter 8 · Device classes and the shadow tree"}
+      - fa: "کلاس قدیمی را بردار و `ssd` بگذار."
+        en: "Remove the old class and set `ssd`."
+        ref: "08-under-the-hood#sec-08-10-1"
+        ref_t: {fa: "فصل ۸ · نسخه‌ی اصلی روی SSD، رونوشت‌ها روی HDD: الگو و دام", en: "Chapter 8 · Primary on SSD, replicas on HDD: pattern and pitfall"}
+    debrief:
+      fa: "کلاس دستگاه از پرچم rotational کرنل می‌آید و پشت RAID یا مجازی‌سازی اغلب اشتباه است. پس از افزودن دیسک، `ceph osd tree` را با سخت‌افزار واقعی مقایسه کن."
+      en: "The device class comes from the kernel's rotational flag, which is often wrong behind RAID or virtualisation. After adding disks, compare `ceph osd tree` with the real hardware."
+
+  - id: 34
+    rank: 6
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "10:30"
+    cluster:
+      fsid: 361dd65f-e613-4cee-92c4-05edbed4e94b
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 180, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 157
+      config:
+        - {who: osd, key: osd_crush_initial_weight, value: "0.000000"}
+    faults:
+      - {type: crush_weight_zero, osds: [6, 7]}
+    diagnose: ["ceph osd tree", "ceph osd df"]
+    root_cause: ["ceph config dump"]
+    fix: ["ceph osd crush reweight osd.6 0.04880", "ceph osd crush reweight osd.7 0.04880"]
+    traps:
+      - {cmd: "ceph osd reweight 6 1.0", fa: "reweight (وزن override) از قبل ۱ است؛ وزن CRUSH صفر مانده.", en: "The override reweight is already 1; the CRUSH weight is still 0."}
+      - {cmd: "ceph osd crush reweight osd.6 50", fa: "وزن به TiB است؛ ۵۰ یعنی ۵۰ ترابایت و سیل داده به یک دیسک ۵۰ گیگی.", en: "Weight is in TiB; 50 means 50 TiB and a flood into a 50 GiB disk."}
+    title:
+      fa: "دیسک‌های بی‌وزن"
+      en: "Weightless disks"
+    story:
+      fa: "ساعت ۱۰:۳۰ است. `node4` دیروز با دو OSD اضافه شد. هیچ پرچمی گذاشته نشده، ولی دیسک‌های تازه هنوز صفر بایت دارند."
+      en: "It's 10:30. `node4` was added yesterday with two OSDs. No flag is set, yet the new disks still hold zero bytes."
+    story_ref: {ref: "08-under-the-hood#sec-08-3-2", fa: "فصل ۸ · وزن", en: "Chapter 8 · Weight"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: کل کلاستر هنوز ۶ دیسکی حساب می‌شود.", en: "Capacity: the cluster still counts as six disks."}
+      - {who: "on-call", fa: "مدیر شیفت: چرا node4 در درخت صفر است؟", en: "Shift lead: why is node4 zero in the tree?"}
+    hints:
+      - fa: "دو وزن داریم: وزن CRUSH و reweight. کدام صفر است؟"
+        en: "There are two weights: the CRUSH weight and the reweight. Which one is zero?"
+        ref: "08-under-the-hood#sec-08-3-2"
+        ref_t: {fa: "فصل ۸ · وزن", en: "Chapter 8 · Weight"}
+      - fa: "وزن CRUSH معمولاً اندازه‌ی دیسک به TiB است (50 GiB = 0.04880)."
+        en: "The CRUSH weight is usually the disk size in TiB (50 GiB = 0.04880)."
+        ref: "08-under-the-hood#sec-08-7-2"
+        ref_t: {fa: "فصل ۸ · تغییر وزن یک OSD", en: "Chapter 8 · Changing an OSD's weight"}
+      - fa: "`ceph osd crush reweight osd.6 0.04880` و همین برای osd.7."
+        en: "`ceph osd crush reweight osd.6 0.04880` and the same for osd.7."
+        ref: "07-cluster-operations#sec-07-4-2"
+        ref_t: {fa: "فصل ۷ · افزودن گره و OSD", en: "Chapter 7 · Adding a node and OSDs"}
+    debrief:
+      fa: "وزن اولیه‌ی صفر روش خوبی برای افزودن کنترل‌شده است، به شرطی که مرحله‌ی دوم (دادن وزن، شاید تدریجی) فراموش نشود."
+      en: "A zero initial weight is a good way to add capacity under control, as long as the second step (giving the weight, maybe in stages) is not forgotten."
+
+  - id: 35
+    rank: 6
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "09:40"
+    cluster:
+      fsid: 3b19aabe-ed01-4b0f-b857-f2bc330d2a9d
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 128, size: 3, min_size: 2, objects: 1220, app: rbd}
+        - {id: 3, name: backups, pgs: 127, size: 3, min_size: 2, objects: 960, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 163
+    faults:
+      - {type: config_set, who: osd, key: osd_scrub_begin_hour, value: 3}
+      - {type: config_set, who: osd, key: osd_scrub_end_hour, value: 4}
+      - {type: scrub_overdue, days: 13, pgs: 118}
+    diagnose: ["ceph health detail", "ceph config dump"]
+    root_cause: ["ceph pg dump pgs"]
+    fix: ["ceph config rm osd osd_scrub_begin_hour", "ceph config rm osd osd_scrub_end_hour"]
+    traps:
+      - {cmd: "ceph config set osd osd_max_scrubs 10", fa: "ده scrub هم‌زمان روی هر OSD کاربران را خفه می‌کند.", en: "Ten concurrent scrubs per OSD choke the users."}
+      - {cmd: "ceph config set osd osd_deep_scrub_interval 2419200", fa: "فقط هشدار را عقب می‌اندازد.", en: "Only pushes the warning back."}
+    title:
+      fa: "پنجره‌ای که خیلی تنگ است"
+      en: "A window too narrow"
+    story:
+      fa: "ساعت ۰۹:۴۰ است. هیچ پرچمی گذاشته نشده، ولی تعداد PGهای scrub‌نشده هر روز بیشتر می‌شود."
+      en: "It's 09:40. No flag is set, yet the number of unscrubbed PGs grows every day."
+    story_ref: {ref: "17-troubleshooting#sec-17-7-3", fa: "فصل ۱۷ · زمان scrub بعدی", en: "Chapter 17 · When is the next scrub?"}
+    complaints:
+      - {who: "integrity", fa: "سلامت داده: هر روز عقب‌تر می‌افتیم.", en: "Data integrity: we fall further behind every day."}
+      - {who: "web-app", fa: "وب: لطفاً scrub را در ساعت کاری روشن نکنید.", en: "Web: please do not scrub during office hours."}
+    hints:
+      - fa: "پرچمی نیست؛ پس تنظیمی زمان scrub را محدود کرده."
+        en: "No flag; so a setting limits when scrubs may run."
+        ref: "17-troubleshooting#sec-17-7-3"
+        ref_t: {fa: "فصل ۱۷ · زمان scrub بعدی", en: "Chapter 17 · When is the next scrub?"}
+      - fa: "`osd_scrub_begin_hour` و `osd_scrub_end_hour` پنجره را تعیین می‌کنند."
+        en: "`osd_scrub_begin_hour` and `osd_scrub_end_hour` define the window."
+        ref: "07-cluster-operations#sec-07-10-5"
+        ref_t: {fa: "فصل ۷ · scrub", en: "Chapter 7 · Scrub"}
+      - fa: "پنجره را باز کن (`config rm`) یا دست‌کم چند ساعت کن."
+        en: "Open the window (`config rm`) or make it several hours."
+        ref: "19-operations-maintenance#sec-19-11"
+        ref_t: {fa: "فصل ۱۹ · کارهای دوره‌ای", en: "Chapter 19 · Periodic tasks"}
+    debrief:
+      fa: "زمان‌بندی scrub با تعداد PGها و اندازه‌ی داده رابطه دارد. پنجره‌ی تنگ همان اثر پرچم noscrub را دارد، فقط آهسته‌تر و پنهان‌تر."
+      en: "Scrub scheduling has to match the number of PGs and the data size. Too narrow a window has the same effect as noscrub, only slower and better hidden."
+
+  - id: 36
+    rank: 6
+    time: 540
+    record: 160
+    par: 4
+    host: node1
+    clock: "08:20"
+    cluster:
+      fsid: ddc3c7b8-592d-41c6-b52d-fd1532c09a36
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      seed: 167
+      rgw: {service: s3, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+    faults:
+      - {type: daemon_failed, daemon: rgw.s3.node2.kqzvhm}
+      - {type: host_port_taken, host: node2, port: 80, by: nginx}
+    diagnose: ["ceph health detail", "ceph orch ps --daemon-type rgw", "ceph log last cephadm"]
+    root_cause: ["ssh node2 ss", "ssh node2 netstat"]
+    fix: ["ssh node2 sudo systemctl disable --now nginx", "ceph orch daemon restart rgw.s3.node2.kqzvhm"]
+    traps:
+      - {cmd: "ceph orch daemon restart rgw.s3.node2.kqzvhm", by_model: true, fa: "تا پورت آزاد نشده، دوباره شکست می‌خورد.", en: "Fails again while the port is taken."}
+      - {cmd: "ceph orch apply rgw s3 --placement=node3", fa: "ظرفیت درگاه را نصف می‌کند.", en: "Halves the gateway capacity."}
+    title:
+      fa: "میهمان ناخوانده روی پورت ۸۰"
+      en: "An uninvited guest on port 80"
+    story:
+      fa: "ساعت ۰۸:۲۰ است. RGW روی `node2` مدام از کار می‌افتد. دیشب تیم وب برای «یک صفحه‌ی ساده‌ی وضعیت» nginx را روی همان میزبان نصب کرده."
+      en: "It's 08:20. The RGW on `node2` keeps failing. Last night the web team installed nginx on that host for 'a simple status page'."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-12-2", fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    complaints:
+      - {who: "shop", fa: "فروشگاه: یکی‌درمیان ۵۰۲ می‌گیریم.", en: "Shop: every other request is a 502."}
+      - {who: "web", fa: "تیم وب: صفحه‌ی وضعیت ما را خاموش نکنید! (می‌شود پورتش را عوض کرد.)", en: "Web team: don't kill our status page! (Its port can move.)"}
+    hints:
+      - fa: "لاگ cephadm علت شکست daemon را می‌گوید."
+        en: "The cephadm log says why the daemon fails."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+      - fa: "چه کسی روی پورت ۸۰ گوش می‌دهد؟ `ss -ltnp`."
+        en: "Who listens on port 80? `ss -ltnp`."
+        ref: "04-object-storage-rgw#sec-04-3-2"
+        ref_t: {fa: "فصل ۴ · load balancer با سرویس ingress", en: "Chapter 4 · A load balancer with the ingress service"}
+      - fa: "nginx را خاموش کن یا پورتش را عوض کن، بعد RGW را ری‌استارت کن."
+        en: "Stop nginx or move its port, then restart the RGW."
+        ref: "04-object-storage-rgw#sec-04-3-1"
+        ref_t: {fa: "فصل ۴ · استقرار با cephadm", en: "Chapter 4 · Deploying with cephadm"}
+    debrief:
+      fa: "میزبان‌های Ceph را با سرویس‌های دیگر شریک نکن، یا دست‌کم پورت‌هایش را رزرو کن. علت ریشه‌ای بیرون از Ceph بود."
+      en: "Do not share Ceph hosts with other services, or at least reserve their ports. The root cause was outside Ceph."
