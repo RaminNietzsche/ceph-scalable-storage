@@ -152,6 +152,7 @@ strings:
     lost_journal_reset: "ژورنال MDS را پاک کردی؛ هر تغییری که هنوز در ژورنال بود از دست رفت."
     lost_container_storage: "انبار کانتینرهای node3 را پاک کردی؛ دیمن‌های روی آن میزبان مردند و ایمیجی برای بالا آمدن ندارند."
     lost_pool_purged: "همه‌ی اشیای استخر داده‌ی RGW را پاک کردی؛ داده‌ی زنده‌ی مشتری‌ها هم رفت."
+    lost_mon_store_deleted: "فایل‌های پایگاه داده‌ی MON را پاک کردی؛ این MON دیگر بدون بازسازی بالا نمی‌آید."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -254,6 +255,7 @@ strings:
     lost_journal_reset: "You reset the MDS journal; every change still in it is gone."
     lost_container_storage: "You deleted the container storage on node3; the daemons on that host died and have no image to start from."
     lost_pool_purged: "You purged every object in the RGW data pool; the live customer data went with the garbage."
+    lost_mon_store_deleted: "You deleted files from the MON's database; this MON will not start again without a rebuild."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -503,6 +505,18 @@ practice:
   host_down:
     fa: {n: "میزبان خاموش", d: "یک میزبان برق ندارد؛ با میزبانی که در نگهداری مانده، EC زیر min_size رفته است."}
     en: {n: "Host down", d: "A host has no power; with another left in maintenance, an EC pool fell below min_size."}
+  mon_disk_crit:
+    fa: {n: "MONهای خاموش‌شده", d: "یک لاگ اشکال‌زدایی /var را پر کرد و MONها پیش از پر شدن دیسک خودشان را خاموش کردند."}
+    en: {n: "MONs that shut down", d: "A debug log filled /var and the MONs shut themselves down before the disk was full."}
+  mgr_caps_broken:
+    fa: {n: "مدیر بی‌اجازه", d: "کلید MGRها فقط mon allow r دارد و هیچ مدیری فعال نیست."}
+    en: {n: "Manager without rights", d: "The MGR keys only have mon 'allow r' and no manager is active."}
+  pg_num_too_high:
+    fa: {n: "یک رقم اضافه", d: "pg_num استخر به‌اشتباه ۱۰۲۴ شده و autoscale خاموش است."}
+    en: {n: "One digit too many", d: "A pool pg_num went to 1024 by mistake and autoscale is off."}
+  client_blocklisted:
+    fa: {n: "کلاینت در لیست سیاه", d: "MDS یک کلاینت هسته را بیرون کرد و نشانی‌اش را در blocklist گذاشت."}
+    en: {n: "Blocklisted client", d: "The MDS evicted a kernel client and blocklisted its address."}
 
 levels:
   - id: 1
@@ -5370,3 +5384,359 @@ levels:
     debrief:
       fa: "EC 4+2 دو shard را بدون از دست دادن داده تحمل می‌کند، ولی برای نوشتن یک shard ذخیره می‌خواهد. یک maintenance فراموش‌شده حاشیه را خورده بود."
       en: "EC 4+2 survives two lost shards without losing data, but keeps one spare shard to accept writes. A forgotten maintenance had eaten the margin."
+
+  - id: 85
+    rank: 15
+    time: 1020
+    record: 310
+    par: 8
+    host: node1
+    clock: "05:10"
+    cluster:
+      fsid: 6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 461
+      down_for: 1500
+    faults:
+      - {type: mon_disk_crit, mons: [node1, node2], avail_pct: 1.2, others: [[node3, 62]]}
+      - {type: config_set, who: mon, key: debug_mon, value: "20/20"}
+    diagnose: ["ssh node1 df -h /var", "ssh node1 du -sh /var/log/ceph/6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28/*", "ssh node1 cephadm ls"]
+    root_cause: ["ssh node1 journalctl -u ceph-6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28@mon.node1"]
+    fix: ["ssh node1 sudo truncate -s 0 /var/log/ceph/6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28/ceph-mon.node1.log", "ssh node2 sudo truncate -s 0 /var/log/ceph/6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28/ceph-mon.node2.log", "ssh node1 sudo cephadm unit --name mon.node1 start", "ssh node2 sudo cephadm unit --name mon.node2 start", "ceph config rm mon debug_mon"]
+    traps:
+      - {cmd: "ssh node1 sudo rm /var/lib/ceph/6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28/mon.node1/store.db/000123.sst", fa: "پایگاه داده‌ی MON را خراب می‌کند؛ فضای اشتباهی را آزاد کرده‌ای.", en: "Corrupts the MON database; you freed the wrong space."}
+      - {cmd: "ssh node3 sudo ceph-mon -i node3 --extract-monmap /tmp/monmap", fa: "بازسازی monmap دور node3 تنها دو MON سالم را دور می‌اندازد؛ دیسک آن‌ها فقط جا می‌خواهد.", en: "Rebuilding the monmap around node3 alone throws away two healthy MONs; their disks only need space."}
+    title:
+      fa: "MONهایی که از ترس پر شدن خوابیدند"
+      en: "Monitors that shut down before the disk filled"
+    story:
+      fa: "ساعت ۰۵:۱۰ بامداد است. هیچ دستور `ceph` جواب نمی‌دهد. دو روز پیش کسی سطح لاگ MON را برای عیب‌یابی بالا برده بود."
+      en: "It's 05:10 AM. No `ceph` command answers. Two days ago someone raised the MON log level for debugging."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "all", fa: "همه: هیچ‌چیز نوشته نمی‌شود.", en: "Everyone: nothing can be written."}
+      - {who: "on-call", fa: "مدیر شیفت: دستور ceph هم جواب نمی‌دهد؛ از کجا شروع کنیم؟", en: "Shift lead: even ceph doesn't answer; where do we start?"}
+    hints:
+      - fa: "وقتی `ceph` جواب نمی‌دهد، به میزبان‌ها برو: فضای `/var` و لاگ MON."
+        en: "When `ceph` doesn't answer, go to the hosts: `/var` space and the MON log."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "لاگ را کوتاه کن، نه پایگاه داده را."
+        en: "Shrink the log, not the database."
+        ref: "20-monitoring#sec-20-9"
+        ref_t: {fa: "فصل ۲۰ · log و رویدادها", en: "Chapter 20 · Logs and events"}
+      - fa: "MONها را با `cephadm unit ... start` بالا بیاور و سپس `debug_mon` را حذف کن."
+        en: "Start the MONs with `cephadm unit ... start`, then remove `debug_mon`."
+        ref: "07-cluster-operations#sec-07-2-3"
+        ref_t: {fa: "فصل ۷ · systemd در پشت صحنه", en: "Chapter 7 · systemd behind the scenes"}
+    debrief:
+      fa: "MON برای حفظ پایگاه داده‌اش پیش از پر شدن دیسک خاموش می‌شود. سطح لاگ بالا ابزار کوتاه‌مدت است؛ همیشه با زمان برگشت."
+      en: "A MON shuts down before the disk fills to protect its database. High log levels are a short-term tool, always with a revert time."
+
+  - id: 86
+    rank: 15
+    time: 1020
+    record: 310
+    par: 6
+    host: node1
+    clock: "13:30"
+    cluster:
+      fsid: e1b47c93-2f60-4d8a-95c3-7a0e2d6b1f84
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, mgr: kxqzpa}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], mgr: wbtnlo}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 463
+      down_for: 1500
+    faults:
+      - {type: mgr_caps_broken, daemons: [mgr.node1.kxqzpa, mgr.node2.wbtnlo]}
+    diagnose: ["ceph -s", "ceph auth get mgr.node1.kxqzpa", "ceph auth get mgr.node2.wbtnlo"]
+    root_cause: ["ssh node1 cephadm logs --name mgr.node1.kxqzpa"]
+    fix: ["ceph auth caps mgr.node1.kxqzpa mon 'profile mgr' osd 'allow *' mds 'allow *'", "ceph auth caps mgr.node2.wbtnlo mon 'profile mgr' osd 'allow *' mds 'allow *'", "ssh node1 sudo cephadm unit --name mgr.node1.kxqzpa restart", "ssh node2 sudo cephadm unit --name mgr.node2.wbtnlo restart"]
+    traps:
+      - {cmd: "ceph orch daemon restart mgr.node1.kxqzpa", fa: "orchestrator خودش در MGR است؛ وقتی MGRی نیست، جواب نمی‌دهد.", en: "The orchestrator lives in the MGR; with no MGR it doesn't answer."}
+      - {cmd: "ceph auth caps mgr.node1.kxqzpa mon 'allow *' osd 'allow *' mds 'allow *' mgr 'allow *'", fa: "کار می‌کند ولی بیش از لازم مجوز می‌دهد؛ دلیل همان ممیزی امنیتی است.", en: "Works, but grants more than needed, exactly what the security audit was about."}
+    title:
+      fa: "MGRی که مجوزش را باخت"
+      en: "A manager that lost its permissions"
+    story:
+      fa: "ساعت ۱۳:۳۰ است. داشبورد و Prometheus هر دو خاموش‌اند. تیم امنیت صبح امروز «مجوزهای اضافه» را از کلیدها حذف کرده."
+      en: "It's 13:30. The dashboard and Prometheus are both dark. The security team removed 'extra permissions' from the keys this morning."
+    story_ref: {ref: "08-under-the-hood#sec-08-8-1", fa: "فصل ۸ · cephx", en: "Chapter 8 · cephx"}
+    complaints:
+      - {who: "noc", fa: "NOC: نمودارها از ۴۱ دقیقه پیش خالی‌اند.", en: "NOC: graphs are blank for 41 minutes."}
+      - {who: "security", fa: "امنیت: ما فقط مجوزهای اضافه را برداشتیم.", en: "Security: we only removed extra permissions."}
+    hints:
+      - fa: "`no active mgr` به‌علاوه‌ی تغییر امروز روی کلیدها؛ caps MGR را ببین."
+        en: "`no active mgr` plus today's key change; check the MGR caps."
+        ref: "08-under-the-hood#sec-08-8-1"
+        ref_t: {fa: "فصل ۸ · cephx", en: "Chapter 8 · cephx"}
+      - fa: "MGR به `profile mgr` روی mon نیاز دارد."
+        en: "A MGR needs `profile mgr` on mon."
+        ref: "08-under-the-hood#sec-08-8-2"
+        ref_t: {fa: "فصل ۸ · کاربران و capabilityها", en: "Chapter 8 · Users and capabilities"}
+      - fa: "بدون MGR، cephadm را از خود میزبان صدا بزن: `cephadm unit --name mgr... restart`."
+        en: "Without a MGR, call cephadm on the host itself: `cephadm unit --name mgr... restart`."
+        ref: "07-cluster-operations#sec-07-2-3"
+        ref_t: {fa: "فصل ۷ · systemd در پشت صحنه", en: "Chapter 7 · systemd behind the scenes"}
+    debrief:
+      fa: "کمینه‌سازی مجوز درست است، ولی برای daemonها profileهای آماده وجود دارد. وقتی MGR نیست، orchestrator هم نیست و باید مستقیم به میزبان رفت."
+      en: "Least privilege is right, but daemons have ready-made profiles. With no MGR there is no orchestrator, and you must go to the host directly."
+
+  - id: 87
+    rank: 15
+    time: 1020
+    record: 310
+    par: 4
+    host: node1
+    clock: "11:00"
+    cluster:
+      fsid: 4f8a2d61-c39e-4b70-8d15-0e6b9a3c7f52
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 1024, size: 3, min_size: 2, objects: 4096, app: rbd, stored_gib: 16}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 467
+      down_for: 900
+    faults:
+      - {type: pg_num_too_high, pool: rbd, from: 32, to: 1024}
+    diagnose: ["ceph health detail", "ceph osd pool ls detail", "ceph osd pool autoscale-status"]
+    root_cause: ["ceph osd df"]
+    fix: ["ceph osd pool set rbd pg_num 64", "ceph osd pool set rbd pg_autoscale_mode on"]
+    traps:
+      - {cmd: "ceph config set global mon_max_pg_per_osd 1000", fa: "هشدار را خاموش می‌کند و حافظه‌ی OSD را قربانی.", en: "Silences the warning at the cost of OSD memory."}
+      - {cmd: "ceph osd pool delete rbd rbd --yes-i-really-really-mean-it", fa: "پاک کردن داده برای درست کردن یک عدد.", en: "Deleting data to fix a number."}
+    title:
+      fa: "یک صفر اضافه در pg_num"
+      en: "One extra digit in pg_num"
+    story:
+      fa: "ساعت ۱۱:۰۰ است. یکی از همکاران می‌خواست pg_num را دو برابر کند و ۱۰۲۴ تایپ کرد. حالا کلاستر کوچک ما زیر بار تقسیم PGها کند شده."
+      en: "It's 11:00. A colleague meant to double pg_num and typed 1024. Now our small cluster is slow under PG splitting."
+    story_ref: {ref: "19-operations-maintenance#sec-19-8-2", fa: "فصل ۱۹ · دو برابر کردن pg_num: نیمی از داده جابه‌جا می‌شود", en: "Chapter 19 · Doubling pg_num: half the data moves"}
+    complaints:
+      - {who: "vm", fa: "VMها: کندی شدید از ساعت ۱۰:۴۰.", en: "VMs: heavy slowness since 10:40."}
+      - {who: "colleague", fa: "همکار: آیا می‌شود برگرداند؟ مگر PG را می‌شود کم کرد؟", en: "Colleague: can it be undone? Can PGs be reduced at all?"}
+    hints:
+      - fa: "`pg_num_target` را با مقدار فعلی pg_num مقایسه کن."
+        en: "Compare `pg_num_target` with the current pg_num."
+        ref: "19-operations-maintenance#sec-19-8-2"
+        ref_t: {fa: "فصل ۱۹ · دو برابر کردن pg_num: نیمی از داده جابه‌جا می‌شود", en: "Chapter 19 · Doubling pg_num: half the data moves"}
+      - fa: "از Nautilus به بعد PGها ادغام هم می‌شوند."
+        en: "Since Nautilus PGs can be merged too."
+        ref: "19-operations-maintenance#sec-19-7-1"
+        ref_t: {fa: "فصل ۱۹ · گرد کردن به توان دو و آستانه‌ی ۳ برابری", en: "Chapter 19 · Rounding to a power of two and the 3x threshold"}
+      - fa: "هدف را ۶۴ بگذار و autoscale را روشن کن."
+        en: "Set the target to 64 and turn autoscale on."
+        ref: "07-cluster-operations#sec-07-7-4"
+        ref_t: {fa: "فصل ۷ · مقیاس‌دهی خودکار PG", en: "Chapter 7 · Automatic PG scaling"}
+    debrief:
+      fa: "pg_num در Ceph جدید تدریجی است و برگشت‌پذیر. هدف را اصلاح کن و بگذار ادغام انجام شود؛ autoscale از تکرار جلوگیری می‌کند."
+      en: "pg_num in modern Ceph is gradual and reversible. Correct the target and let merging happen; autoscale prevents a repeat."
+
+  - id: 88
+    rank: 15
+    time: 1020
+    record: 310
+    par: 5
+    host: node1
+    clock: "07:45"
+    cluster:
+      fsid: a7c30e95-1d4b-4f26-8e73-5b9f2c0a6d18
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 479
+      down_for: 30000
+    faults:
+      - {type: firewall_block, host: node3, ports: [3300, 6789, "6800-7300"]}
+      - {type: mon_out_of_quorum, mon: node3}
+    diagnose: ["ceph health detail", "ceph mon stat", "ceph orch ps --daemon-type mon", "nc -zv 10.0.0.13 3300"]
+    root_cause: ["ssh node3 firewall-cmd --list-all"]
+    fix: ["ssh node3 sudo firewall-cmd --permanent --add-service=ceph-mon", "ssh node3 sudo firewall-cmd --permanent --add-service=ceph", "ssh node3 sudo firewall-cmd --reload"]
+    traps:
+      - {cmd: "ceph orch daemon redeploy mon.node3", fa: "daemon را از نو می‌سازد ولی دیوار آتش همچنان بسته است.", en: "Rebuilds the daemon, but the firewall stays closed."}
+      - {cmd: "ceph mon remove node3", fa: "حد نصاب را به دو MON کاهش می‌دهد؛ یک خرابی دیگر یعنی توقف کامل.", en: "Shrinks quorum to two MONs; one more failure means a full stop."}
+    title:
+      fa: "MONی که زنده است ولی شنیده نمی‌شود"
+      en: "A monitor that is alive but unheard"
+    story:
+      fa: "ساعت ۰۷:۴۵ است. `node3` شب گذشته برای وصله‌ی کرنل ری‌استارت شد. کانتینر MON روی آن بالاست، ولی کلاستر می‌گوید MON از حد نصاب بیرون است."
+      en: "It's 07:45. `node3` rebooted last night for a kernel patch. Its MON container is up, yet the cluster says the MON is out of quorum."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "audit", fa: "ممیزی: بعد از وصله همه‌چیز سبز بود، نه؟", en: "Audit: everything was green after the patch, wasn't it?"}
+      - {who: "on-call", fa: "مدیر شیفت: با دو MON کار می‌کنیم؛ چقدر ریسک داریم؟", en: "Shift lead: we're on two MONs; how much risk is that?"}
+    hints:
+      - fa: "daemon در حال اجرا ولی بیرون از حد نصاب: شبکه را از بیرون آزمایش کن."
+        en: "Daemon running but out of quorum: test the network from outside."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "MON روی 3300 (msgr2) و 6789 (v1) گوش می‌دهد."
+        en: "A MON listens on 3300 (msgr2) and 6789 (v1)."
+        ref: "26-low-msgr2#sec-26-1"
+        ref_t: {fa: "فصل ۲۶ · مقدمه: سیم بین دو daemon", en: "Chapter 26 · Introduction: the wire between two daemons"}
+      - fa: "سرویس‌های ceph-mon و ceph را در firewalld دائمی باز کن."
+        en: "Open the ceph-mon and ceph services permanently in firewalld."
+        ref: "11-deployment#sec-11-6-1"
+        ref_t: {fa: "فصل ۱۱ · فهرست بررسی پیش از استقرار", en: "Chapter 11 · Pre-deployment checklist"}
+    debrief:
+      fa: "«در حال اجرا» با «در دسترس» یکی نیست. پس از هر ری‌استارت، درگاه‌ها را از یک میزبان دیگر آزمایش کن و قاعده‌های دیوار آتش را دائمی ذخیره کن."
+      en: "'Running' is not the same as 'reachable'. After every reboot, test the ports from another host and save firewall rules permanently."
+
+  - id: 89
+    rank: 15
+    time: 1020
+    record: 310
+    par: 5
+    host: node1
+    clock: "16:05"
+    vary: host
+    cluster:
+      fsid: 0d5b8f37-6e21-4a94-b3c8-f2a19e7d4c60
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      rules:
+        - {name: ssd-rule, class: ssd}
+      osd_class: {0: ssd, 1: ssd}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 1318, app: rgw, stored_gib: 4}
+      rgw: {service: s3, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 1296}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      seed: 487
+      down_for: 900
+    faults:
+      - {type: pool_rule_wrong, pool: default.rgw.buckets.index, rule: ssd-rule, want: replicated_rule}
+      - {type: daemon_stopped, daemon: osd.0}
+      - {type: daemon_stopped, daemon: osd.1}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph osd pool get default.rgw.buckets.index crush_rule"]
+    root_cause: ["ceph osd crush rule dump ssd-rule"]
+    fix: ["ceph orch daemon start osd.0", "ceph orch daemon start osd.1", "ceph osd pool set default.rgw.buckets.index crush_rule replicated_rule"]
+    traps:
+      - {cmd: "radosgw-admin bucket reshard --bucket logs --num-shards 101", fa: "reshard روی شاخصی که PGهایش غیرفعال‌اند فقط گیر می‌کند.", en: "Resharding an index whose PGs are inactive just hangs."}
+      - {cmd: "ceph orch restart rgw.s3", fa: "RGW سالم است؛ شاخص در دسترس نیست.", en: "RGW is healthy; the index is unreachable."}
+    title:
+      fa: "شاخصی که همه‌اش روی یک میزبان بود"
+      en: "An index that lived on one host"
+    story:
+      fa: "ساعت ۱۶:۰۵ است. منبع تغذیه‌ی `node1` تعویض شد و میزبان برگشت، ولی S3 هنوز برای فهرست کردن باکت‌ها خطای ۵۰۳ می‌دهد."
+      en: "It's 16:05. `node1`'s power supply was replaced and the host is back, but S3 still returns 503 when listing buckets."
+    story_ref: {ref: "08-under-the-hood#sec-08-3-4", fa: "فصل ۸ · قانون‌ها", en: "Chapter 8 · Rules"}
+    complaints:
+      - {who: "s3", fa: "مشتری S3: ListObjects همیشه ۵۰۳.", en: "S3 customer: ListObjects is always 503."}
+      - {who: "dc", fa: "تیم مرکز داده: ما فقط یک منبع تغذیه را عوض کردیم.", en: "DC team: we only swapped one power supply."}
+    hints:
+      - fa: "PGهای غیرفعال متعلق به کدام pool هستند؟ قاعده‌اش کدام OSDها را مجاز می‌داند؟"
+        en: "Which pool owns the inactive PGs? Which OSDs does its rule allow?"
+        ref: "08-under-the-hood#sec-08-3-4"
+        ref_t: {fa: "فصل ۸ · قانون‌ها", en: "Chapter 8 · Rules"}
+      - fa: "اول OSDها را بالا بیاور تا سرویس برگردد."
+        en: "First start the OSDs to bring service back."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+      - fa: "یک قاعده‌ی کلاس‌محور با failure domain host روی یک میزبان، یعنی یک نقطه‌ی شکست. فعلاً به `replicated_rule` برگرد."
+        en: "A class rule with host failure domain on one host is a single point of failure. Move back to `replicated_rule` for now."
+        ref: "08-under-the-hood#sec-08-10-1"
+        ref_t: {fa: "فصل ۸ · نسخه‌ی اصلی روی SSD، رونوشت‌ها روی HDD: الگو و دام", en: "Chapter 8 · Primary on SSD, replicas on HDD: pattern and pitfall"}
+    debrief:
+      fa: "قاعده‌ی «SSD» درست نوشته شده بود؛ سخت‌افزار برای آن کافی نبود. یک قاعده فقط به اندازه‌ی کم‌تنوع‌ترین کلاس دستگاهش تاب‌آور است."
+      en: "The SSD rule was written correctly; the hardware wasn't enough for it. A rule is only as resilient as its least spread device class."
+
+  - id: 90
+    rank: 15
+    time: 1020
+    record: 310
+    par: 4
+    host: node1
+    clock: "09:35"
+    cluster:
+      fsid: 3e9f6a28-7b05-4c1d-a842-d6c0b3e95f71
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 640, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 96000, app: cephfs, stored_gib: 60}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: tzkqmv}
+        - {fs: cephfs, host: node2, id: lhwbye, standby: true}
+      clients:
+        - {name: render1, addr: "10.0.2.41"}
+      seed: 491
+      down_for: 36000
+    faults:
+      - {type: client_blocklisted, client: render1, addr: "10.0.2.41:0/3829471102"}
+    diagnose: ["ceph health detail", "ceph osd blocklist ls", "ceph tell mds.cephfs:0 client ls"]
+    root_cause: ["ssh render1 dmesg"]
+    fix: ["ssh render1 sudo umount -f /mnt/shared", "ssh render1 sudo mount -t ceph render@.cephfs=/ /mnt/shared -o recover_session=clean"]
+    traps:
+      - {cmd: "ceph config set mds mds_session_blocklist_on_evict false", fa: "کلاینت‌های بیرون‌شده‌ی بعدی می‌توانند با cap کهنه بنویسند و داده را خراب کنند.", en: "Future evicted clients could write with stale caps and corrupt data."}
+      - {cmd: "ceph fs fail cephfs", fa: "همه‌ی کلاینت‌ها برای مشکل یک سرور قطع می‌شوند.", en: "Takes every client down for one server's problem."}
+    title:
+      fa: "کلاینتی که از لیست سیاه برنگشت"
+      en: "A client that never came back from the blocklist"
+    story:
+      fa: "ساعت ۰۹:۳۵ است. سرور رندر `render1` دیشب چند ثانیه شبکه‌اش قطع شد. از آن موقع هر `ls` روی `/mnt/shared` خطای ورودی/خروجی می‌دهد."
+      en: "It's 09:35. Render server `render1` lost network for a few seconds last night. Since then every `ls` on `/mnt/shared` returns an I/O error."
+    story_ref: {ref: "06-cephfs#sec-06-9-2", fa: "فصل ۶ · evict کردن کلاینت", en: "Chapter 6 · Evicting a client"}
+    complaints:
+      - {who: "render", fa: "تیم رندر: فریم‌های دیشب کجاست؟ سرور فقط EIO می‌دهد.", en: "Render team: where are last night's frames? The server only gives EIO."}
+      - {who: "on-call", fa: "مدیر شیفت: باید سرور را ری‌استارت کنیم؟", en: "Shift lead: do we have to reboot the server?"}
+    hints:
+      - fa: "EIO پس از قطعی شبکه: آیا کلاینت در blocklist است؟"
+        en: "EIO after a network blip: is the client blocklisted?"
+        ref: "06-cephfs#sec-06-9-2"
+        ref_t: {fa: "فصل ۶ · evict کردن کلاینت", en: "Chapter 6 · Evicting a client"}
+      - fa: "blocklist برای محافظت از داده است؛ برداشتن آن کافی نیست، جلسه هم باید از نو ساخته شود."
+        en: "The blocklist protects data; removing it isn't enough, the session must be rebuilt."
+        ref: "06-cephfs#sec-06-5-1"
+        ref_t: {fa: "فصل ۶ · capability: قرارداد کش بین MDS و کلاینت", en: "Chapter 6 · Capabilities: the cache contract between MDS and client"}
+      - fa: "unmount اجباری و mount دوباره، یا گزینه‌ی `recover_session=clean`."
+        en: "Force unmount and mount again, or the `recover_session=clean` option."
+        ref: "29-low-kernel-clients#sec-29-8-3"
+        ref_t: {fa: "فصل ۲۹ · تشخیص کندی و نگهداری sessionها", en: "Chapter 29 · Detecting slowness and maintaining sessions"}
+    debrief:
+      fa: "بیرون کردن کلاینت از داده محافظت می‌کند؛ نوشته‌های بافرشده‌ی آن کلاینت از دست می‌روند. `recover_session=clean` این را می‌پذیرد و جلسه را از نو می‌سازد."
+      en: "Evicting a client protects data; that client's buffered writes are lost. `recover_session=clean` accepts this and builds a new session."
