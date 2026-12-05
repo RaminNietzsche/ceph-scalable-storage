@@ -237,7 +237,7 @@
     if (this.tunables === 'jewel' && this.tunablesFrom && hash(seed, 'tun', p.id, i) % 100 < 35) seed = seed + 'j';   // the share of PGs the new tunables map elsewhere
     this.hosts.slice().sort(function (a, b) { return hash(seed, p.id, i, a.name) - hash(seed, p.id, i, b.name); }).forEach(function (h) {
       if (out.length >= p.size || h.root !== (rule.root || 'default')) return;
-      var el = h.osds.filter(function (id) { var o = self.osds[id]; return o && o.inn && o.wt > 0 && (!rule.cls || o.cls === rule.cls) && !(exclude && exclude.indexOf(id) >= 0); });
+      var el = h.osds.filter(function (id) { var o = self.osds[id]; return o && o.inn && o.wt > 0 && (!rule.cls || o.cls === rule.cls) && !(exclude && exclude.indexOf(id) >= 0) && self.keepsPg(o); });
       if (!el.length) return;
       var hx = hash(seed, 'x', p.id, i, h.name); hx = (hx ^ (hx >>> 15)) >>> 0;   // FNV's low bits barely move; fold the high ones in
       out.push(el.length === h.osds.length ? h.osds[hx % h.osds.length] : el[hx % el.length]);
@@ -248,6 +248,8 @@
     if (pin && po && po.inn && po.reweight >= 1 && out.indexOf(pin.from) >= 0 && out.indexOf(pin.to) < 0) out[out.indexOf(pin.from)] = pin.to;
     return out;
   };
+  // the reweight override: at 0 CRUSH gives the OSD no PG at all (as if out); a partial reweight shifts usage through the balancer model (bias) instead
+  Cluster.prototype.keepsPg = function (o) { return o.reweight === undefined || o.reweight > 0; };
   // after an OSD went in or out, or a pool changed size: new targets; PGs whose target differs get remapped and backfill
   Cluster.prototype.remap = function () {
     var self = this;
@@ -905,7 +907,7 @@
   };
   Cluster.prototype.flapLog = function (tDown, tUp) {   // what one flap writes to the cluster log
     var self = this, f = this.flap;
-    f.osds.forEach(function (id, k) {
+    f.osds.filter(function (id) { return self.osds[id]; }).forEach(function (id, k) {
       var host = self.osds[id].host, other = Object.keys(self.osds).map(Number).filter(function (x) { return self.osds[x].host !== host; })[0];
       self.addLog(tDown + k, self.leaderLog, 'INF', 'osd.' + id + ' failed (root=default,host=' + host + ') (2 reporters from different host after ' + (20 + (hash(id, tDown) % 9000) / 1000).toFixed(6) + ' >= grace 20.000000)');
       self.addLog(tDown + k + 1, 'osd.' + id + ' (osd.' + id + ')', 'WRN', 'Monitor daemon marked osd.' + id + ' down, but it is still running');
@@ -918,10 +920,23 @@
   Cluster.prototype.blockLv = function (id) { return 'osd-block-' + ('00000000' + hash(this.fsid, 'lv', id).toString(16)).slice(-8) + '-6a1d-4e0f-b2c7-' + ('000000000000' + hash(id, 'lvs').toString(16)).slice(-12); };
   Cluster.prototype.iptBad = function (h) { return !!h && !!h.ipt && h.ipt.some(function (r) { return /^-A INPUT -s \S+ -j (DROP|REJECT)/.test(r); }); };
   Cluster.prototype.libOld = function (h) { var v = String((h.job && h.job.ver) || h.lib || '20.2.5').split('.').map(Number); return v[0] < 16 || (v[0] === 16 && v[1] === 2 && v[2] < 1); };
+  // the copies an OSD held are gone (purged, removed or destroyed): its PGs drop it from the acting set; a PG left with no copy at all lost its data
+  Cluster.prototype.dropCopies = function (id) {
+    var self = this;
+    this.pgs.forEach(function (pg) {
+      var k = pg.acting.indexOf(id);
+      if (k < 0) return;
+      pg.acting.splice(k, 1); pg.moved = 0;
+      if (!pg.acting.length && pg.objects && !self.lost) { self.lost = 'data_destroyed'; self.addLog(self.t, self.leaderLog, 'ERR', 'pg ' + pg.id + ' has no copy left: osd.' + id + ' held the last one'); }
+      self.addMissing(pg, 0);
+    });
+    Object.keys(this.pins).forEach(function (k) { if (self.pins[k].to === id || self.pins[k].from === id) delete self.pins[k]; });
+  };
   Cluster.prototype.purgeOsd = function (id) {
     var o = this.osds[id], h = this.host(o.host), d = this.daemon('osd.' + id);
     if (d) this.daemons.splice(this.daemons.indexOf(d), 1);
     if (h) h.osds.splice(h.osds.indexOf(id), 1);
+    this.dropCopies(id);
     delete this.osds[id]; delete this.osdFlags['osd.' + id];
     this.epoch++; this.remap();
     this.addLog(this.t, this.leaderLog, 'INF', 'osd.' + id + ' purged');
@@ -937,7 +952,7 @@
   Cluster.prototype.flapping = function () {
     var f = this.flap, self = this;
     if (!f) return false;
-    var hs = f.osds.map(function (id) { return self.host(self.osds[id].host); });
+    var hs = f.osds.filter(function (id) { return self.osds[id]; }).map(function (id) { return self.host(self.osds[id].host); });
     return hs.some(function (h) { return self.mtuBad(h) || self.iptBad(h); }) && !this.flags.nodown && this.cfgNum('osd_heartbeat_grace', 'osd') < 60;
   };
   Cluster.prototype.client = function (name) { return this.clients.filter(function (h) { return h.name === name || h.addr === name; })[0]; };
@@ -1067,7 +1082,7 @@
   };
   Cluster.prototype.backfillLeft = function (pg) { return pg.up.some(function (id) { return pg.acting.indexOf(id) < 0; }); };   // a CRUSH target that has no copy yet
   Cluster.prototype.pgActive = function (pg) {   // can it serve client IO (the same rule as the 'active' bit of pgBits, without building the state)
-    if (!pg.acting.length || pg.ecLost || (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) || this.fwPeering(pg)) return false;
+    if (!pg.acting.length || pg.ecLost || (pg.blockedBy !== undefined && !(this.osds[pg.blockedBy] || {}).up) || this.fwPeering(pg)) return false;
     var up = this.upCount(pg); return up > 0 && up >= pg.pool.min;
   };
   Cluster.prototype.canBackfill = function (pg) {
@@ -1249,14 +1264,14 @@
     if (this.flap) {
       var fp = this.flap, ph = ((s - fp.phase) % fp.period + fp.period) % fp.period;
       if (this.flapping() && ph === 0) {
-        fp.osds.forEach(function (id) { var o = self.osds[id]; if (o.up) { o.up = false; o.since = s; self.epoch++; } });
+        fp.osds.forEach(function (id) { var o = self.osds[id]; if (o && o.up) { o.up = false; o.since = s; self.epoch++; } });
         this.flapLog(s, s + fp.down); fp.n++;
         this.at(fp.down, function () { fp.osds.forEach(function (id) { self.osdBoot(id); }); });
       }
-      if (!this.flapping() && this.flags.nodown !== true) fp.osds.forEach(function (id) { if (!self.osds[id].up && !self.events.some(function (e) { return e.boot === id; })) { var ev = { at: self.t + 3, fn: function () { self.osdBoot(id); }, boot: id }; self.events.push(ev); } });
+      if (!this.flapping() && this.flags.nodown !== true) fp.osds.forEach(function (id) { if (self.osds[id] && !self.osds[id].up && !self.events.some(function (e) { return e.boot === id; })) { var ev = { at: self.t + 3, fn: function () { self.osdBoot(id); }, boot: id }; self.events.push(ev); } });
     }
     this.pgs.forEach(function (pg) {   // the OSD with the newest copy is back: the object is found and recovered
-      if (pg.unfound && self.osds[pg.unfound.osd].up) {
+      if (pg.unfound && self.osds[pg.unfound.osd] && self.osds[pg.unfound.osd].up) {
         self.addLog(s, 'osd.' + pg.acting[0] + ' (osd.' + pg.acting[0] + ')', 'INF', pg.id + ' found 1 unfound object on osd.' + pg.unfound.osd);
         pg.unfound = null; self.addMissing(pg, 1);
       }
@@ -1285,7 +1300,7 @@
   };
   Cluster.prototype.upCount = function (pg) {   // replicas on OSDs that are up
     var self = this;
-    return pg.acting.filter(function (id) { return self.osds[id].up; }).length;
+    return pg.acting.filter(function (id) { return self.osds[id] && self.osds[id].up; }).length;
   };
 
   Cluster.prototype.fwPeering = function (pg) {   // some acting OSDs sit behind a firewall that drops the OSD ports
@@ -1350,7 +1365,7 @@
     var up = this.upCount(pg), size = pg.pool.size, st = [], remapped = !sameSet(pg.up, pg.acting), left = this.backfillLeft(pg);
     if (!pg.acting.length) return 'unknown';   // CRUSH found no OSD for it: it never peered
     if (pg.ecLost) return 'incomplete';
-    if (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) return pg.incompl ? 'incomplete' : 'down';
+    if (pg.blockedBy !== undefined && !(this.osds[pg.blockedBy] || {}).up) return pg.incompl ? 'incomplete' : 'down';
     if (this.fwPeering(pg)) return 'peering';
     if (up === 0) return 'stale+' + (size === 1 ? 'active+clean' : 'undersized+degraded+peered');
     if (up >= pg.pool.min) st.push('active'); else st.push('undersized', 'degraded', 'peered');
@@ -1372,7 +1387,7 @@
   Cluster.prototype.addMissing = function (pg, n) { pg.missing = Math.min(pg.objects * pg.pool.size, (pg.missing || 0) + Math.max(0, n)); };
   Cluster.prototype.pgDegraded = function (pg) {   // degraded object copies of this PG
     if (pg.pool.size === 1 && !this.upCount(pg)) return 0;   // stale: the MONs only remember it clean
-    if (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) return 0;   // down: it never peered, nothing is counted
+    if (pg.blockedBy !== undefined && !(this.osds[pg.blockedBy] || {}).up) return 0;   // down: it never peered, nothing is counted
     if (pg.ecLost) return 0;
     var up = Math.min(this.upCount(pg), pg.pool.size);   // copies that are not there, plus the copies the live replicas still lack
     return Math.min(pg.objects * pg.pool.size, pg.objects * (pg.pool.size - up) + Math.min(pg.missing, pg.objects * up));
@@ -1429,6 +1444,7 @@
     if (d.type === 'osd' && this.osds[+d.name.split('.')[1]] && this.osds[+d.name.split('.')[1]].bsc && this.osds[+d.name.split('.')[1]].walBad) return 'bluestore(/var/lib/ceph/osd/ceph-' + d.name.split('.')[1] + ') _verify_csum bad crc32c/0x1000 checksum at blob offset 0x0\n** ERROR: osd init failed: (5) Input/output error';
     if (d.type === 'osd' && this.osds[+d.name.split('.')[1]] && this.osds[+d.name.split('.')[1]].enospc && !this.osds[+d.name.split('.')[1]].enospc.expanded) return 'bluefs _allocate unable to allocate 0x400000 on bdev 1, allocator name block, allocator type hybrid\nceph_abort_msg("bluefs enospc")';
     if (d.type === 'osd' && this.osds[+d.name.split('.')[1]] && this.osds[+d.name.split('.')[1]].walBad) return 'rocksdb: [db/db_impl/db_impl_open.cc:2106] DB::Open() failed: Corruption: truncated record body\n** ERROR: osd init failed: (5) Input/output error';
+    if (d.type === 'osd' && !this.osds[+d.name.split('.')[1]]) return 'auth: unable to find a keyring on /var/lib/ceph/osd/ceph-' + d.name.split('.')[1] + '/keyring: (2) No such file or directory\n** ERROR: osd init failed: (2) No such file or directory';   // purged: no key, no OSD map entry
     if (d.type === 'osd' && this.osds[+d.name.split('.')[1]].dead) return 'bluestore(/var/lib/ceph/osd/ceph-' + d.name.split('.')[1] + ') _read_bdev_label failed to open /var/lib/ceph/osd/ceph-' + d.name.split('.')[1] + '/block: (6) No such device or address';
     if ((d.type === 'osd' || d.type === 'mon') && h && Math.abs((h.skew || 0) - this.tref()) > 300 && this.fault('cephx_ticket_expired', function (f) { return f.host === h.name; })) return 'monclient(hunting): authenticate timed out after 300\nfailed to fetch mon config (--no-mon-config to skip)';
     if (d.type === 'mon' && h && h.vfs && this.varPct(h) < this.cfgNum('mon_data_avail_crit', 'mon'))
@@ -1646,7 +1662,7 @@
     var npools = this.pools.filter(function (p) { return self.pgs.some(function (pg) { return pg.pool === p && pg.acting.some(function (id) { return hot.indexOf(id) >= 0; }); }) && !self.pgs.some(function (pg) { return pg.pool === p && pg.acting.some(function (id) { return lvl.full.indexOf(id) >= 0; }); }); });
     var bfull = lvl.full.length + lvl.backfillfull.length > 0;
     if (npools.length) add(bfull ? 'POOL_BACKFILLFULL' : 'POOL_NEARFULL', 'WRN', npools.length + ' pool(s) ' + (bfull ? 'backfillfull' : 'nearfull'), npools.map(function (p) { return "pool '" + p.name + "' is " + (bfull ? 'backfillfull' : 'nearfull'); }));
-    if (this.cfgNum('mon_osd_down_out_interval', 'mon') === 0) add('OSD_NO_DOWN_OUT_INTERVAL', 'WRN', 'mon_osd_down_out_interval is 0', ["this has the same effect as the 'noout' flag"]);
+    if (this.cfgNum('mon_osd_down_out_interval', 'mon') === 0 && this.cfg('mon_warn_on_osd_down_out_interval_zero', 'mon') !== 'false') add('OSD_NO_DOWN_OUT_INTERVAL', 'WRN', 'mon_osd_down_out_interval is 0', ["this has the same effect as the 'noout' flag"]);
     var s = this.stats(), pgDetail = function (pred, word) {
       return self.pgs.filter(pred).map(function (pg) {
         var st = self.pgState(pg), acting = pg.acting.filter(function (id) { return self.osds[id].up; });
@@ -1700,6 +1716,9 @@
   // is the fault fixed for real (not only hidden from ceph health)?
   Cluster.prototype.resolved = function (f) {
     var self = this, p;
+    var gone = f.type !== 'crush_orphan' && f.type !== 'host_lost';   // faults whose fix removes the OSD are judged by their own rule
+    if (gone && f.osd !== undefined && f.osd !== null && typeof f.osd !== 'object' && !this.osds[f.osd]) return false;
+    if (gone && Array.isArray(f.osds) && f.osds.some(function (id) { return typeof id === 'number' && !self.osds[id]; })) return false;   // the OSD the fault is about was removed: it can not be put right any more
     switch (f.type) {
       case 'pool_app_missing': return this.pool(f.pool).app === (f.app || 'rbd');
       case 'osd_backfillfull': return this.osdPct(f.osd) < this.ratios.nearfull * 100 && this.ratios.backfillfull <= 0.9 + 1e-9 && this.ratiosOk() && this.osds[f.osd].inn;
@@ -1887,7 +1906,7 @@
   };
   Cluster.prototype.osdBoot = function (id) {
     var o = this.osds[id], d = this.daemon('osd.' + id);
-    if (!d || d.state !== 'running' || o.up) return;
+    if (!o || !d || d.state !== 'running' || o.up || (o.destroyed && !o.fresh)) return;   // a destroyed OSD has no key left to boot with
     if (this.flags.noup || !this.host(o.host).net) return;
     var gone = this.t - (o.since !== undefined ? o.since : -DAY);
     o.up = true; o.since = this.t; this.epoch++;
@@ -2833,7 +2852,7 @@
               peering_blocked_by: [], peering_blocked_by_detail: [{ detail: 'peering_blocked_by_history_les_bound' }] },
             { name: 'Started', enter_time: this.iso(-600, 117801, 'Z') }], agent_state: {} }), cls: 'read' };
       }
-      if (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) {
+      if (pg.blockedBy !== undefined && !(this.osds[pg.blockedBy] || {}).up) {
         var bo = pg.blockedBy, lo = this.osds[bo];
         return { out: json({ snap_trimq: '[]', snap_trimq_len: 0, state: pg.incompl ? 'incomplete' : 'down', epoch: this.epoch, up: pg.up.filter(function (x) { return self.osds[x].up; }), acting: live, info: { pgid: pg.id, last_update: '214\'' + (6100 + hash(pg.id) % 900), last_complete: '214\'' + (6100 + hash(pg.id) % 900),
           history: { epoch_created: 41, same_interval_since: this.epoch - 2, last_epoch_started: this.epoch - 9, last_epoch_clean: this.epoch - 14 } },
@@ -3081,7 +3100,8 @@
           else {
             o.up = false; o.since = self.t; self.epoch++; lines.push('marked down osd.' + id + '. '); cls = 'wrong';
             self.at(4, function () {
-              if (self.daemon('osd.' + id).state !== 'running' || self.osds[id].up) return;
+              var dd = self.daemon('osd.' + id);
+              if (!dd || !self.osds[id] || dd.state !== 'running' || self.osds[id].up) return;
               var who = 'osd.' + id + ' (osd.' + id + ')';
               self.addLog(self.t, who, 'WRN', 'Monitor daemon marked osd.' + id + ' down, but it is still running');
               self.addLog(self.t, who, 'DBG', 'map e' + (self.epoch + 1) + ' wrongly marked me down at e' + self.epoch);
@@ -3205,7 +3225,29 @@
       if (a[1] === 'purge' && a.indexOf('--yes-i-really-mean-it') >= 0) {
         var pq0 = this.osds[pid], ph0 = this.host(pq0.host), pneed = this.pgs.some(function (pg) { return pg.acting.indexOf(pid) >= 0 || pg.up.indexOf(pid) >= 0; }), pb0 = this.allResolved();
         this.purgeOsd(pid);
-        return { out: 'purged osd.' + pid, cls: pneed || !(ph0 && ph0.lost) ? 'wrong' : !pb0 && this.allResolved() ? 'fix' : 'noop', mut: true };
+        var pcls = pneed || !(ph0 && ph0.lost) ? 'wrong' : !pb0 && this.allResolved() ? 'fix' : 'noop';
+        if (pcls === 'wrong' && pneed && !this.lost) this.lost = 'osd_removed';   // a disk that still held copies is gone for good
+        return { out: 'purged osd.' + pid, cls: pcls, mut: true };
+      }
+      var held = this.pgs.some(function (pg) { return pg.acting.indexOf(pid) >= 0; });
+      if (a[1] === 'rm') {   // out of the OSD map; the CRUSH entry stays behind (OSD_ORPHAN) and the copies on it are gone for the cluster
+        var rq = this.osds[pid], rh = this.host(rq.host), rd = this.daemon('osd.' + pid);
+        if (rd) this.daemons.splice(this.daemons.indexOf(rd), 1);
+        if (rh) rh.osds.splice(rh.osds.indexOf(pid), 1);
+        this.dropCopies(pid);
+        this.ghosts.push({ id: pid, host: rq.host, wt: rq.wt, crush: true, osdmap: false });
+        delete this.osds[pid]; delete this.osdFlags['osd.' + pid];
+        this.epoch++; this.remap();
+        if (held && !this.lost) this.lost = 'osd_removed';
+        return { out: 'removed osd.' + pid, cls: 'wrong', mut: true };
+      }
+      if (a[1] === 'destroy' && a.indexOf('--yes-i-really-mean-it') >= 0) {   // keeps the id and the CRUSH entry for a replacement disk; the data and the key are gone
+        var dq = this.osds[pid];
+        if (dq.destroyed) return { out: 'destroyed osd.' + pid, cls: 'noop', mut: true };
+        dq.destroyed = true; dq.inn = false; this.dropCopies(pid); this.epoch++; this.remap();
+        var dcls = held || !this.fault('osd_dead', function (f) { return f.osd === pid; }) ? 'wrong' : 'noop';
+        if (dcls === 'wrong' && held && !this.lost) this.lost = 'osd_removed';
+        return { out: 'destroyed osd.' + pid, cls: dcls, mut: true };
       }
       return err('Error EPERM: Are you SURE?  This will mean real, permanent data loss, as well as cephx key and crush map entries for osd.' + pid + '.  Pass --yes-i-really-mean-it if you really do.');
     }
@@ -3276,6 +3318,13 @@
         this.pgs.forEach(function (pg) {   // new replicas join the acting set at once and recover; dropped ones go away
           if (pg.pool !== p) return;
           var add = pg.up.filter(function (id) { return pg.acting.indexOf(id) < 0; });
+          if (n < old) {   // fewer copies: the PG keeps live copies it already has (CRUSH targets first) instead of a target that is down
+            var live = function (id) { return self.osds[id] && self.osds[id].up; }, had = pg.acting;
+            var keep = pg.up.filter(function (id) { return had.indexOf(id) >= 0 && live(id); }).concat(had.filter(function (id) { return pg.up.indexOf(id) < 0 && live(id); }));
+            pg.acting = (keep.length ? keep : had).slice(0, n); pg.moved = 0;
+            pg.missing = Math.min(pg.missing, pg.objects * n);
+            return;
+          }
           pg.acting = pg.up.slice(); pg.moved = 0;
           self.addMissing(pg, pg.objects * add.length);
         });
@@ -3287,8 +3336,11 @@
       if (v === 'min_size') {
         if (p.ec && !(n >= p.ec.k && n <= p.size)) return err('Error EINVAL: pool min_size must be between ' + p.ec.k + ' and size, which is set to ' + p.size);
         if (!(n >= 1 && n <= p.size)) return err('Error EINVAL: pool min_size must be between 1 and size, which is set to ' + p.size);
+        var actB = this.pgs.filter(function (pg) { return pg.pool === p && self.pgActive(pg); }).length;
         var om = p.min; p.min = n; p.change = this.epoch + 1; this.epoch++;
+        var stops = this.pgs.filter(function (pg) { return pg.pool === p && self.pgActive(pg); }).length < actB || (n > om && n >= p.size && p.size > 1 && !p.ec);
         var fm = this.fault('pool_size', function (f) { return f.pool === p.name; });
+        if (stops && !(fm && fm.max_min !== undefined && n <= fm.max_min)) return { out: 'set pool ' + p.id + ' min_size to ' + n, cls: 'wrong', mut: true };
         var lowers = fm && fm.max_min !== undefined && om > fm.max_min && n <= fm.max_min && n >= (fm.want_min || 2);   // a min_size equal to size blocks I/O on any failure
         return { out: 'set pool ' + p.id + ' min_size to ' + n, cls: lowers || (fm && n > om && (fm.max_min === undefined || n <= fm.max_min)) ? 'fix' : n < om || (fm && fm.max_min !== undefined && n > fm.max_min) ? 'wrong' : 'noop', mut: true };
       }
@@ -3555,7 +3607,9 @@
       if (a[2] === 'mon_data_avail_crit' && +v < 5 && this.fault('mon_disk_crit')) return { out: '', cls: 'wrong', mut: true };
       if (a[2] === 'osd_snap_trim_sleep' && this.strim && this.strim.q > 0) return { out: '', cls: +v <= 0 ? 'wrong' : +v < 10 ? (this.flags.nosnaptrim ? 'noop' : 'fix') : 'noop', mut: true };
       if (oomB !== null) return { out: '', cls: +v > 2 * 4294967296 && !/\/host:/.test(a[1]) ? 'wrong' : !oomB && this.oomFits() ? 'fix' : oomB && !this.oomFits() ? 'wrong' : 'noop', mut: true };
-      return { out: '', cls: this.configCls(before, beforeAll), mut: true };
+      var ccls = this.configCls(before, beforeAll);
+      if (ccls === 'noop' && ((a[2] === 'mon_osd_down_out_interval' && +v <= 0) || (/^mon_warn_on_/.test(a[2]) && v === 'false'))) ccls = 'wrong';
+      return { out: '', cls: ccls, mut: true };
     }
     if ((a[0] === 'rm' || a[0] === 'remove') && a.length === 3 && a[2] === 'cluster_network' && this.fault('iptables_drop')) { this.config = this.config.filter(function (e) { return e.key !== 'cluster_network'; }); return { out: '', cls: 'wrong', mut: true }; }
     if ((a[0] === 'rm' || a[0] === 'remove') && a.length === 3) {
@@ -3896,6 +3950,7 @@
             return;
           }
           oh.osds.splice(oh.osds.indexOf(id), 1);
+          self.dropCopies(id);
           delete self.osds[id]; delete self.osdFlags['osd.' + id];
           self.epoch++; self.lost = 'osd_removed';
           self.addLog(self.t, 'mgr.' + self.activeMgr.slice(4), 'INF', 'Removing osd.' + id + ' from the cluster');
