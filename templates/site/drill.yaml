@@ -150,6 +150,8 @@ strings:
     lost_writes_lost: "نوشته‌هایی که فقط آن OSD داشت برای همیشه کنار گذاشته شد."
     lost_live_demoted: "تصویر زنده‌ی سایت دوم را demote کردی؛ حالا هیچ سایتی primary نیست و داده‌های بعد از قطعی در خطرند."
     lost_journal_reset: "ژورنال MDS را پاک کردی؛ هر تغییری که هنوز در ژورنال بود از دست رفت."
+    lost_container_storage: "انبار کانتینرهای node3 را پاک کردی؛ دیمن‌های روی آن میزبان مردند و ایمیجی برای بالا آمدن ندارند."
+    lost_pool_purged: "همه‌ی اشیای استخر داده‌ی RGW را پاک کردی؛ داده‌ی زنده‌ی مشتری‌ها هم رفت."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -250,6 +252,8 @@ strings:
     lost_writes_lost: "Writes that only that OSD held were thrown away for good."
     lost_live_demoted: "You demoted the live image on the second site; no site is primary now and the writes since the outage are at risk."
     lost_journal_reset: "You reset the MDS journal; every change still in it is gone."
+    lost_container_storage: "You deleted the container storage on node3; the daemons on that host died and have no image to start from."
+    lost_pool_purged: "You purged every object in the RGW data pool; the live customer data went with the garbage."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -481,6 +485,24 @@ practice:
   mds_damaged:
     fa: {n: "رتبه‌ی آسیب‌دیده", d: "MDS نتوانست فراداده‌ی یک رتبه را بخواند و آن را damaged کرد."}
     en: {n: "Damaged rank", d: "The MDS could not read the metadata of a rank and marked it damaged."}
+  upgrade_blocked_ok_to_stop:
+    fa: {n: "ارتقای محتاط", d: "ارتقا به OSDها رسیده و هیچ‌کدام را نمی‌تواند بی‌خطر متوقف کند."}
+    en: {n: "Cautious upgrade", d: "The upgrade reached the OSDs and cannot stop any of them safely."}
+  upgrade_redeploy_failed:
+    fa: {n: "ارتقای نیمه‌کاره", d: "cephadm نتوانست ایمیج تازه را روی یک میزبان بکشد و ارتقا متوقف شد."}
+    en: {n: "Half-done upgrade", d: "cephadm could not pull the new image on one host and the upgrade paused."}
+  osd_oom:
+    fa: {n: "OSDهای پرخور", d: "هدف حافظه‌ی OSDهای یک میزبان روی هم از RAM آن بیشتر است و هسته یکی‌یکی می‌کشدشان."}
+    en: {n: "Hungry OSDs", d: "The OSD memory targets on a host add up to more than its RAM and the kernel kills them one by one."}
+  bluefs_spillover:
+    fa: {n: "سرریز BlueFS", d: "RocksDB از دستگاه DB سریع بیرون زده و روی دیسک کند نوشته می‌شود."}
+    en: {n: "BlueFS spillover", d: "RocksDB outgrew the fast DB device and spills onto the slow disk."}
+  rgw_gc_disabled:
+    fa: {n: "زباله‌ی مانده", d: "جمع‌آوری زباله‌ی RGW خاموش است و فضای اشیای پاک‌شده آزاد نمی‌شود."}
+    en: {n: "Garbage left behind", d: "RGW garbage collection is off and deleted objects keep their space."}
+  host_down:
+    fa: {n: "میزبان خاموش", d: "یک میزبان برق ندارد؛ با میزبانی که در نگهداری مانده، EC زیر min_size رفته است."}
+    en: {n: "Host down", d: "A host has no power; with another left in maintenance, an EC pool fell below min_size."}
 
 levels:
   - id: 1
@@ -4992,3 +5014,359 @@ levels:
     debrief:
       fa: "MDS آسیب را از RADOS به ارث می‌برد. ابزارهای خطرناک CephFS آخرین چاره‌اند؛ اول لایه‌ی زیرین را سالم کن."
       en: "The MDS inherited the damage from RADOS. The dangerous CephFS tools are a last resort; heal the layer below first."
+
+  - id: 79
+    rank: 14
+    time: 960
+    record: 290
+    par: 3
+    host: node1
+    clock: "23:15"
+    cluster:
+      fsid: 5b1e8c37-9d42-4a06-b7f3-2c8e0a6d4f19
+      version: "20.2.4"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+        - {id: 3, name: metrics, pgs: 16, size: 2, min_size: 2, objects: 480, app: rbd, stored_gib: 2}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 431
+      down_for: 3600
+    faults:
+      - {type: upgrade_blocked_ok_to_stop, want: "20.2.5"}
+      - {type: pool_size, pool: metrics, size: 2, min_size: 2}
+    diagnose: ["ceph orch upgrade status", "ceph log last cephadm", "ceph osd ok-to-stop 0"]
+    root_cause: ["ceph osd pool ls detail"]
+    fix: ["ceph osd pool set metrics size 3"]
+    traps:
+      - {cmd: "ceph osd pool set metrics min_size 1", fa: "ارتقا رد می‌شود ولی نوشتن‌ها در طول ارتقا تک‌نسخه‌ای‌اند.", en: "The upgrade passes, but writes during it are single-copy."}
+      - {cmd: "ceph orch daemon redeploy osd.0 quay.io/ceph/ceph:v20.2.5", fa: "دور زدن بررسی ایمنی؛ ۱۶ PG قطع می‌شوند.", en: "Bypasses the safety check; 16 PGs go offline."}
+    title:
+      fa: "ارتقایی که جرئت توقف ندارد"
+      en: "An upgrade afraid to stop anything"
+    story:
+      fa: "ساعت ۲۳:۱۵ است، سرگرد. ارتقا MONها و MGRها را رد کرده ولی یک ساعت است روی اولین OSD ایستاده. cephadm می‌گوید توقف آن امن نیست."
+      en: "It's 23:15, Major. The upgrade got past the MONs and MGRs but has been stuck on the first OSD for an hour. cephadm says stopping it is unsafe."
+    story_ref: {ref: "11-deployment#sec-11-8-4", fa: "فصل ۱۱ · چند OSD را می‌توان هم‌زمان خاموش کرد؟", en: "Chapter 11 · How many OSDs can be stopped at once?"}
+    complaints:
+      - {who: "change", fa: "مدیریت تغییر: یک ساعت تا پایان پنجره.", en: "Change management: one hour left in the window."}
+      - {who: "metrics", fa: "تیم پایش: pool ما فقط داده‌ی پایش است، مهم نیست... (هست).", en: "Metrics team: our pool is only monitoring data, it doesn't matter... (it does)."}
+    hints:
+      - fa: "`ceph osd ok-to-stop` همان بررسی cephadm را نشان می‌دهد."
+        en: "`ceph osd ok-to-stop` runs the same check as cephadm."
+        ref: "11-deployment#sec-11-8-4"
+        ref_t: {fa: "فصل ۱۱ · چند OSD را می‌توان هم‌زمان خاموش کرد؟", en: "Chapter 11 · How many OSDs can be stopped at once?"}
+      - fa: "کدام pool با یک OSD کمتر از min_size می‌افتد؟"
+        en: "Which pool drops below min_size with one OSD fewer?"
+        ref: "08-under-the-hood#sec-08-9-3"
+        ref_t: {fa: "فصل ۸ · min_size و size", en: "Chapter 8 · min_size and size"}
+      - fa: "`ceph osd pool set metrics size 3`؛ پس از backfill ارتقا خودش ادامه می‌دهد."
+        en: "`ceph osd pool set metrics size 3`; after backfill the upgrade carries on by itself."
+        ref: "19-operations-maintenance#sec-19-2-1"
+        ref_t: {fa: "فصل ۱۹ · ارتقای مرحله‌ای", en: "Chapter 19 · Staggered upgrades"}
+    debrief:
+      fa: "ارتقای ایمن یعنی هیچ PGی قطع نشود. یک pool با `size 2 / min_size 2` هر کار نگه‌داری را قفل می‌کند؛ گزینه‌ی درست سه نسخه است."
+      en: "A safe upgrade means no PG goes offline. A pool with `size 2 / min_size 2` blocks every maintenance task; three copies is the right choice."
+
+  - id: 80
+    rank: 14
+    time: 960
+    record: 290
+    par: 4
+    host: node1
+    clock: "01:05"
+    cluster:
+      fsid: 0e7a3d58-1c6b-4f92-a4e8-7b2d9f0c5a63
+      version: "20.2.4"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 433
+      down_for: 1800
+    faults:
+      - {type: upgrade_redeploy_failed, host: node3, reason: disk_full, avail_pct: 6, var_gib: 32}
+      - {type: daemon_old_version, daemons: [mon.node3, osd.4, osd.5]}
+    diagnose: ["ceph health detail", "ceph orch upgrade status", "ceph versions", "ssh node3 df -h /var"]
+    root_cause: ["ssh node3 podman images"]
+    fix: ["ssh node3 sudo podman image prune -a -f", "ceph orch upgrade resume"]
+    traps:
+      - {cmd: "ceph orch upgrade stop", fa: "کلاستر با نسخه‌های مختلط می‌ماند؛ مشکل دیسک حل نمی‌شود.", en: "Leaves the cluster on mixed versions; the disk problem stays."}
+      - {cmd: "ssh node3 sudo rm -rf /var/lib/containers/storage", fa: "لایه‌ها و ایمیج‌های زیر کانتینرهای در حال اجرا را هم پاک می‌کند؛ دیمن‌های node3 می‌میرند.", en: "Deletes the layers under the running containers too; the daemons on node3 die."}
+    title:
+      fa: "ارتقایی که وسط راه ماند"
+      en: "An upgrade stuck halfway"
+    story:
+      fa: "ساعت ۰۱:۰۵ بامداد است. ارتقا دو میزبان را تمام کرده و روی `node3` شکست خورده. حالا کلاستر با دو نسخه کار می‌کند."
+      en: "It's 01:05 AM. The upgrade finished two hosts and failed on `node3`. Now the cluster runs two versions."
+    story_ref: {ref: "19-operations-maintenance#sec-19-2", fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+    complaints:
+      - {who: "change", fa: "مدیریت تغییر: نسخه‌ی مختلط تا صبح؟ نه.", en: "Change management: mixed versions until morning? No."}
+      - {who: "on-call", fa: "مدیر شیفت: آیا برگردانیم؟", en: "Shift lead: should we roll back?"}
+    hints:
+      - fa: "خطای redeploy را تا انتها بخوان: `no space left on device`."
+        en: "Read the redeploy error to the end: `no space left on device`."
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+      - fa: "تصویرهای کانتینر قدیمی روی میزبان‌ها جمع می‌شوند."
+        en: "Old container images pile up on hosts."
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+      - fa: "`podman image prune -a -f` روی node3 و `ceph orch upgrade resume`."
+        en: "`podman image prune -a -f` on node3 and `ceph orch upgrade resume`."
+        ref: "07-cluster-operations#sec-07-6-1"
+        ref_t: {fa: "فصل ۷ · ارتقای مرحله‌ای و محدود", en: "Chapter 7 · Staged and limited upgrades"}
+    debrief:
+      fa: "کلاستر با دو نسخه مجاز است ولی نباید دائمی شود. پیش از هر ارتقا، فضای `/var` و تصویرهای قدیمی همه‌ی میزبان‌ها را بررسی کن."
+      en: "A cluster may run two versions for a while, but not for long. Before every upgrade, check `/var` space and old images on every host."
+
+  - id: 81
+    rank: 14
+    time: 960
+    record: 290
+    par: 4
+    host: node1
+    clock: "04:40"
+    cluster:
+      fsid: c3f91a07-5e28-4d6b-8a1c-e4b70d2f9658
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 2400, app: rbd, stored_gib: 9}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      config:
+        - {who: "osd/host:node2", key: osd_memory_target, value: 17179869184}
+      seed: 439
+      down_for: 900
+    faults:
+      - {type: osd_oom, host: node2, ram_gib: 16}
+    diagnose: ["ceph config dump", "ceph orch ps node2", "ssh node2 dmesg -T"]
+    root_cause: ["ssh node2 free -g"]
+    fix: ["ceph config rm osd/host:node2 osd_memory_target"]
+    traps:
+      - {cmd: "ceph config set osd osd_memory_target 17179869184", fa: "خطا را به همه‌ی میزبان‌ها پخش می‌کند.", en: "Spreads the mistake to every host."}
+      - {cmd: "ssh node2 sudo swapon -a", fa: "OSD روی swap کند و ناپایدار می‌شود؛ حل نیست.", en: "OSDs on swap turn slow and unstable; no fix."}
+    title:
+      fa: "OSDهایی که حافظه را بلعیدند"
+      en: "OSDs that ate the memory"
+    story:
+      fa: "ساعت ۰۴:۴۰ بامداد است. OSDهای `node2` هر چند ساعت یکی‌یکی می‌میرند و برمی‌گردند. dmesg پر از پیام OOM است. هفته‌ی پیش کسی «برای کارایی» تنظیمی را عوض کرده."
+      en: "It's 04:40 AM. The OSDs on `node2` die and come back one by one every few hours. dmesg is full of OOM messages. Last week someone changed a setting 'for performance'."
+    story_ref: {ref: "21-performance-tuning#sec-21-6-1", fa: "فصل ۲۱ · osd_memory_target چگونه اعمال می‌شود؟", en: "Chapter 21 · How is osd_memory_target applied?"}
+    complaints:
+      - {who: "web-app", fa: "وب: هر چند ساعت یک موج کندی داریم.", en: "Web: we get a wave of slowness every few hours."}
+      - {who: "perf", fa: "تیم کارایی: ما فقط حافظه را بیشتر کردیم تا سریع‌تر شود!", en: "Performance team: we only raised memory to make it faster!"}
+    hints:
+      - fa: "OOM یعنی جمع حافظه‌ی پروسه‌ها از RAM بیشتر است؛ سهم هر OSD چقدر است؟"
+        en: "OOM means the processes together exceed RAM; what is each OSD's share?"
+        ref: "21-performance-tuning#sec-21-6-1"
+        ref_t: {fa: "فصل ۲۱ · osd_memory_target چگونه اعمال می‌شود؟", en: "Chapter 21 · How is osd_memory_target applied?"}
+      - fa: "تنظیم با mask میزبان در `config dump` دیده می‌شود."
+        en: "A host-masked setting shows in `config dump`."
+        ref: "21-performance-tuning#sec-21-7-2"
+        ref_t: {fa: "فصل ۲۱ · سهم حافظه‌ی هر OSD در cephadm", en: "Chapter 21 · Each OSD's memory share in cephadm"}
+      - fa: "مقدار را بردار؛ autotune در cephadm چند ثانیه بعد سهم هر OSD را برای میزبان می‌نویسد و OSDها آن را زنده می‌گیرند."
+        en: "Remove the value; cephadm's autotune writes each OSD's share for the host a few seconds later and the OSDs pick it up live."
+        ref: "19-operations-maintenance#sec-19-9"
+        ref_t: {fa: "فصل ۱۹ · مدیریت پیکربندی", en: "Chapter 19 · Configuration management"}
+    debrief:
+      fa: "`osd_memory_target` هدف هر OSD است، نه کل میزبان. با autotune، cephadm حافظه‌ی میزبان را میان OSDها تقسیم می‌کند؛ مقدار دستی آن را دور می‌زند."
+      en: "`osd_memory_target` is per OSD, not per host. With autotune, cephadm splits host memory among the OSDs; a manual value bypasses it."
+
+  - id: 82
+    rank: 14
+    time: 960
+    record: 290
+    par: 9
+    host: node1
+    clock: "10:50"
+    vary: host
+    cluster:
+      fsid: 7d26b0e4-a3f1-4c58-9e07-1b5c8d2a6f43
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 443
+      down_for: 600
+    faults:
+      - {type: bluefs_spillover, osd: 2, db_gib: 30, spilled_gib: 4.1}
+    diagnose: ["ceph health detail", "ceph tell osd.2 perf dump bluefs"]
+    root_cause: ["ssh node2 lvs ceph-db"]
+    fix: ["ceph osd add-noout osd.2", "ceph orch daemon stop osd.2", "ssh node2 sudo lvextend -L 90G ceph-db/db-osd2", "ssh node2 sudo cephadm shell --name osd.2 -- ceph-bluestore-tool bluefs-bdev-expand --path /var/lib/ceph/osd/ceph-2", "ssh node2 sudo cephadm shell --name osd.2 -- ceph-bluestore-tool bluefs-bdev-migrate --path /var/lib/ceph/osd/ceph-2 --devs-source /var/lib/ceph/osd/ceph-2/block --dev-target /var/lib/ceph/osd/ceph-2/block.db", "ceph orch daemon start osd.2", "ceph osd rm-noout osd.2"]
+    traps:
+      - {cmd: "ceph config set osd bluestore_warn_on_bluefs_spillover false", fa: "هشدار می‌رود، کندی می‌ماند.", en: "The warning goes, the slowness stays."}
+      - {cmd: "ssh node2 sudo cephadm shell --name osd.2 -- ceph-bluestore-tool bluefs-bdev-expand --path /var/lib/ceph/osd/ceph-2", by_model: true, fa: "ابزار تا وقتی OSD در حال اجراست قفل fsid را نمی‌گیرد؛ اول OSD را زیر noout متوقف کن.", en: "The tool cannot take the fsid lock while the OSD runs; stop the OSD under noout first."}
+    title:
+      fa: "متادیتایی که سرریز شد"
+      en: "Metadata that spilled over"
+    story:
+      fa: "ساعت ۱۰:۵۰ است. `osd.2` از بقیه کندتر است و کلاستر می‌گوید بخشی از RocksDB آن روی دیسک کند نوشته می‌شود. روی NVMe هنوز جای خالی هست."
+      en: "It's 10:50. `osd.2` is slower than the others and the cluster says part of its RocksDB is written to the slow disk. The NVMe still has free space."
+    story_ref: {ref: "12-bluestore#sec-12-4-2", fa: "فصل ۱۲ · اندازه‌ی block.db", en: "Chapter 12 · block.db size"}
+    complaints:
+      - {who: "dba", fa: "DBA: یکی از سه نسخه‌ی ما همیشه آخر می‌رسد.", en: "DBA: one of our three copies always arrives last."}
+      - {who: "on-call", fa: "مدیر شیفت: می‌شود بدون جابه‌جایی داده درستش کرد؟", en: "Shift lead: can we fix it without moving data?"}
+    hints:
+      - fa: "spillover یعنی block.db برای RocksDB کوچک است."
+        en: "Spillover means block.db is too small for RocksDB."
+        ref: "12-bluestore#sec-12-4-2"
+        ref_t: {fa: "فصل ۱۲ · اندازه‌ی block.db", en: "Chapter 12 · block.db size"}
+      - fa: "LV را بزرگ کن و به BlueFS بگو با `bluefs-bdev-expand`."
+        en: "Grow the LV and tell BlueFS with `bluefs-bdev-expand`."
+        ref: "12-bluestore#sec-12-5-3"
+        ref_t: {fa: "فصل ۱۲ · ابزار ceph-bluestore-tool", en: "Chapter 12 · The ceph-bluestore-tool utility"}
+      - fa: "با noout روی همان OSD آن را متوقف کن، LV را بزرگ کن، در cephadm shell --name osd.2 اول bluefs-bdev-expand و بعد bluefs-bdev-migrate را اجرا کن و OSD را راه بینداز."
+        en: "With noout on that OSD, stop it, grow the LV, run bluefs-bdev-expand then bluefs-bdev-migrate in cephadm shell --name osd.2, and start it."
+        ref: "12-bluestore#sec-12-5-2"
+        ref_t: {fa: "فصل ۱۲ · افزودن یا جابه‌جا کردن DB", en: "Chapter 12 · Adding or moving the DB"}
+    debrief:
+      fa: "block.db باید جای سطح‌های RocksDB را داشته باشد. این بار بدون جابه‌جایی داده درست شد: noout برای یک OSD، چند دقیقه توقف، بزرگ کردن LV و برگرداندن فایل‌های BlueFS از دیسک کند به NVMe با bluefs-bdev-migrate (یا یک compact زنده وقتی DB جا دارد)."
+      en: "block.db must fit the RocksDB levels. This was fixed without moving data: a per-OSD noout, a few minutes of downtime, a bigger LV, and the BlueFS files moved back from the slow disk to the NVMe with bluefs-bdev-migrate (or an online compact once the DB has room)."
+
+  - id: 83
+    rank: 14
+    time: 960
+    record: 290
+    par: 5
+    host: node1
+    clock: "18:20"
+    cluster:
+      fsid: 2a8f4c61-0b7e-4d93-b5a2-9e1c7f3d0b84
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      rgw: {service: s3, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      config:
+        - {who: client.rgw, key: rgw_enable_gc_threads, value: "false"}
+      seed: 449
+      down_for: 600
+    faults:
+      - {type: rgw_gc_disabled, objects: 9200000, pcts: [86.2, 81.4, 87.1, 80.6, 85.7, 79.9]}
+    diagnose: ["ceph df", "radosgw-admin gc list --include-all"]
+    root_cause: ["ceph config dump"]
+    fix: ["ceph config rm client.rgw rgw_enable_gc_threads", "ceph orch restart rgw.s3", "radosgw-admin gc process --include-all"]
+    traps:
+      - {cmd: "ceph osd set-nearfull-ratio 0.92", fa: "هشدار را عقب می‌اندازد تا full برسد.", en: "Pushes the warning back until full arrives."}
+      - {cmd: "rados purge default.rgw.buckets.data --yes-i-really-really-mean-it", fa: "purge هر شیء استخر را پاک می‌کند، نه فقط زباله را؛ داده‌ی زنده هم می‌رود.", en: "purge deletes every object in the pool, not just the garbage; live data goes too."}
+    title:
+      fa: "زباله‌هایی که کسی نبرد"
+      en: "Garbage nobody took out"
+    story:
+      fa: "ساعت ۱۸:۲۰ است. تیم لاگ هر شب میلیون‌ها شیء قدیمی را پاک می‌کند، ولی مصرف کلاستر پایین نمی‌آید و حالا nearfull شده."
+      en: "It's 18:20. The log team deletes millions of old objects every night, yet cluster use does not drop and has now reached nearfull."
+    story_ref: {ref: "41-spec-rgw-request-path-gc-lc#sec-41-7", fa: "فصل ۴۱ · garbage collection", en: "Chapter 41 · garbage collection"}
+    complaints:
+      - {who: "logs", fa: "تیم لاگ: ما هر شب پاک می‌کنیم! فضا کجا رفت؟", en: "Logs team: we delete every night! Where did the space go?"}
+      - {who: "capacity", fa: "ظرفیت: با این روند سه روز تا full.", en: "Capacity: at this rate, three days to full."}
+    hints:
+      - fa: "در RGW، داده‌ی شیء حذف‌شده بعداً و با GC پاک می‌شود."
+        en: "In RGW, a deleted object's data is freed later, by GC."
+        ref: "41-spec-rgw-request-path-gc-lc#sec-41-7"
+        ref_t: {fa: "فصل ۴۱ · garbage collection", en: "Chapter 41 · garbage collection"}
+      - fa: "`radosgw-admin gc list --include-all` صف را نشان می‌دهد."
+        en: "`radosgw-admin gc list --include-all` shows the queue."
+        ref: "04-object-storage-rgw#sec-04-12-1"
+        ref_t: {fa: "فصل ۴ · دستورهای پرکاربرد", en: "Chapter 4 · Frequently used commands"}
+      - fa: "تنظیم را حذف کن، RGWها را ری‌استارت کن و `gc process --include-all` بزن."
+        en: "Remove the setting, restart the RGWs and run `gc process --include-all`."
+        ref: "04-object-storage-rgw#sec-04-12-2"
+        ref_t: {fa: "فصل ۴ · عیب‌یابی", en: "Chapter 4 · Troubleshooting"}
+    debrief:
+      fa: "تنظیمی که برای عیب‌یابی خاموش شد، هفته‌ها بعد ظرفیت را خورد. هر تغییر موقت پیکربندی باید زمان برگشت مشخص داشته باشد."
+      en: "A setting turned off for debugging ate the capacity weeks later. Every temporary config change needs a set revert time."
+
+  - id: 84
+    rank: 14
+    time: 960
+    record: 290
+    par: 3
+    host: node1
+    clock: "02:25"
+    cluster:
+      fsid: 9c4e7b12-6f0a-4e85-a3d9-5b2f8c1e7a06
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+        - {name: node5, addr: "10.0.0.15", osds: [8, 9]}
+        - {name: node6, addr: "10.0.0.16", osds: [10, 11]}
+      osd_gib: 100
+      rules:
+        - {name: ec42}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: ec42, pgs: 16, size: 6, min_size: 5, objects: 480, app: rbd, stored_gib: 12, rule: ec42, ec: {k: 4, m: 2}}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 457
+      down_for: 1200
+    faults:
+      - {type: host_down, host: node6, back_at: 60}
+      - {type: host_maintenance, host: node5}
+    diagnose: ["ceph health detail", "ceph orch host ls", "ceph osd pool get ec42 min_size"]
+    root_cause: ["ceph pg dump_stuck inactive"]
+    fix: ["ceph orch host maintenance exit node5"]
+    traps:
+      - {cmd: "ceph osd pool set ec42 min_size 4", fa: "نوشتن بدون هیچ shard اضافه؛ هر خرابی دیگر یعنی از دست رفتن داده. فقط آخرین چاره است.", en: "Writes with no spare shard; any further failure means data loss. A last resort only."}
+      - {cmd: "ceph osd out 8 9 10 11", fa: "با ۴ میزبان زنده، EC 4+2 جایی برای بازسازی ندارد.", en: "With 4 live hosts, EC 4+2 has nowhere to rebuild."}
+    title:
+      fa: "کدگذاری پاک‌سازی زیر حداقل"
+      en: "Erasure coding below its minimum"
+    story:
+      fa: "ساعت ۰۲:۲۵ بامداد است. منبع تغذیه‌ی `node6` سوخت. با EC 4+2 باید دو میزبان را تحمل کنیم، ولی بخش بزرگی از pool `ec42` غیرفعال شده."
+      en: "It's 02:25 AM. `node6`'s power supply burnt out. EC 4+2 should survive two hosts, yet a large part of pool `ec42` went inactive."
+    story_ref: {ref: "13-erasure-coding#sec-13-3-1", fa: "فصل ۱۳ · stripe، shard و chunk", en: "Chapter 13 · Stripe, shard and chunk"}
+    complaints:
+      - {who: "archive", fa: "آرشیو: آپلود فایل‌های ویدئو قطع شده.", en: "Archive: video uploads stopped."}
+      - {who: "on-call", fa: "مدیر شیفت: EC قرار بود دو خرابی را تحمل کند!", en: "Shift lead: EC was supposed to survive two failures!"}
+    hints:
+      - fa: "`2147483647` یعنی آن shard جایی ندارد. چند shard زنده است؟"
+        en: "`2147483647` means that shard has no home. How many shards are alive?"
+        ref: "13-erasure-coding#sec-13-3-1"
+        ref_t: {fa: "فصل ۱۳ · stripe، shard و chunk", en: "Chapter 13 · Stripe, shard and chunk"}
+      - fa: "min_size پیش‌فرض EC برابر k+1 است و دلیل دارد."
+        en: "The default EC min_size is k+1, and for a reason."
+        ref: "13-erasure-coding#sec-13-8-2"
+        ref_t: {fa: "فصل ۱۳ · min_size پیش‌فرض و دلیل آن", en: "Chapter 13 · The default min_size and the reason for it"}
+      - fa: "یکی از دو میزبان غایب فقط در maintenance است: `ceph orch host maintenance exit node5`."
+        en: "One of the two missing hosts is only in maintenance: `ceph orch host maintenance exit node5`."
+        ref: "19-operations-maintenance#sec-19-4"
+        ref_t: {fa: "فصل ۱۹ · نگه‌داری و حذف میزبان", en: "Chapter 19 · Host maintenance and removal"}
+    debrief:
+      fa: "EC 4+2 دو shard را بدون از دست دادن داده تحمل می‌کند، ولی برای نوشتن یک shard ذخیره می‌خواهد. یک maintenance فراموش‌شده حاشیه را خورده بود."
+      en: "EC 4+2 survives two lost shards without losing data, but keeps one spare shard to accept writes. A forgotten maintenance had eaten the margin."
