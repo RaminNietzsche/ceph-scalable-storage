@@ -178,7 +178,6 @@ The first successful deploy creates the `ceph-book-preview` project automaticall
 Do not point a custom domain at this project; production stays on GitHub Pages at
 https://book.ceph-s3.ir.
 
-
 ## The lab-simulator branch on drill.ceph-s3.ir
 
 `.github/workflows/drill-subdomain.yml` runs on pushes to the `lab-simulator` branch (and manually).
