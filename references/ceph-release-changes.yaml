@@ -265,10 +265,16 @@ changes:
     status: confirmed
     en: "Point release 20.2.1 added the `ceph nvme-gw listeners` command; the `ceph nvmeof` CLI for gateway configuration is documented in 20.2.5."
     fa: "نسخه‌ی نقطه‌ای ۲۰.۲.۱ فرمان `ceph nvme-gw listeners` را افزود؛ رابط خط فرمان `ceph nvmeof` برای پیکربندی gateway در ۲۰.۲.۵ مستند شد."
+  - rel: tentacle
+    area: cephadm
+    ch: [7, 19]
+    status: confirmed
+    en: "Point release 20.2.2 added the manager command `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]`; 20.2.3 made it aggregate and sort the OSDs of the whole bucket. Tentacle's cephadm does not use it."
+    fa: "نسخه‌ی نقطه‌ای ۲۰.۲.۲ فرمان MGR `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]` را افزود؛ ۲۰.۲.۳ آن را طوری کرد که OSDهای کل bucket را تجمیع و مرتب کند. cephadm در Tentacle از آن استفاده نمی‌کند."
   # ---------------------------------------------------------------- Umbrella
   - rel: umbrella
     area: cephadm
     ch: [7]
     status: confirmed
-    en: "CRUSH-bucket-aware OSD upgrades: `ok-to-upgrade` now aggregates OSDs, and upgrades can be scoped to a CRUSH bucket."
-    fa: "ارتقای OSD با آگاهی از bucketهای CRUSH: فرمان `ok-to-upgrade` حالا OSDها را تجمیع می‌کند و ارتقا می‌تواند به یک bucket از CRUSH محدود شود."
+    en: "CRUSH-bucket-aware OSD upgrades in cephadm (`--crush_bucket_type`, `--crush_bucket_name`), gated per bucket by `ceph osd ok-to-upgrade`."
+    fa: "ارتقای OSD با آگاهی از bucketهای CRUSH در cephadm (`--crush_bucket_type` و `--crush_bucket_name`) که برای هر bucket با `ceph osd ok-to-upgrade` کنترل می‌شود."

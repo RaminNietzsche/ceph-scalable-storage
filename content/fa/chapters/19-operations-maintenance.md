@@ -63,7 +63,7 @@ ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5 --services rgw.s3main 
 ```
 
 ::: {.deep}
-در مستندات Umbrella، ارتقای OSDها می‌تواند **بر اساس bucket CRUSH** انجام شود: با `--daemon-types osd --crush_bucket_type rack` (و اختیاری `--crush_bucket_name`)، cephadm برای هر bucket فرمان MON `ceph osd ok-to-upgrade` را با سقف `mgr/cephadm/max_parallel_osd_upgrades` صدا می‌زند و OSDهای آن bucket را با هم ارتقا می‌دهد؛ اگر پارامترهای bucket داده نشود، به دروازه‌ی پیش‌فرض `ok-to-stop` برمی‌گردد. انواع bucket پشتیبانی‌شده در مستندات: host، rack و chassis. این قابلیت زمان ارتقای کلاسترهای بزرگ را به‌شدت کم می‌کند، چون به‌جای یک OSD در هر زمان، یک دامنه‌ی خرابی کامل هم‌زمان ارتقا می‌یابد.
+در مستندات Umbrella، ارتقای OSDها می‌تواند **بر اساس bucket CRUSH** انجام شود: با `--daemon-types osd --crush_bucket_type rack` (و اختیاری `--crush_bucket_name`)، cephadm برای هر bucket فرمان MGR `ceph osd ok-to-upgrade` را با سقف `mgr/cephadm/max_parallel_osd_upgrades` صدا می‌زند و OSDهای آن bucket را با هم ارتقا می‌دهد؛ اگر پارامترهای bucket داده نشود، به دروازه‌ی پیش‌فرض `ok-to-stop` برمی‌گردد. انواع bucket پشتیبانی‌شده در مستندات: host، rack و chassis. این قابلیت زمان ارتقای کلاسترهای بزرگ را به‌شدت کم می‌کند، چون به‌جای یک OSD در هر زمان، یک دامنه‌ی خرابی کامل هم‌زمان ارتقا می‌یابد.
 :::
 
 ::: {.warn}
@@ -441,7 +441,7 @@ ceph osd set norebalance && ceph osd unset norebalance
 
 # تکمیلی و به‌روز {#sec-19-12}
 
-- ارتقای OSD بر اساس bucket CRUSH و فرمان `ceph osd ok-to-upgrade` در مستندات Umbrella آمده است.
+- ارتقای OSD بر اساس bucket CRUSH در مستندات Umbrella آمده است. فرمان `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]` که این قابلیت از آن استفاده می‌کند از ۲۰.۲.۲ در Tentacle هم هست (۲۰.۲.۳ آن را طوری کرد که OSDهای کل bucket را با هم مرتب کند)، ولی cephadm در Tentacle آن را صدا نمی‌زند.
 - در Umbrella، پیش‌فرض `mon_target_pg_per_osd` به ۲۰۰ رسیده و گرد کردن PGها با بهینه‌سازی سراسری انجام می‌شود.
 - `ceph-deploy` بایگانی شده و همه‌ی روال‌ها با cephadm انجام می‌شوند؛ ceph-ansible همچنان «فعلاً» نگه‌داری می‌شود و مهاجرت به cephadm توصیه شده است (فصل ۱۱).
 - read balancer از Reef برای متوازن کردن primaryها در دسترس است.

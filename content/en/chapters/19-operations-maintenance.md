@@ -63,7 +63,7 @@ ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5 --services rgw.s3main 
 ```
 
 ::: {.deep}
-In the Umbrella documentation, OSD upgrades can proceed **by CRUSH bucket**: with `--daemon-types osd --crush_bucket_type rack` (and optionally `--crush_bucket_name`), cephadm calls the MON command `ceph osd ok-to-upgrade` for each bucket, capped by `mgr/cephadm/max_parallel_osd_upgrades`, and upgrades that bucket's OSDs together; if the bucket parameters are not given, it falls back to the default `ok-to-stop` gate. The bucket types supported in the documentation are host, rack and chassis. This feature greatly shortens the upgrade time of large clusters, because a whole failure domain is upgraded at once instead of one OSD at a time.
+In the Umbrella documentation, OSD upgrades can proceed **by CRUSH bucket**: with `--daemon-types osd --crush_bucket_type rack` (and optionally `--crush_bucket_name`), cephadm calls the manager command `ceph osd ok-to-upgrade` for each bucket, capped by `mgr/cephadm/max_parallel_osd_upgrades`, and upgrades that bucket's OSDs together; if the bucket parameters are not given, it falls back to the default `ok-to-stop` gate. The bucket types supported in the documentation are host, rack and chassis. This feature greatly shortens the upgrade time of large clusters, because a whole failure domain is upgraded at once instead of one OSD at a time.
 :::
 
 ::: {.warn}
@@ -441,7 +441,7 @@ The devicehealth module in the mgr collects the disks' SMART data: `ceph device 
 
 # Supplementary and up to date {#sec-19-12}
 
-- OSD upgrades by CRUSH bucket and the `ceph osd ok-to-upgrade` command appear in the Umbrella documentation.
+- OSD upgrades by CRUSH bucket appear in the Umbrella documentation. The `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]` command they use is already in Tentacle from 20.2.2 (20.2.3 made it sort the OSDs of the whole bucket together), but Tentacle's cephadm does not call it.
 - In Umbrella, the default `mon_target_pg_per_osd` has reached 200 and PG rounding is done with global optimization.
 - `ceph-deploy` has been archived and all procedures are done with cephadm; ceph-ansible is still maintained "for now", and migrating to cephadm is recommended (chapter 11).
 - The read balancer has been available since Reef for balancing primaries.

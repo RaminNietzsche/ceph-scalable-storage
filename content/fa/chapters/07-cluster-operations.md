@@ -252,7 +252,7 @@ ceph orch upgrade stop
 
 ## ارتقای مرحله‌ای و محدود {#sec-07-6-1}
 
-cephadm اجازه می‌دهد ارتقا را به نوع daemon، سرویس یا میزبان خاصی محدود کنید. در Umbrella امکان ارتقای OSDها **bucket به bucket** در CRUSH اضافه شده است که با دستور تازه‌ی `ceph osd ok-to-upgrade` بررسی می‌کند کدام OSDها را می‌توان هم‌زمان ارتقا داد:
+cephadm اجازه می‌دهد ارتقا را به نوع daemon، سرویس یا میزبان خاصی محدود کنید. در Umbrella امکان ارتقای OSDها **bucket به bucket** در CRUSH اضافه شده است. این قابلیت با فرمان MGR `ceph osd ok-to-upgrade` بررسی می‌کند کدام OSDها را می‌توان هم‌زمان ارتقا داد؛ خود این فرمان از نسخه‌ی نقطه‌ای ۲۰.۲.۲ در Tentacle هم هست، ولی cephadm در Tentacle از آن استفاده نمی‌کند:
 
 ```bash {since=umbrella}
 ceph orch upgrade start --image quay.io/ceph/ceph:v21.2.0 --daemon-types mgr,mon
@@ -610,7 +610,7 @@ ceph health detail | grep -i scrub
 - **ceph-deploy** بازنشسته شده و ceph-ansible هم دیگر مسیر توصیه‌شده نیست؛ cephadm و Rook دو روش پشتیبانی‌شده‌ی استقرار و راهبری هستند.
 - **پیکربندی متمرکز** (Mimic) جای ویرایش `ceph.conf` را گرفت.
 - **mClock** (پیش‌فرض از Quincy) کنترل بازیابی را به پروفایل‌ها سپرد؛ نسخه‌ی نقطه‌ای ۱۹.۲.۱ از Squid پیش‌فرض‌های shard HDD را به ۱ شارد × ۵ thread تغییر داد (issue 66289).
-- **Umbrella**: ارتقای OSD به ترتیب bucketهای CRUSH و دستور `ceph osd ok-to-upgrade`؛ پیش‌نیاز CPU x86-64-v3 و image‌های el10؛ و افزایش پیش‌فرض‌های `mon_target_pg_per_osd` به ۲۰۰ و `mon_max_pg_per_osd` به ۵۰۰ که بر برنامه‌ریزی PG در کلاسترهای ارتقایافته اثر دارد.
+- **Umbrella**: ارتقای OSD به ترتیب bucketهای CRUSH در cephadm با دروازه‌ی `ceph osd ok-to-upgrade` (خود فرمان از Tentacle 20.2.2 آمده است)؛ پیش‌نیاز CPU x86-64-v3 و image‌های el10؛ و افزایش پیش‌فرض‌های `mon_target_pg_per_osd` به ۲۰۰ و `mon_max_pg_per_osd` به ۵۰۰ که بر برنامه‌ریزی PG در کلاسترهای ارتقایافته اثر دارد.
 - **Tentacle**: ماژول‌های restful و zabbix از MGR حذف شدند؛ اگر اسکریپت‌های عملیاتی شما به restful وابسته‌اند، پیش از ارتقا آن‌ها را به API داشبورد منتقل کنید.
 
 # تمرین عملی {#sec-07-12}
