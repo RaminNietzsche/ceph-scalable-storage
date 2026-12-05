@@ -339,7 +339,7 @@
       case 'recovery_slow':   // a host came back; its copies recover while mClock favours clients
         this.config.push({ who: 'osd', key: 'osd_mclock_profile', value: f.profile || 'high_client_ops' });
         h = this.host(f.host || this.hosts[this.hosts.length - 1].name);
-        this.pgs.forEach(function (pg) { if (pg.acting.some(function (id) { return h.osds.indexOf(id) >= 0; })) pg.missing += pg.objects; });
+        this.pgs.forEach(function (pg) { if (pg.acting.some(function (id) { return h.osds.indexOf(id) >= 0; })) self.addMissing(pg, pg.objects); });
         h.osds.forEach(function (id) { self.osds[id].since = at; self.addLog(at, self.leaderLog, 'INF', 'osd.' + id + ' [v2:' + h.addr + ':6802/' + (1000 + id * 37) + '] boot'); });
         break;
       case 'crush_host_moved':
@@ -1026,7 +1026,7 @@
     if (!this.flags.norecover) {
       var budget = dt * this.recRate() + (this._carry || 0);
       this.pgs.forEach(function (pg) {
-        if (pg.missing > 0 && self.upCount(pg) === pg.pool.size) {
+        if (pg.missing > 0 && self.pgActive(pg)) {
           var n = Math.min(pg.missing, Math.floor(budget));
           pg.missing -= n; budget -= n;
         }
@@ -1035,19 +1035,44 @@
     }
     var bb = dt * BRATE + (this._bcarry || 0);
     this.pgs.forEach(function (pg) {
-      if (sameSet(pg.up, pg.acting) || !self.canBackfill(pg)) return;
+      if (!self.backfillLeft(pg) || !self.canBackfill(pg)) return;
       var n = Math.min(pg.objects - pg.moved, Math.floor(bb));
       pg.moved += n; bb -= n;
-      if (pg.moved >= pg.objects) { pg.acting = pg.up.slice(); pg.moved = 0; pg.missing = 0; self.epoch++; }
+      if (pg.moved >= pg.objects) {
+        var keep = pg.acting.filter(function (id) { return pg.up.indexOf(id) < 0 && self.osds[id] && self.osds[id].up; }).slice(0, Math.max(0, pg.pool.size - pg.up.length));
+        pg.acting = pg.up.concat(keep); pg.moved = 0; pg.missing = 0; self.epoch++;
+      }
     });
     this._bcarry = Math.min(bb, 1);
+  };
+  // the MON marks an OSD that went down during the drill out after mon_osd_down_out_interval, unless noout says not to
+  Cluster.prototype.noOut = function (id) {
+    var o = this.osds[id], f = this.osdFlags, h = this.host(o.host);
+    return !!(this.flags.noout || (f['osd.' + id] || {}).noout || (h && (f['host ' + h.name] || {}).noout) || (h && h.status === 'maintenance'));
+  };
+  Cluster.prototype.autoOut = function (s) {
+    var self = this, iv = this.cfgNum('mon_osd_down_out_interval', 'mon'), moved = false;
+    if (!(iv > 0)) return;
+    Object.keys(this.osds).forEach(function (k) {
+      var id = +k, o = self.osds[id];
+      if (o.up || !o.inn || o.destroyed || o.since === undefined || o.since < 0 || s - o.since < iv || self.noOut(id)) return;
+      o.inn = false; o.autoOut = true; self.epoch++; moved = true;
+      self.addLog(s, self.leaderLog, 'INF', 'Marking osd.' + id + ' out (has been down for ' + Math.round(s - o.since) + ' seconds)');
+    });
+    if (moved) this.remap();
   };
   Cluster.prototype.tooFull = function (pg) {   // a backfill target at or above backfillfull_ratio refuses the data
     var self = this;
     return pg.up.some(function (id) { return pg.acting.indexOf(id) < 0 && self.osds[id] && self.osdPct(id) >= self.ratios.backfillfull * 100; });
   };
+  Cluster.prototype.backfillLeft = function (pg) { return pg.up.some(function (id) { return pg.acting.indexOf(id) < 0; }); };   // a CRUSH target that has no copy yet
+  Cluster.prototype.pgActive = function (pg) {   // can it serve client IO (the same rule as the 'active' bit of pgBits, without building the state)
+    if (!pg.acting.length || pg.ecLost || (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) || this.fwPeering(pg)) return false;
+    var up = this.upCount(pg); return up > 0 && up >= pg.pool.min;
+  };
   Cluster.prototype.canBackfill = function (pg) {
     var self = this;
+    if (!this.backfillLeft(pg)) return false;
     if (this.flags.nobackfill || this.tooFull(pg) || pg.ecLost) return false;
     if (!pg.up.length || !pg.up.every(function (id) { return self.osds[id].up; })) return false;
     if (this.upCount(pg) === 0) return false;
@@ -1057,6 +1082,10 @@
 
   Cluster.prototype.second = function (s) {
     var self = this;
+    this.autoOut(s);
+    this.pgs.forEach(function (pg) {   // how long each PG has been unable to serve IO (slow ops, stuck reports)
+      if (self.pgActive(pg)) delete pg.inactSince; else if (pg.inactSince === undefined) pg.inactSince = s;
+    });
     if (this.trim) {   // snaptrim gives the space back over some seconds
       var tl = this.trim, left = 0; tl.turn++;
       Object.keys(tl.left).forEach(function (id) { var dd = Math.min(tl.left[id], tl.step[id]); self.bias[id] = (self.bias[id] || 0) - dd; tl.left[id] -= dd; left += tl.left[id]; });
@@ -1229,7 +1258,7 @@
     this.pgs.forEach(function (pg) {   // the OSD with the newest copy is back: the object is found and recovered
       if (pg.unfound && self.osds[pg.unfound.osd].up) {
         self.addLog(s, 'osd.' + pg.acting[0] + ' (osd.' + pg.acting[0] + ')', 'INF', pg.id + ' found 1 unfound object on osd.' + pg.unfound.osd);
-        pg.unfound = null; pg.missing += 1;
+        pg.unfound = null; self.addMissing(pg, 1);
       }
     });
     if (this.mirror && this.mirror.mode === 'snapshot') {
@@ -1305,8 +1334,20 @@
     var self = this;
     return this.pgs.filter(function (pg) { return pg.acting.some(function (x) { return ks.indexOf(x) >= 0; }) && pg.acting.filter(function (x) { return self.osds[x].up && ks.indexOf(x) < 0; }).length < pg.pool.min; });
   };
-  Cluster.prototype.pgState = function (pg) {
-    var up = this.upCount(pg), size = pg.pool.size, st = [], remapped = !sameSet(pg.up, pg.acting);
+  // the order Ceph prints the state bits in (pg_state_string)
+  var PG_ORDER = ['stale', 'creating', 'active', 'activating', 'clean', 'recovery_wait', 'recovery_toofull', 'recovering', 'forced_recovery', 'down', 'recovery_unfound', 'backfill_unfound',
+    'undersized', 'degraded', 'remapped', 'premerge', 'scrubbing', 'deep', 'inconsistent', 'peering', 'repair', 'backfill_wait', 'backfilling', 'forced_backfill', 'backfill_toofull', 'incomplete',
+    'peered', 'snaptrim', 'snaptrim_wait', 'snaptrim_error', 'failed_repair', 'laggy', 'wait'];
+  var PG_STR = {};   // memo: the few distinct bit lists a drill produces
+  function pgStateString(raw) {
+    if (PG_STR[raw]) return PG_STR[raw];
+    var seen = {};
+    raw.split('+').forEach(function (b) { if (b) seen[b] = true; });
+    return (PG_STR[raw] = PG_ORDER.filter(function (b) { return seen[b]; }).concat(Object.keys(seen).filter(function (b) { return PG_ORDER.indexOf(b) < 0; })).join('+'));
+  }
+  Cluster.prototype.pgState = function (pg) { return pgStateString(this.pgBits(pg)); };
+  Cluster.prototype.pgBits = function (pg) {
+    var up = this.upCount(pg), size = pg.pool.size, st = [], remapped = !sameSet(pg.up, pg.acting), left = this.backfillLeft(pg);
     if (!pg.acting.length) return 'unknown';   // CRUSH found no OSD for it: it never peered
     if (pg.ecLost) return 'incomplete';
     if (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) return pg.incompl ? 'incomplete' : 'down';
@@ -1315,27 +1356,31 @@
     if (up >= pg.pool.min) st.push('active'); else st.push('undersized', 'degraded', 'peered');
     if (pg.unfound && up >= pg.pool.min) st.push('recovery_unfound');
     if (up < size && up >= pg.pool.min) st.push('undersized', 'degraded');
-    if (remapped) st.push('remapped', this.canBackfill(pg) ? 'backfilling' : this.tooFull(pg) ? 'backfill_toofull' : 'backfill_wait');
-    if (up === size && pg.missing > 0) st.push(this.flags.norecover ? 'recovery_wait' : 'recovering', 'degraded');
-    if (up === size && !pg.missing && !remapped) st.push('clean');
+    if (remapped) st.push('remapped');
+    if (remapped && left) st.push(this.canBackfill(pg) ? 'backfilling' : this.tooFull(pg) ? 'backfill_toofull' : 'backfill_wait');
+    if (up >= pg.pool.min && pg.missing > 0) st.push(this.flags.norecover ? 'recovery_wait' : 'recovering', 'degraded');
+    if (up >= size && !pg.missing && !left) st.push('clean');
     if (pg.scrubbing) st.push('scrubbing' + (pg.scrubbing.deep ? '+deep' : ''));
     if (pg.incons) st.push('inconsistent');
-    if (this.strim && this.strim.q > 0 && pg.pool.name === this.strim.pool && st[st.length - 1] === 'clean') st.push(this.flags.nosnaptrim || pg.idx % 8 !== this.strim.turn % 8 ? 'snaptrim_wait' : 'snaptrim');
-    if (this.trim && pg.pool.name === this.trim.pool && st[st.length - 1] === 'clean') st.push(pg.idx % 5 === this.trim.turn % 5 ? 'snaptrim' : 'snaptrim_wait');
+    if (this.strim && this.strim.q > 0 && pg.pool.name === this.strim.pool && st.indexOf('clean') >= 0 && !remapped) st.push(this.flags.nosnaptrim || pg.idx % 8 !== this.strim.turn % 8 ? 'snaptrim_wait' : 'snaptrim');
+    if (this.trim && pg.pool.name === this.trim.pool && st.indexOf('clean') >= 0 && !remapped) st.push(pg.idx % 5 === this.trim.turn % 5 ? 'snaptrim' : 'snaptrim_wait');
     if (pg.scrubbing && pg.scrubbing.repair) st.push('repair');
     return st.join('+');
   };
 
+  // objects some replicas still lack (log-based recovery); never more than every copy of every object
+  Cluster.prototype.addMissing = function (pg, n) { pg.missing = Math.min(pg.objects * pg.pool.size, (pg.missing || 0) + Math.max(0, n)); };
   Cluster.prototype.pgDegraded = function (pg) {   // degraded object copies of this PG
     if (pg.pool.size === 1 && !this.upCount(pg)) return 0;   // stale: the MONs only remember it clean
     if (pg.blockedBy !== undefined && !this.osds[pg.blockedBy].up) return 0;   // down: it never peered, nothing is counted
     if (pg.ecLost) return 0;
-    return pg.objects * Math.max(0, pg.pool.size - this.upCount(pg)) + pg.missing;
+    var up = Math.min(this.upCount(pg), pg.pool.size);   // copies that are not there, plus the copies the live replicas still lack
+    return Math.min(pg.objects * pg.pool.size, pg.objects * (pg.pool.size - up) + Math.min(pg.missing, pg.objects * up));
   };
-  Cluster.prototype.pgMisplaced = function (pg) {   // copies that sit on the wrong OSD (only while not degraded)
+  Cluster.prototype.pgMisplaced = function (pg) {   // copies that sit on the wrong OSD (only while not degraded): still to backfill, or kept because CRUSH finds too few targets
     if (sameSet(pg.up, pg.acting) || this.pgDegraded(pg)) return 0;
-    var extra = pg.up.filter(function (id) { return pg.acting.indexOf(id) < 0; }).length;
-    return Math.max(0, pg.objects * extra - pg.moved);
+    var todo = pg.up.filter(function (id) { return pg.acting.indexOf(id) < 0; }).length, extra = pg.acting.filter(function (id) { return pg.up.indexOf(id) < 0; }).length;
+    return Math.min(pg.objects * pg.pool.size, Math.max(0, pg.objects * todo - pg.moved) + pg.objects * Math.max(0, extra - todo));
   };
 
   Cluster.prototype.stats = function () {
@@ -1527,9 +1572,20 @@
       var nslow = 37 + Math.floor((oldest - 412 > 0 ? oldest - 412 : 0) / 9);
       add('SLOW_OPS', 'WRN', nslow + ' slow ops, oldest one blocked for ' + Math.round(oldest) + ' sec, ' + stuck.map(function (id) { return 'osd.' + id; }).join(',') + (stuck.length > 1 ? ' have' : ' has') + ' slow ops');
     }
-    var hdown = this.hosts.filter(function (h) { return h.osds.length && h.osds.every(function (id) { return !self.osds[id].up && self.osds[id].inn; }); });
+    // client requests on PGs that peered but cannot go active queue up on their primary
+    var ct = this.cfgNum('osd_op_complaint_time', 'osd') || 30, blk = this.pgs.filter(function (pg) { return pg.inactSince !== undefined && self.t - pg.inactSince > ct && pg.objects && self.upCount(pg) > 0; });
+    if (blk.length && !checks.some(function (k) { return k.code === 'SLOW_OPS'; }) && !(this.flags.pauserd && this.flags.pausewr)) {
+      var prim = blk.map(function (pg) { return pg.acting.filter(function (id) { return self.osds[id].up; })[0]; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (x, y) { return x - y; });
+      var oldB = Math.round(Math.max.apply(null, blk.map(function (pg) { return self.t - pg.inactSince; })));
+      add('SLOW_OPS', 'WRN', (blk.length * 3 + Math.floor(oldB / 4)) + ' slow ops, oldest one blocked for ' + oldB + ' sec, ' + (prim.length > 1 ? 'daemons [' + prim.map(function (id) { return 'osd.' + id; }).join(',') + '] have' : 'osd.' + prim[0] + ' has') + ' slow ops');
+    }
+    var hdown = this.hosts.filter(function (h) { return h.osds.length && h.osds.every(function (id) { return self.osds[id] && !self.osds[id].up; }) && h.osds.some(function (id) { return self.osds[id].inn; }); });
+    var roots = {}; this.hosts.forEach(function (h) { if (h.osds.length) (roots[h.root || 'default'] = roots[h.root || 'default'] || []).push(h); });
+    var rdown = Object.keys(roots).filter(function (r) { return roots[r].every(function (h) { return h.osds.every(function (id) { return self.osds[id] && !self.osds[id].up; }); }) && roots[r].some(function (h) { return hdown.indexOf(h) >= 0; }); });
+    var nOf = function (r) { return roots[r].reduce(function (a, h) { return a + h.osds.length; }, 0); };
+    if (rdown.length) add('OSD_ROOT_DOWN', 'WRN', rdown.length + ' root' + (rdown.length > 1 ? 's' : '') + ' (' + rdown.reduce(function (a, r) { return a + nOf(r); }, 0) + ' osds) down', rdown.map(function (r) { return 'root ' + r + ' (' + nOf(r) + ' osds) is down'; }));
     if (hdown.length) add('OSD_HOST_DOWN', 'WRN', hdown.length + ' host' + (hdown.length > 1 ? 's' : '') + ' (' + hdown.reduce(function (a, h) { return a + h.osds.length; }, 0) + ' osds) down',
-      hdown.map(function (h) { return 'host ' + h.name + ' (root=default) (' + h.osds.length + ' osds) is down'; }));
+      hdown.map(function (h) { return 'host ' + h.name + ' (root=' + (h.root || 'default') + ') (' + h.osds.length + ' osds) is down'; }));
     if (this.upgrade && this.upgrade.redeploy) add('UPGRADE_REDEPLOY_DAEMON', 'WRN', 'Upgrading daemon ' + this.upgrade.redeploy.daemon + ' on host ' + this.upgrade.redeploy.host + ' failed.', ['Upgrade daemon: ' + this.upgrade.redeploy.daemon + ': cephadm exited with an error code: 1, stderr: Pulling container image ' + this.upgrade.image + '...',
       'Error: copying system image from manifest list: writing blob: storing blob to file "/var/tmp/container_images_storage2710468235/1": write /var/tmp/container_images_storage2710468235/1: no space left on device']);
     var spill = Object.keys(this.osds).filter(function (id) { var o = self.osds[id]; return o.bluefs && o.bluefs.slow > 0 && o.up && self.cfg('bluestore_warn_on_bluefs_spillover', 'osd.' + id) === 'true'; });
@@ -1833,10 +1889,14 @@
     var o = this.osds[id], d = this.daemon('osd.' + id);
     if (!d || d.state !== 'running' || o.up) return;
     if (this.flags.noup || !this.host(o.host).net) return;
+    var gone = this.t - (o.since !== undefined ? o.since : -DAY);
     o.up = true; o.since = this.t; this.epoch++;
     if (o.fresh) { o.fresh = false; o.inn = true; this.remap(); }   // a new OSD goes in on its first boot
     this.addLog(this.t, this.leaderLog, 'INF', 'osd.' + id + ' [v2:' + this.hostAddr(o.host) + ':6802/' + (1000 + id * 37) + '] boot');
-    if (!this.mrb) this.pgs.forEach(function (pg) { if (pg.acting.indexOf(id) >= 0) pg.missing += pg.objects; });   // without MONs no client wrote anything it missed
+    // the writes it missed while down: a short flap misses a few objects, a long outage all of them (without MONs no client wrote anything)
+    var self = this;
+    if (!this.mrb) this.pgs.forEach(function (pg) { if (pg.acting.indexOf(id) >= 0 && pg.objects) self.addMissing(pg, Math.min(pg.objects, Math.max(1, Math.ceil(pg.objects * gone / 90)))); });
+    if (o.autoOut && !o.inn) { o.inn = true; delete o.autoOut; this.addLog(this.t, this.leaderLog, 'INF', 'osd.' + id + ' marked itself in again (it was marked out automatically)'); this.remap(); }   // mon_osd_auto_mark_auto_out_in
   };
   Cluster.prototype.stopDaemon = function (d) {
     d.state = 'stopped'; d.since = this.t;
@@ -1919,10 +1979,11 @@
     states.forEach(function (k) { pgl.push(pad(s.states[k], w) + ' ' + k); });
     out.push('    pgs:     ' + pgl.join('\n             '));
     var io = [];
-    if (!this.flags.pauserd || !this.flags.pausewr) {
-      var k = hash(this.fsid, Math.floor(this.t / 5));
-      io.push('    client:   ' + (this.flags.pauserd ? '0 B/s' : bytes(200000 + k % 900000) + '/s') + ' rd, ' + (this.flags.pausewr ? '0 B/s' : bytes(500000 + k % 2400000) + '/s') + ' wr, ' +
-        (this.flags.pauserd ? 0 : 12 + k % 40) + ' op/s rd, ' + (this.flags.pausewr ? 0 : 30 + k % 70) + ' op/s wr');
+    var live = this.pgs.length ? this.pgs.filter(function (pg) { return self.pgActive(pg); }).length / this.pgs.length : 1;   // clients wait on the PGs that are not active
+    if ((!this.flags.pauserd || !this.flags.pausewr) && live > 0) {
+      var k = hash(this.fsid, Math.floor(this.t / 5)), sc = function (v) { return Math.round(v * live); };
+      io.push('    client:   ' + (this.flags.pauserd ? '0 B/s' : bytes(sc(200000 + k % 900000)) + '/s') + ' rd, ' + (this.flags.pausewr ? '0 B/s' : bytes(sc(500000 + k % 2400000)) + '/s') + ' wr, ' +
+        (this.flags.pauserd ? 0 : sc(12 + k % 40)) + ' op/s rd, ' + (this.flags.pausewr ? 0 : sc(30 + k % 70)) + ' op/s wr');
     }
     if (s.recovering) io.push('    recovery: ' + (this.recRate() * 1.27).toFixed(1) + ' MiB/s, ' + Math.round(this.recRate()) + ' objects/s');
     else if (s.backfilling) io.push('    recovery: ' + (BRATE * 1.27).toFixed(1) + ' MiB/s, ' + BRATE + ' objects/s');
@@ -3019,7 +3080,13 @@
           else if (self.flags.nodown) lines.push('osd.' + id + ' is already down. ');
           else {
             o.up = false; o.since = self.t; self.epoch++; lines.push('marked down osd.' + id + '. '); cls = 'wrong';
-            self.at(4, function () { if (self.daemon('osd.' + id).state === 'running') { self.addLog(self.t, self.leaderLog, 'INF', 'osd.' + id + ' marked itself down but is still running; booting again'); self.osdBoot(id); } });
+            self.at(4, function () {
+              if (self.daemon('osd.' + id).state !== 'running' || self.osds[id].up) return;
+              var who = 'osd.' + id + ' (osd.' + id + ')';
+              self.addLog(self.t, who, 'WRN', 'Monitor daemon marked osd.' + id + ' down, but it is still running');
+              self.addLog(self.t, who, 'DBG', 'map e' + (self.epoch + 1) + ' wrongly marked me down at e' + self.epoch);
+              self.osdBoot(id);
+            });
           }
         }
       });
@@ -3210,7 +3277,7 @@
           if (pg.pool !== p) return;
           var add = pg.up.filter(function (id) { return pg.acting.indexOf(id) < 0; });
           pg.acting = pg.up.slice(); pg.moved = 0;
-          pg.missing += pg.objects * add.length;
+          self.addMissing(pg, pg.objects * add.length);
         });
         this.calcRaw();
         var fx = this.fault('pool_size', function (f) { return f.pool === p.name; });
