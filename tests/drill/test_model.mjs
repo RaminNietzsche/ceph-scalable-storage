@@ -42,7 +42,7 @@ function check(r, tag) {
   const inactive = c.pgs.filter((pg) => !/(^|\+)active(\+|$)/.test(c.pgState(pg)) || /^stale/.test(c.pgState(pg))).length;
   ok(!inactive || (h.checks.some((k) => k.code === 'PG_AVAILABILITY') && h.status !== 'HEALTH_OK'), `${tag}: ${inactive} inactive PGs raise PG_AVAILABILITY`);
   const out = c.statusText();
-  const mo = /osd: (\d+) osds: (\d+) up .*?, (\d+) in/.exec(out);
+  const mo = /osd: (\d+) osds: (\d+) up(?: \(since [^)]*\))?, (\d+) in/.exec(out);
   ok(mo && +mo[1] === ids.length && +mo[2] === ids.filter((id) => c.osds[id].up).length && +mo[3] === ids.filter((id) => c.osds[id].inn).length, `${tag}: ceph -s osd line ${mo && mo[0]}`);
   (out.match(/\(([\d.]+)%\)/g) || []).forEach((p) => ok(parseFloat(p.slice(1)) <= 100, `${tag}: percentage ${p} <= 100`));
   ok(!/recovery: /.test(out) || /recovering|backfilling/.test(Object.keys(s.states).join(' ')), `${tag}: recovery rate only while recovering`);
@@ -276,6 +276,12 @@ function run(L, cmds, secs) {   // 'wait N' ticks N seconds
   x = run(L1, ['rbd frob', 'rados frob', 'rados', 'rbd bench --io-type write vm-disk-01']);
   ok(/^error: unknown option 'frob'\n\nusage: rbd <command> \.\.\./.test(x.o(0)) && x.o(1) === 'unrecognized command frob; -h or --help for usage' && x.o(2) === 'rados: you must give an action. Try --help', 'rbd and rados: unknown commands as their CLIs print them');
   ok(/^Error ENOTSUP: `rbd bench/.test(x.o(3)), 'rbd: a real action the drill does not model');
+}
+
+{
+  // purging every OSD: the status line has nothing to date
+  const x = run(data.levels.find((L) => L.id === 1), [0, 1, 2, 3, 4, 5].flatMap((i) => [`ceph osd down ${i}`, `ceph osd purge ${i} --yes-i-really-mean-it`]).concat(['ceph -s']));
+  ok(/\n    osd: 0 osds: 0 up, 0 in\n/.test(x.outs[x.outs.length - 1].out), 'ceph -s with no OSDs: "0 osds: 0 up, 0 in"');
 }
 
 if (fail) console.error(fails.map((f) => '  FAIL ' + f).join('\n'));

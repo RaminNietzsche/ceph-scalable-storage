@@ -1997,7 +1997,8 @@
       var sb = self.daemons.filter(function (d) { return d.type === 'mds' && d.state === 'running' && d.mds === 'standby'; }).length;
       out.push('    mds: ' + self.activeMds(f).length + '/' + f.maxMds + ' daemons up' + (sb ? ', ' + sb + ' standby' : ''));
     });
-    out.push('    osd: ' + n + ' osds: ' + up + ' up (since ' + age(this.t - lastUp) + '), ' + inn + ' in (since ' + age(this.t + 3 * DAY) + ')' + (s.nRemapped ? '; ' + s.nRemapped + ' remapped pgs' : '') + (flags.length ? '\n         flags ' + flags.join(',') : ''));
+    // OSDMap::print_summary: no 'since' without OSDs up / in
+    out.push('    osd: ' + n + ' osds: ' + up + ' up' + (up ? ' (since ' + age(this.t - lastUp) + ')' : '') + ', ' + inn + ' in' + (inn ? ' (since ' + age(this.t + 3 * DAY) + ')' : '') + (s.nRemapped ? '; ' + s.nRemapped + ' remapped pgs' : '') + (flags.length ? '\n         flags ' + flags.join(',') : ''));
     var rgw = this.daemons.filter(function (d) { return d.type === 'rgw' && d.state === 'running'; });
     if (rgw.length) out.push('    rgw: ' + rgw.length + ' daemon' + (rgw.length > 1 ? 's' : '') + ' active (' + rgw.length + ' hosts, 1 zones)');
     out.push('', '  data:');
