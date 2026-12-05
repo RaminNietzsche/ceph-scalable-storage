@@ -565,6 +565,21 @@ practice:
   mds_journal_damaged:
     fa: {n: "ژورنال آسیب‌دیده‌ی MDS", d: "اشیای ژورنال rank 0 گم شده‌اند و MDS در replay می‌افتد."}
     en: {n: "Damaged MDS journal", d: "Journal objects of rank 0 are missing and the MDS fails in replay."}
+  site_renumbered:
+    fa: {n: "آدرس تازه‌ی خانه", d: "همه‌ی میزبان‌ها در شبکه‌ی تازه‌اند ولی monmap و cephadm و public_network هنوز آدرس قدیمی دارند."}
+    en: {n: "New home address", d: "Every host is on a new network but the monmap, cephadm and public_network still hold the old addresses."}
+  multisite_two_masters:
+    fa: {n: "دو master", d: "ناحیه‌ی master قدیمی با period کهنه برگشته و خودش را هنوز master می‌داند."}
+    en: {n: "Two masters", d: "The old master zone came back with a stale period and still thinks it is master."}
+  upgrade_host_offline:
+    fa: {n: "ارتقا و خاموشی میزبان", d: "وسط ارتقا یک میزبان برقش رفت و cephadm ارتقا را متوقف کرد."}
+    en: {n: "Upgrade and a dead host", d: "A host lost power in the middle of an upgrade and cephadm paused it."}
+  ntp_source_bad:
+    fa: {n: "منبع زمان خراب", d: "سرور NTP داخلی دو ساعت جلو رفت و دو میزبان با آن پریدند."}
+    en: {n: "Broken time source", d: "The internal NTP server jumped two hours and two hosts followed it."}
+  credential_leaked:
+    fa: {n: "کلید لو رفته", d: "کلید یک کاربر لو رفته و کسی از بیرون ایمیج‌ها را پاک می‌کند."}
+    en: {n: "Leaked key", d: "A user's key leaked and someone outside is deleting images."}
 
 levels:
   - id: 1
@@ -6854,3 +6869,364 @@ levels:
     debrief:
       fa: "ابزارهای بازیابی CephFS قدرتمند و خطرناک‌اند. ترتیب «export، recover، reset، scrub» حداکثر داده را نگه می‌دارد. ریشه‌ی ماجرا دیشب بود: `mark_unfound_lost` روی pool فراداده بدون فکر به MDS."
       en: "CephFS recovery tools are powerful and dangerous. The order 'export, recover, reset, scrub' keeps the most data. The real root was last night: `mark_unfound_lost` on the metadata pool without thinking about the MDS."
+
+  - id: 109
+    rank: 19
+    time: 1200
+    record: 360
+    par: 5
+    host: node1
+    clock: "00:40"
+    cluster:
+      fsid: 3e8d1a56-7c42-4b9f-a5e0-6d2b9f1c8a37
+      version: "20.2.4"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 480, app: rbd, stored_gib: 3}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 619
+      down_for: 500
+    faults:
+      - {type: upgrade_host_offline, host: node3, want: "20.2.5"}
+      - {type: host_down, host: node3, back_at: 200}
+    diagnose: ["ceph health detail", "ceph orch upgrade status", "ceph versions", "ceph orch host ls"]
+    root_cause: ["ceph osd tree"]
+    fix: ["ceph osd set noout", "ceph orch upgrade resume", "ceph osd unset noout"]
+    traps:
+      - {cmd: "ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5", fa: "ارتقای جدید روی کلاستر degraded؛ OSDهای بیشتری متوقف می‌شوند.", en: "A new upgrade on a degraded cluster; more OSDs get stopped."}
+      - {cmd: "ceph orch host rm node3 --offline --force", fa: "میزبانی که ۴۰ دقیقه دیگر برمی‌گردد را دور می‌اندازی.", en: "Throws away a host that comes back in 40 minutes."}
+    title:
+      fa: "خرابی میزبان وسط ارتقا"
+      en: "A host failure in the middle of an upgrade"
+    story:
+      fa: "ساعت ۰۰:۴۰ بامداد است. ارتقا نیمه‌راه است و برق `node3` رفت. کلاستر شروع به بازسازی کرده، نسخه‌ها مختلط‌اند و ارتقا خودش را متوقف کرده. تیم مرکز داده می‌گوید برق تا ۴۰ دقیقه برمی‌گردد."
+      en: "It's 00:40 AM. The upgrade is halfway and `node3` lost power. The cluster started rebuilding, versions are mixed and the upgrade paused itself. The DC team says power returns within 40 minutes."
+    story_ref: {ref: "19-operations-maintenance#sec-19-4", fa: "فصل ۱۹ · نگه‌داری و حذف میزبان", en: "Chapter 19 · Host maintenance and removal"}
+    complaints:
+      - {who: "change", fa: "مدیریت تغییر: ارتقا را برگردانیم یا ادامه دهیم؟", en: "Change management: roll back or carry on?"}
+      - {who: "dc", fa: "مرکز داده: برق تا ۴۰ دقیقه برمی‌گردد، قول.", en: "DC: power back within 40 minutes, promise."}
+    hints:
+      - fa: "اول جلوی بازسازی بی‌مورد را بگیر: میزبان برمی‌گردد."
+        en: "First stop unnecessary rebuilding: the host is coming back."
+        ref: "19-operations-maintenance#sec-19-4"
+        ref_t: {fa: "فصل ۱۹ · نگه‌داری و حذف میزبان", en: "Chapter 19 · Host maintenance and removal"}
+      - fa: "ارتقای متوقف‌شده خودش ادامه نمی‌دهد، ولی ایمن است. نسخه‌ی مختلط موقتاً مجاز است."
+        en: "A paused upgrade won't carry on by itself, but it's safe. Mixed versions are allowed for a while."
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+      - fa: "وقتی میزبان برگشت و PGها تمیز شدند، `ceph orch upgrade resume`؛ ارتقا تا آن موقع برای میزبان خاموش صبر می‌کند."
+        en: "Once the host is back and every PG is clean, `ceph orch upgrade resume`; the upgrade waits for the offline host until then."
+        ref: "19-operations-maintenance#sec-19-2-1"
+        ref_t: {fa: "فصل ۱۹ · ارتقای مرحله‌ای", en: "Chapter 19 · Staggered upgrades"}
+    debrief:
+      fa: "دو حادثه‌ی هم‌زمان را جدا کن: خرابی میزبان (noout، صبر) و ارتقا (توقف امن، ادامه بعداً). هیچ‌کدام نیاز به برگشت ندارد. اول پایداری، بعد پیشرفت."
+      en: "Separate two simultaneous incidents: a host failure (noout, wait) and an upgrade (safe pause, resume later). Neither needs a rollback. Stability first, then progress."
+
+  - id: 110
+    rank: 19
+    time: 1200
+    record: 360
+    par: 22
+    host: node1
+    clock: "06:00"
+    vary: subnet
+    cluster:
+      fsid: 8f2a6c19-4e73-4d5b-9a08-1c7e3b5d9f26
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      site_net: "10.20.0.0/24"
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 320, app: rbd, stored_gib: 2}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 627
+      down_for: 7200
+    faults:
+      - {type: site_renumbered, old_net: "10.0.0.0/24", new_prefix: "10.20.0.", subnet: "10.20.0.0"}
+    diagnose: ["ssh node1 ip -br addr", "ssh node1 cephadm shell --name mon.node1 -- ceph daemon mon.node1 mon_status"]
+    root_cause: ["ssh node1 cephadm logs --name mon.node1"]
+    fix: ["ssh node1 sudo cephadm unit --name mon.node1 stop", "ssh node2 sudo cephadm unit --name mon.node2 stop", "ssh node3 sudo cephadm unit --name mon.node3 stop", "ssh node1 sudo cephadm shell --name mon.node1 -- ceph-mon -i node1 --extract-monmap /tmp/monmap", "ssh node1 sudo cephadm shell --name mon.node1 -- monmaptool /tmp/monmap --rm node1 --rm node2 --rm node3 --addv node1 [v2:10.20.0.11:3300,v1:10.20.0.11:6789] --addv node2 [v2:10.20.0.12:3300,v1:10.20.0.12:6789] --addv node3 [v2:10.20.0.13:3300,v1:10.20.0.13:6789]", "ssh node1 sudo cephadm shell --name mon.node1 -- ceph-mon -i node1 --inject-monmap /tmp/monmap", "ssh node2 sudo cephadm shell --name mon.node2 -- ceph-mon -i node2 --extract-monmap /tmp/monmap", "ssh node2 sudo cephadm shell --name mon.node2 -- monmaptool /tmp/monmap --rm node1 --rm node2 --rm node3 --addv node1 [v2:10.20.0.11:3300,v1:10.20.0.11:6789] --addv node2 [v2:10.20.0.12:3300,v1:10.20.0.12:6789] --addv node3 [v2:10.20.0.13:3300,v1:10.20.0.13:6789]", "ssh node2 sudo cephadm shell --name mon.node2 -- ceph-mon -i node2 --inject-monmap /tmp/monmap", "ssh node3 sudo cephadm shell --name mon.node3 -- ceph-mon -i node3 --extract-monmap /tmp/monmap", "ssh node3 sudo cephadm shell --name mon.node3 -- monmaptool /tmp/monmap --rm node1 --rm node2 --rm node3 --addv node1 [v2:10.20.0.11:3300,v1:10.20.0.11:6789] --addv node2 [v2:10.20.0.12:3300,v1:10.20.0.12:6789] --addv node3 [v2:10.20.0.13:3300,v1:10.20.0.13:6789]", "ssh node3 sudo cephadm shell --name mon.node3 -- ceph-mon -i node3 --inject-monmap /tmp/monmap", "ssh node1 sudo cephadm unit --name mon.node1 start", "ssh node2 sudo cephadm unit --name mon.node2 start", "ssh node3 sudo cephadm unit --name mon.node3 start", "ceph config set global public_network 10.20.0.0/24", "ceph orch host set-addr node1 10.20.0.11", "ceph orch host set-addr node2 10.20.0.12", "ceph orch host set-addr node3 10.20.0.13", "ceph orch restart osd"]
+    traps:
+      - {cmd: "ssh node1 sudo cephadm shell --name mon.node1 -- ceph-mon -i node1 --mkfs", fa: "بدون حد نصاب و MGR، orchestrator اصلاً کار نمی‌کند.", en: "Without quorum and a MGR, the orchestrator doesn't work at all."}
+      - {cmd: "ssh node1 sudo cephadm shell --name mon.node1 -- ceph-mon -i node1 --inject-monmap /tmp/monmap", by_model: true, fa: "MONها نقشه‌های متفاوت دارند و همچنان حد نصاب نمی‌سازند.", en: "The MONs have different maps and still can't form quorum."}
+    title:
+      fa: "کلاستری که آدرس خانه‌اش عوض شد"
+      en: "A cluster whose home address changed"
+    story:
+      fa: "ساعت ۰۶:۰۰ است. کلاستر دیشب به مرکز داده‌ی جدید منتقل شد و تیم شبکه همه‌ی نشانی‌ها را از ۱۰٫۰٫۰ به ۱۰٫۲۰٫۰ تغییر داد. میزبان‌ها بالا هستند، ولی هیچ MONی حد نصاب نمی‌سازد."
+      en: "It's 06:00. The cluster moved to the new DC overnight and the network team renumbered every address from 10.0.0 to 10.20.0. The hosts are up, but no MON forms quorum."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "all", fa: "همه: سرویس از ساعت ۰۲:۰۰ قطع است.", en: "Everyone: service has been down since 02:00."}
+      - {who: "network", fa: "تیم شبکه: نشانی‌ها را از یک هفته پیش اعلام کرده بودیم.", en: "Network team: we announced the addresses a week ago."}
+    hints:
+      - fa: "نشانی‌های monmap را با نشانی واقعی میزبان‌ها مقایسه کن."
+        en: "Compare the monmap addresses with the hosts' real addresses."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "روش «messy»: monmap را با نشانی‌های تازه بازنویسی و در هر سه MON تزریق کن."
+        en: "The 'messy' way: rewrite the monmap with the new addresses and inject it into all three MONs."
+        ref: "18-disaster-recovery#sec-18-8"
+        ref_t: {fa: "فصل ۱۸ · وقتی همه‌ی MONها از دست می‌روند", en: "Chapter 18 · When all MONs are lost"}
+      - fa: "پس از حد نصاب: public_network، نشانی میزبان‌ها در cephadm و mon_host در فایل‌ها."
+        en: "After quorum: public_network, host addresses in cephadm and mon_host in the files."
+        ref: "07-cluster-operations#sec-07-3-1"
+        ref_t: {fa: "فصل ۷ · پایگاه پیکربندی متمرکز", en: "Chapter 7 · The centralised configuration database"}
+    debrief:
+      fa: "MONها با نشانی شناخته می‌شوند. تغییر شبکه‌ی کامل یعنی جراحی monmap روی همه‌ی MONها هم‌زمان. بهتر: پیش از جابه‌جایی، MONها را یکی‌یکی روی نشانی جدید بساز."
+      en: "MONs are known by address. Renumbering the whole network means monmap surgery on every MON at once. Better: before moving, rebuild the MONs one by one on the new addresses."
+
+  - id: 111
+    rank: 19
+    time: 1200
+    record: 360
+    par: 10
+    host: node1
+    clock: "08:10"
+    cluster:
+      fsid: 7a1c5e92-3d84-4f6b-b2e9-0c8f4a6d1e75
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 320, app: rbd, stored_gib: 2}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 631
+      down_for: 2400
+    faults:
+      - {type: ntp_source_bad, server: ntp1.lab, good: pool.ntp.org, offset: 7200, hosts: [node1, node3]}
+      - {type: cephx_ticket_expired, host: node2}
+    diagnose: ["ceph health detail", "ceph time-sync-status", "ssh node2 timedatectl"]
+    root_cause: ["ssh node1 chronyc sources"]
+    fix: ["ssh node1 sudo sed -i 's/^server .*/server pool.ntp.org iburst/' /etc/chrony.conf", "ssh node1 sudo systemctl restart chronyd", "ssh node3 sudo sed -i 's/^server .*/server pool.ntp.org iburst/' /etc/chrony.conf", "ssh node3 sudo systemctl restart chronyd", "ceph orch daemon restart osd.2", "ceph orch daemon restart osd.3"]
+    traps:
+      - {cmd: "ssh node2 sudo chronyc makestep", fa: "node2 تنها میزبان درست است؛ makestep آن را هم به زمان خراب ntp1 می‌پراند.", en: "node2 is the only host that is right; makestep jumps it to the broken time of ntp1 too."}
+      - {cmd: "ceph config set mon mon_clock_drift_allowed 7200", fa: "هشدار را پنهان می‌کند؛ cephx همچنان شکست می‌خورد.", en: "Hides the warning; cephx still fails."}
+    title:
+      fa: "زمانی که ساعت کل کلاستر دیوانه شد"
+      en: "When the whole cluster's clock went mad"
+    story:
+      fa: "ساعت ۰۸:۱۰ است. از ۰۷:۳۰ همه‌چیز ناپایدار است: MONها مدام انتخابات می‌کنند، OSDها می‌روند و می‌آیند و بعضی کلاینت‌ها خطای احراز هویت می‌گیرند. سرور NTP داخلی امروز صبح وصله شد."
+      en: "It's 08:10. Since 07:30 everything is unstable: the MONs keep holding elections, OSDs come and go and some clients get auth errors. The internal NTP server was patched this morning."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "all", fa: "همه: خطاهای پراکنده‌ی احراز هویت.", en: "Everyone: scattered auth errors."}
+      - {who: "network", fa: "تیم شبکه: سرور NTP را وصله کردیم، چیز دیگری عوض نشد.", en: "Network team: we patched the NTP server, nothing else changed."}
+    hints:
+      - fa: "هشدار کدام MONها را نام می‌برد؟ کدام میزبان درست است؟ با یک منبع بیرونی مقایسه کن."
+        en: "Which MONs does the warning name? Which host is right? Compare with an outside source."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "مرجع MON leader است، نه حقیقت؛ اکثریت ممکن است اشتباه باشد."
+        en: "The reference is the MON leader, not the truth; the majority can be wrong."
+        ref: "05-rgw-multisite#sec-05-3-1"
+        ref_t: {fa: "فصل ۵ · شبکه و زمان", en: "Chapter 5 · Network and time"}
+      - fa: "هر سه میزبان را به منبع سالم (`pool.ntp.org`) بفرست، chronyd را دوباره راه بینداز و OSDهای node2 را از نو روشن کن."
+        en: "Point all three hosts at a good source (`pool.ntp.org`), restart chronyd, and restart the OSDs on node2."
+        ref: "01-introduction-and-first-cluster#sec-01-6-2"
+        ref_t: {fa: "فصل ۱ · آماده‌سازی ماشین‌ها", en: "Chapter 1 · Preparing the machines"}
+    debrief:
+      fa: "هشدار skew می‌گوید چه کسی با leader فرق دارد، نه چه کسی اشتباه است. اینجا اقلیت درست بود. همیشه دست‌کم سه منبع زمان مستقل داشته باش."
+      en: "The skew warning says who differs from the leader, not who is wrong. Here the minority was right. Always have at least three independent time sources."
+
+  - id: 112
+    rank: 19
+    time: 1200
+    record: 360
+    par: 9
+    host: node1
+    clock: "02:15"
+    cluster:
+      fsid: 5d9b3f17-8e26-4a0c-9f41-2b7e6c8d3a90
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 1920, app: rbd, stored_gib: 12}
+      images: [vm-web-01, vm-web-02, vm-db-01, vm-db-02, vm-cache-01, vm-mail-01]
+      auth:
+        - {entity: client.ci, mon: "profile rbd", osd: "profile rbd pool=rbd"}
+        - {entity: client.libvirt, mon: "profile rbd", osd: "profile rbd pool=rbd"}
+      seed: 641
+      down_for: 900
+    faults:
+      - {type: credential_leaked, entity: client.ci, attacker: 203.0.113.50, pool: rbd, every: 25}
+      - {type: rbd_in_trash, image: vm-ci-runner-01, id: 7c41e2a09b3d, pool: rbd, ago: 1500}
+      - {type: rbd_in_trash, image: vm-ci-runner-02, id: 7c41e3b1a52f, pool: rbd, ago: 1420}
+      - {type: rbd_in_trash, image: vm-build-01, id: 7c41f0d4c8e6, pool: rbd, ago: 1300}
+      - {type: rbd_in_trash, image: vm-db-03, id: 7c4201e9d7a4, pool: rbd, ago: 1180}
+    diagnose: ["ceph auth get client.ci", "rbd trash ls --long", "rbd ls"]
+    root_cause: ["ceph tell osd.0 sessions"]
+    fix: ["ceph osd blocklist add 203.0.113.50:0/0", "ceph auth rm client.ci", "rbd trash restore 7c41e2a09b3d", "rbd trash restore 7c41e3b1a52f", "rbd trash restore 7c41f0d4c8e6", "rbd trash restore 7c4201e9d7a4", "ceph auth get-or-create client.ci2 mon 'profile rbd' osd 'profile rbd pool=ci-scratch'"]
+    traps:
+      - {cmd: "rbd trash purge", fa: "تنها نسخه‌ی تصویرهای حذف‌شده را نابود می‌کنی؛ کار مهاجم را تمام می‌کنی.", en: "Destroys the only copy of the deleted images; you finish the attacker's job."}
+      - {cmd: "ceph auth caps client.ci mon 'allow r'", fa: "قابلیت OSD دست‌نخورده می‌ماند و مهاجم همچنان پاک می‌کند؛ کلید باید حذف و آدرس مسدود شود.", en: "The OSD caps stay as they are and the attacker keeps deleting; the key has to go and the address has to be blocked."}
+    title:
+      fa: "کلیدی که لو رفت"
+      en: "A key that leaked"
+    story:
+      fa: "ساعت ۰۲:۱۵ بامداد است. پایش می‌گوید تصویرهای RBD در pool `vms` یکی‌یکی حذف می‌شوند. ترافیک از نشانی‌ای بیرون از شبکه‌ی ما می‌آید. کلید `client.ci` دیروز در یک لاگ عمومی دیده شده."
+      en: "It's 02:15 AM. Monitoring says RBD images in pool `vms` are being deleted one by one. The traffic comes from an address outside our network. The `client.ci` key showed up in a public log yesterday."
+    story_ref: {ref: "38-spec-librbd-io-lock-cache#sec-38-4", fa: "فصل ۳۸ · exclusive-lock", en: "Chapter 38 · exclusive-lock"}
+    complaints:
+      - {who: "security", fa: "امنیت: هر دقیقه یک تصویر دیگر. اول جلویش را بگیر.", en: "Security: one more image every minute. Stop it first."}
+      - {who: "vm", fa: "VMها: ۱۷ ماشین دیگر دیسک ندارند.", en: "VMs: 17 machines have no disk any more."}
+    hints:
+      - fa: "اول مهار: نشانی را blocklist کن و کلید را حذف کن."
+        en: "Containment first: blocklist the address and delete the key."
+        ref: "38-spec-librbd-io-lock-cache#sec-38-4"
+        ref_t: {fa: "فصل ۳۸ · exclusive-lock", en: "Chapter 38 · exclusive-lock"}
+      - fa: "حذف RBD با trash فوری نیست."
+        en: "An RBD delete with trash isn't immediate."
+        ref: "02-block-device-rbd#sec-02-5-5"
+        ref_t: {fa: "فصل ۲ · سطل زباله و حذف امن", en: "Chapter 2 · Trash and safe deletion"}
+      - fa: "تصویرها را با `rbd trash restore` برگردان و کلید جدید با کمترین دامنه بساز."
+        en: "Bring images back with `rbd trash restore` and create a new key with the narrowest scope."
+        ref: "02-block-device-rbd#sec-02-3-1"
+        ref_t: {fa: "فصل ۲ · ساختن کاربر با دسترسی حداقلی", en: "Chapter 2 · Creating a least-privilege user"}
+    debrief:
+      fa: "ترتیب حادثه‌ی امنیتی: مهار، بازیابی، ریشه. trash فاصله‌ی بین حذف و نابودی است؛ برای همین روشن بود. کلید CI هرگز نباید به pool تولید دسترسی داشته باشد."
+      en: "Security incident order: contain, recover, root cause. Trash is the gap between delete and destroy; that's why it was on. A CI key should never reach a production pool."
+
+  - id: 113
+    rank: 19
+    time: 1200
+    record: 360
+    par: 5
+    host: node1
+    clock: "22:30"
+    cluster:
+      fsid: 6c4e8a27-1d93-4b5f-8e72-9a3d5f1b7c08
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 41200, app: rgw, stored_gib: 9}
+      rgw: {service: zone-a, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 40100}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: sync-user, name: "Multisite sync"}
+        - {uid: shop, name: "Shop app"}
+      multisite: {realm: prod, zonegroup: iran, zone: zone-a, master: zone-a}
+      seed: 637
+      down_for: 28800
+    faults:
+      - {type: multisite_two_masters, peer: zone-b, url: "http://rgw.site-b:8080", local_epoch: 7, remote_epoch: 9, shards: 48, meta_shards: 9}
+    diagnose: ["radosgw-admin period get", "radosgw-admin sync status"]
+    root_cause: ["radosgw-admin zonegroup get"]
+    fix: ["radosgw-admin realm pull --url=http://rgw.site-b:8080 --access-key=1CXH93T1D7GUSS1DHGGH --secret=7egz7h5gjrco5qjd1nx9q2w7e4r1t8y5u3i6o0", "radosgw-admin period pull --url=http://rgw.site-b:8080 --access-key=1CXH93T1D7GUSS1DHGGH --secret=7egz7h5gjrco5qjd1nx9q2w7e4r1t8y5u3i6o0", "ceph orch restart rgw.zone-a"]
+    traps:
+      - {cmd: "radosgw-admin period update --commit", fa: "دو master با دو period رقیب؛ split-brain رسمی می‌شود.", en: "Two masters with competing periods; split-brain becomes official."}
+      - {cmd: "radosgw-admin zone modify --rgw-zone=zone-a --master --default", fa: "کاربران باکت‌های هشت ساعت اخیر را نمی‌بینند.", en: "Users don't see the last eight hours of buckets."}
+    title:
+      fa: "بازگشت زون اصلی قدیمی"
+      en: "The old master zone returns"
+    story:
+      fa: "ساعت ۲۲:۳۰ است. سایت A پس از هشت ساعت برگشته. حالا دو زون هر کدام خود را master می‌دانند و باکت‌های ساخته‌شده در این هشت ساعت روی سایت A دیده نمی‌شوند."
+      en: "It's 22:30. Site A is back after eight hours. Now two zones each think they are master, and buckets created in those eight hours aren't visible on site A."
+    story_ref: {ref: "05-rgw-multisite#sec-05-6-2", fa: "فصل ۵ · دستورهای تکمیلی", en: "Chapter 5 · Additional commands"}
+    complaints:
+      - {who: "s3", fa: "مشتریان: باکتی که امروز ساختیم در سایت A نیست.", en: "Customers: the bucket we made today isn't on site A."}
+      - {who: "management", fa: "مدیریت: کی به حالت عادی برمی‌گردیم؟", en: "Management: when are we back to normal?"}
+    hints:
+      - fa: "epoch period را روی دو سایت مقایسه کن."
+        en: "Compare the period epoch on both sites."
+        ref: "05-rgw-multisite#sec-05-6-2"
+        ref_t: {fa: "فصل ۵ · دستورهای تکمیلی", en: "Chapter 5 · Additional commands"}
+      - fa: "زون قدیمی باید period فعلی را pull کند، نه commit."
+        en: "The old zone must pull the current period, not commit."
+        ref: "05-rgw-multisite#sec-05-10-2"
+        ref_t: {fa: "فصل ۵ · بازگشت master قدیمی", en: "Chapter 5 · Return of the old master"}
+      - fa: "پس از همگام‌سازی، اگر خواستی، failback برنامه‌ریزی‌شده انجام بده."
+        en: "After sync, if you want, do a planned failback."
+        ref: "05-rgw-multisite#sec-05-10-3"
+        ref_t: {fa: "فصل ۵ · یک runbook حداقلی", en: "Chapter 5 · A minimal runbook"}
+    debrief:
+      fa: "failover نیمه‌ی ماجراست. بازگشت سایت قدیمی خطرناک‌تر است چون با باور قدیمی برمی‌گردد. اول همگام، بعد تصمیم درباره‌ی master."
+      en: "Failover is half the story. The old site's return is more dangerous because it comes back with old beliefs. Sync first, then decide about the master."
+
+  - id: 114
+    rank: 19
+    time: 1200
+    record: 360
+    par: 18
+    host: node1
+    clock: "04:50"
+    vary: host
+    cluster:
+      fsid: 2b6e9d41-5a17-4c3f-8e90-7d1c4b8f2a63
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 7, name: legacy, pgs: 32, size: 2, min_size: 1, objects: 640, app: rbd, stored_gib: 4}
+      seed: 643
+      down_for: 1200
+    faults:
+      - {type: pg_incomplete, pg: "7.9", osd: 6}
+      - {type: pg_incomplete, pg: "7.1b", osd: 6}
+      - {type: osd_wal_corrupt, osd: 6}
+      - {type: osd_dead, osd: 2}
+      - {type: object_unfound, pg: "7.14", osd: 6}
+      - {type: pool_size_low, pool: legacy}
+    diagnose: ["ceph health detail", "ceph pg 7.9 query", "ceph pg 7.14 list_unfound", "ceph osd tree down"]
+    root_cause: ["ceph crash ls-new"]
+    fix: ["ceph osd set noout", "ssh node4 sudo cephadm shell --name osd.6 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-6 --pgid 7.9 --op export --file /var/log/ceph/pg7.9.export", "ssh node4 sudo cephadm shell --name osd.6 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-6 --pgid 7.1b --op export --file /var/log/ceph/pg7.1b.export", "ssh node4 sudo cephadm shell --name osd.6 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-6 --pgid 7.14 --op export --file /var/log/ceph/pg7.14.export", "ssh node4 sudo cephadm unit --name osd.7 stop", "ssh node4 sudo cephadm shell --name osd.7 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-7 --op import --file /var/log/ceph/pg7.9.export", "ssh node4 sudo cephadm shell --name osd.7 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-7 --op import --file /var/log/ceph/pg7.1b.export", "ssh node4 sudo cephadm shell --name osd.7 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-7 --op import --file /var/log/ceph/pg7.14.export", "ssh node4 sudo cephadm unit --name osd.7 start", "ceph osd lost 2 --yes-i-really-mean-it", "ceph osd pool set legacy size 3", "ceph osd pool set legacy min_size 2", "ceph osd unset noout", "ceph orch osd rm 6 --replace --zap", "ceph orch osd rm 2 --replace", "ceph crash archive-all"]
+    traps:
+      - {cmd: "ceph osd lost 6 --yes-i-really-mean-it", fa: "تنها منبع داده‌ی تازه را lost اعلام می‌کنی.", en: "Declares the only source of the newest data lost."}
+      - {cmd: "ceph pg 7.14 mark_unfound_lost delete", fa: "حذف قطعی پیش از تلاش برای بازیابی از دیسک osd.6.", en: "Permanent deletion before trying to recover from osd.6's disk."}
+    title:
+      fa: "دو دیسک، دو نسخه، یک شب بد"
+      en: "Two disks, two copies, one bad night"
+    story:
+      fa: "ساعت ۰۴:۵۰ بامداد است. pool قدیمی `legacy` فقط دو نسخه دارد. `osd.2` ساعت ۰۳:۱۰ مرد و در میانه‌ی بازسازی، `osd.6` هم ساعت ۰۴:۳۰ از کار افتاد. دیسک osd.6 هنوز خواناست، osd.2 کاملاً رفته."
+      en: "It's 04:50 AM. The old `legacy` pool has only two copies. `osd.2` died at 03:10 and mid-recovery `osd.6` failed too at 04:30. osd.6's disk is still readable; osd.2 is completely gone."
+    story_ref: {ref: "17-troubleshooting#sec-17-4", fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+    complaints:
+      - {who: "legacy", fa: "صاحب سیستم قدیمی: این داده نسخه‌ی پشتیبان دیگری ندارد.", en: "Legacy system owner: this data has no other backup."}
+      - {who: "cto", fa: "مدیر فنی: چرا هنوز pool دونسخه‌ای داریم؟", en: "CTO: why do we still have a two-copy pool?"}
+    hints:
+      - fa: "کدام OSD مرده دیسک خوانا دارد؟ آن را هرگز lost اعلام نکن."
+        en: "Which dead OSD has a readable disk? Never declare it lost."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+      - fa: "PGها را از دیسک osd.6 export و روی OSD سالم import کن."
+        en: "Export the PGs from osd.6's disk and import them onto a healthy OSD."
+        ref: "18-disaster-recovery#sec-18-8-2"
+        ref_t: {fa: "فصل ۱۸ · بازسازی از روی OSDها", en: "Chapter 18 · Rebuilding from the OSDs"}
+      - fa: "فقط پس از بازیابی، osd.2 را lost کن و size را به ۳ ببر."
+        en: "Only after recovery, mark osd.2 lost and raise size to 3."
+        ref: "08-under-the-hood#sec-08-9-3"
+        ref_t: {fa: "فصل ۸ · min_size و size", en: "Chapter 8 · min_size and size"}
+    debrief:
+      fa: "size 2 یعنی یک خرابی دیگر در حین بازسازی برابر با از دست رفتن داده است. اینجا یک دیسک خوانا داده را نجات داد. مهم‌ترین اقدام پس از حادثه: size 3 برای همه‌ی poolها."
+      en: "size 2 means one more failure during recovery equals data loss. Here a readable disk saved the data. The most important follow-up: size 3 for every pool."
