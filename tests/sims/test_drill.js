@@ -97,13 +97,13 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 48, 'forty-eight levels');
-[4, 5, 6, 7, 8].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 54, 'fifty-four levels');
+[4, 5, 6, 7, 8, 9].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed', 'lost_object_deleted'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
@@ -477,6 +477,42 @@ r.exec('ceph config set mds mds_health_cache_threshold 10'); until(r, 0, 30);
 ok(!r.done && r.cluster.health().status === 'HEALTH_OK', 'level 48: a looser threshold hides the warnings and is no fix');
 r = play(LV(48)); r.exec('ceph tell mds.cephfs:0 cache drop'); until(r, 0, 120);
 ok(r.wrong === 1 && !r.done && /oversized cache/.test(r.exec('ceph health').out), 'level 48: dropping the cache helps for a moment, then it fills again');
+
+// scenarios 49-54 (rank 9)
+r = play(LV(49));
+ok(/1\/290 objects unfound/.test(r.exec('ceph health detail').out) && /"osd": "4",\s+"status": "osd is down"/.test(r.exec('ceph pg 2.9 query').out), 'level 49: one object unfound, might_have_unfound names osd.4');
+ok(/haven't probed all sources/.test(r.exec('ceph pg 2.9 mark_unfound_lost revert').out), 'level 49: mark_unfound_lost is refused while osd.4 is only down');
+r = play(LV(49)); r.exec('ceph osd lost 4 --yes-i-really-mean-it'); r.exec('ceph pg 2.9 mark_unfound_lost delete'); r.tick(1);
+eq(r.failed, 'object_deleted', 'level 49: marking osd.4 lost and deleting the object ends the run');
+r = play(LV(50));
+ok(/"read_error"/.test(r.exec('rados list-inconsistent-obj 2.7 --format=json-pretty').out) && /\["2\.7"\]/.test(r.exec('rados list-inconsistent-pg rbd').out), 'level 50: the bad shard is visible');
+r.exec('ceph osd out 5'); until(r, 0, 120);
+ok(r.wrong === 1 && !r.done && /inconsistent/.test(r.exec('ceph health detail').out), 'level 50: moving the data off osd.5 does not clear the inconsistency');
+r = play(LV(50)); r.exec('ceph pg deep-scrub 2.7'); until(r, 0, 30);
+ok(!r.done && /scrub errors/.test(r.exec('ceph health').out), 'level 50: another deep scrub finds the same error');
+r = play(LV(51));
+ok(/^\s+3\s+2\d{3}\s+2\d{3}$/m.test(r.exec('ceph osd perf').out) && /osd\.3 has slow ops/.test(r.exec('ceph health').out), 'level 51: osd.3 commits in seconds and holds slow ops');
+r.exec('ceph config set osd osd_op_complaint_time 300'); until(r, 0, 30);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 1, 'level 51: a longer complaint time hides the slow ops and is no fix');
+r = play(LV(51)); r.exec('ceph orch daemon restart osd.3'); until(r, 0, 60);
+ok(r.wrong === 1 && !r.done && /slow ops/.test(r.exec('ceph health').out), 'level 51: a restart does not cure the disk');
+r = play(LV(52)); until(r, 0, 12);
+ok(/wrongly marked me down/.test(r.exec('ceph log last 30').out) && /mtu 9000/.test(r.exec('ssh node2 ip link show ens19').out) && /100% packet loss/.test(r.exec('ssh node2 ping -M do -s 8972 192.168.10.11').out), 'level 52: node2 flaps, its cluster NIC has MTU 9000 and big frames are dropped');
+r = play(LV(52)); r.exec('ceph osd set nodown'); until(r, 0, 200);
+ok(!r.done && r.wrong === 1 && /Slow OSD heartbeats on back/.test(r.exec('ceph health detail').out), 'level 52: nodown stops the flapping but not the slow heartbeats');
+r = play(LV(52)); r.exec('ceph config set osd osd_heartbeat_grace 120'); until(r, 0, 200);
+ok(!r.done && r.wrong === 1, 'level 52: a long heartbeat grace hides the flapping and is no fix');
+r = play(LV(53));
+ok(/EPERM: min_compat_client "jewel"/.test(r.exec('ceph balancer mode upmap').out) && /"release": "luminous",\s+"num": 14/.test(r.exec('ceph features').out), 'level 53: upmap refused, the clients are luminous');
+ok(/EPERM: cannot set require_min_compat_client to reef/.test(r.exec('ceph osd set-require-min-compat-client reef').out), 'level 53: going above the clients needs --yes-i-really-mean-it');
+r = play(LV(53)); r.exec('ceph balancer mode crush-compat'); r.exec('ceph balancer on'); until(r, 0, 200);
+ok(r.wrong >= 1 && !r.done && r.cluster.spread() < 8, 'level 53: crush-compat evens the OSDs but leaves upmap locked');
+r = play(LV(54));
+ok(r.cluster.health().status === 'HEALTH_OK' && r.exec('rbd mirror snapshot schedule ls --pool rbd --recursive').out === '' && /remote_snapshot_timestamp/.test(r.exec('rbd mirror image status rbd/db01').out), 'level 54: health is OK, no schedule, the peer has an old snapshot');
+r.exec('rbd mirror image snapshot rbd/db01'); until(r, 0, 60);
+ok(!r.done, 'level 54: one manual snapshot without a schedule is not enough');
+r = play(LV(54)); r.exec('rbd mirror snapshot schedule add --pool rbd 1d'); r.exec('rbd mirror image snapshot rbd/db01'); until(r, 0, 60);
+ok(!r.done, 'level 54: a daily schedule leaves the RPO at a day');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
