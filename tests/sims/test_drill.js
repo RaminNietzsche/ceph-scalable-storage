@@ -45,7 +45,7 @@ eq(h.checks.map((k) => k.code), ['OSD_DOWN', 'PG_DEGRADED'], 'level 1 health che
 ok(/osd\.2 \(root=default,host=node2\) is down/.test(r.exec('ceph health detail').out), 'health detail names osd.2');
 ok(/osd\.2\s+node2\s+stopped/.test(r.exec('ceph orch ps --daemon-type osd').out), 'orch ps shows osd.2 stopped');
 ok(/^ 2\s+hdd.*osd\.2\s+down/m.test(r.exec('ceph osd tree down').out), 'osd tree down lists osd.2');
-ok(/^17 pgs: 9 active\+clean, 8 active\+undersized\+degraded/.test(r.exec('ceph pg stat').out), 'pg stat');
+ok(/^17 pgs: 10 active\+clean, 7 active\+undersized\+degraded/.test(r.exec('ceph pg stat').out), 'pg stat');
 ok(/1 osds down/.test(r.exec('ceph -s').out), 'ceph -s');
 eq(r.wrong, 0, 'read-only commands are not wrong');
 eq(r.exec('ceph orch daemon start osd.2').out, "Scheduled to start osd.2 on host 'node2'", 'fix output');
@@ -97,13 +97,13 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 42, 'forty-two levels');
-[4, 5, 6, 7].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 48, 'forty-eight levels');
+[4, 5, 6, 7, 8].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
@@ -438,6 +438,45 @@ r.exec('rbd mirror image resync rbd/db01'); r.exec('ceph orch daemon start rbd-m
 ok(r.wrong === 1 && r.done && /1 syncing/.test(r.exec('rbd mirror pool status').out), 'level 42: a resync is wrong and copies db01 again');
 r = play(LV(42)); r.exec('rbd mirror pool disable rbd'); r.tick(1);
 eq(r.failed, 'mirror_disabled', 'level 42: disabling pool mirroring ends the run');
+
+// scenarios 43-48 (rank 8)
+r = play(LV(43));
+ok(/No route to host/.test(r.exec('ssh node3 uptime').out) && /ens18\s+DOWN/.test(r.exec('ssh node3-mgmt ip -br link').out) && /MON_DOWN/.test(r.exec('ceph health detail').out), 'level 43: node3 is off the public network but answers on management');
+r.exec('ceph osd out 4 5'); until(r, 0, 60);
+ok(r.wrong === 1 && !r.done, 'level 43: marking the OSDs out is wrong and fixes nothing');
+r = play(LV(43)); r.exec('ceph orch host rm node3 --offline --force'); r.tick(1);
+eq(r.failed, 'host_removed', 'level 43: removing the host ends the run');
+r = play(LV(44)); r.exec('ceph balancer on'); until(r, 0, 300);
+ok(!r.done && /Too many objects \(0\.05\d+ > 0\.050000\) are misplaced/.test(r.exec('ceph balancer status').out), 'level 44: the balancer alone will not plan while the stuck PGs keep data misplaced');
+r = play(LV(44)); r.exec('ceph osd set-backfillfull-ratio 0.95'); until(r, 0, 120);
+ok(r.wrong === 1 && !r.done, 'level 44: raising backfillfull to full is wrong and no fix');
+r = play(LV(44)); r.exec('ceph osd reweight 4 0.85'); until(r, 0, 120);
+ok(!r.done && !r.cluster.health().checks.length, 'level 44: the reweight alone clears the warnings, but the balancer is still off');
+r = play(LV(45));
+ok(/manifest unknown/.test(r.exec('ceph orch upgrade check --image quay.io/ceph/ceph:v20.2.55').out) && /"target_version": "ceph version 20\.2\.5 tentacle/.test(r.exec('ceph orch upgrade check --image quay.io/ceph/ceph:v20.2.5').out) && r.wrong === 0, 'level 45: upgrade check is read-only for both images');
+r.exec('ceph orch upgrade stop'); until(r, 0, 60);
+ok(!r.done && r.cluster.health().status === 'HEALTH_OK' && r.wrong === 0, 'level 45: stopping the upgrade clears the warning but leaves 20.2.4 running');
+r = play(LV(45)); r.exec('ceph orch upgrade resume'); until(r, 0, 30);
+ok(r.wrong === 1 && !r.done && /UPGRADE_FAILED_PULL/.test(r.exec('ceph health detail').out), 'level 45: resuming pulls the missing image again');
+r = play(LV(46));
+ok(/osd\.5 is running an older version of ceph: 19\.2\.3/.test(r.exec('ceph health detail').out) && /require_osd_release squid/.test(r.exec('ceph osd dump').out), 'level 46: osd.5 is still on Squid and the floor is squid');
+ok(/EPERM/.test(r.exec('ceph osd require-osd-release tentacle').out) && r.wrong === 1, 'level 46: the floor cannot be raised while osd.5 is old');
+r = play(LV(46)); r.exec('ceph orch daemon redeploy osd.5 quay.io/ceph/ceph:v20.2.5'); until(r, 0, 60);
+ok(!r.done && /OSD_UPGRADE_FINISHED/.test(r.exec('ceph health detail').out), 'level 46: with osd.5 upgraded the floor is still to be raised');
+r = play(LV(47));
+ok(/Large omap object found.*\(7\.3\)/.test(r.exec('ceph log last 20').out) && /OVER 381\.82%/.test(r.exec('radosgw-admin bucket limit check').out), 'level 47: the cluster log names PG 7.3 and logs is over its shard limit');
+r.exec('ceph config set osd osd_deep_scrub_large_omap_object_key_threshold 10000000'); r.exec('ceph pg deep-scrub 7.3'); until(r, 0, 20);
+ok(!r.done && r.wrong === 1 && r.cluster.health().status === 'HEALTH_OK', 'level 47: a higher threshold hides the warning and is no fix');
+r = play(LV(47)); r.exec('radosgw-admin bucket reshard --bucket=logs --num-shards=53'); r.exec('ceph config rm client.rgw rgw_dynamic_resharding'); until(r, 0, 60);
+ok(!r.done && /LARGE_OMAP_OBJECTS/.test(r.exec('ceph health detail').out), 'level 47: the warning stays until the index PG is deep scrubbed');
+r = play(LV(47)); r.exec('radosgw-admin bucket rm --bucket=logs --purge-objects'); r.tick(1);
+eq(r.failed, 'bucket_removed', 'level 47: purging the bucket ends the run');
+r = play(LV(48));
+ok(/1GB\/256MB/.test(r.exec('ceph health detail').out) && /failing to respond to cache pressure/.test(r.exec('ceph health').out), 'level 48: cache over its limit and three clients asked to release');
+r.exec('ceph config set mds mds_health_cache_threshold 10'); until(r, 0, 30);
+ok(!r.done && r.cluster.health().status === 'HEALTH_OK', 'level 48: a looser threshold hides the warnings and is no fix');
+r = play(LV(48)); r.exec('ceph tell mds.cephfs:0 cache drop'); until(r, 0, 120);
+ok(r.wrong === 1 && !r.done && /oversized cache/.test(r.exec('ceph health').out), 'level 48: dropping the cache helps for a moment, then it fills again');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
