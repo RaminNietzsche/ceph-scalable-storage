@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 72, 'seventy-two levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 78, 'seventy-eight levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -616,6 +616,44 @@ r.exec('ceph orch daemon rm mon.node3 --force'); until(r, 0, 60);
 ok(!r.done && !r.cluster.daemon('mon.node3'), 'level 72: cephadm cannot redeploy the MON while it dials the old address');
 r.exec('ceph orch host set-addr node3 10.0.0.23'); until(r, 60, 120);
 ok(r.done, 'level 72: after set-addr the waiting redeploy goes through');
+
+// scenarios 73-78 (rank 13)
+r = play(LV(73));
+ok(!/sdb/.test(r.exec('ssh node3 lsblk').out) && /DID_NO_CONNECT/.test(r.exec('ssh node3 dmesg').out) && /haven't probed all sources/.test(r.exec('ceph pg 2.9 mark_unfound_lost revert').out), 'level 73: the disk is gone, the unfound object waits for osd lost');
+r.exec('ceph orch daemon restart osd.4'); until(r, 0, 30);
+ok(!r.cluster.osds[4].up && /No such device or address/.test(r.exec('ceph orch ps').out + r.exec('ssh node3 journalctl -u ceph-' + r.cluster.fsid + '@osd.4').out), 'level 73: the dead OSD cannot start');
+r = play(LV(73)); r.exec('ceph osd lost 4 --yes-i-really-mean-it'); r.exec('ceph pg 2.9 mark_unfound_lost delete'); until(r, 0, 30);
+eq(r.failed, 'object_deleted', 'level 73: delete throws the object away, revert keeps the older version');
+r = play(LV(73)); r.exec('ceph osd lost 4 --yes-i-really-mean-it'); r.exec('ceph pg 2.9 mark_unfound_lost revert'); until(r, 0, 600);
+ok(!r.done && r.cluster.osds[4].dead, 'level 73: without the disk replaced osd.4 stays down');
+r = play(LV(74));
+ok(/"peering_blocked_by"/.test(r.exec('ceph pg 2.a query').out) && /pg 2\.a is down/.test(r.exec('ceph health detail').out), 'level 74: pg 2.a is down, blocked by the dead osd.4');
+r.exec('ceph osd lost 4 --yes-i-really-mean-it'); r.tick(1);
+ok(!r.failed && !/pg 2\.a is down/.test(r.exec('ceph health detail').out), 'level 74: osd lost releases the peering, nothing acknowledged is lost');
+r = play(LV(75));
+ok(/\^\* ntp-old\.lab/.test(r.exec('ssh node2 chronyc sources').out) && /mon\.node2 .* is down \(out of quorum\)/.test(r.exec('ceph health detail').out), 'level 75: node2 follows a wrong NTP server, its MON is out');
+r.exec('ssh node2 sudo chronyc makestep'); r.exec('ceph orch daemon restart osd.2'); until(r, 0, 30);
+ok(!r.done && !r.cluster.osds[2].up, 'level 75: makestep against the wrong server and restarts change nothing');
+r = play(LV(75)); r.exec("ssh node2 sudo sed -i 's/^server .*/server ntp1.lab iburst/' /etc/chrony.conf"); r.exec('ssh node2 sudo systemctl restart chronyd'); until(r, 0, 30);
+ok(!r.done && r.cluster.quorum().indexOf('node2') >= 0 && !r.cluster.osds[2].up, 'level 75: with the clock right the MON rejoins; the OSDs need a restart');
+r = play(LV(76));
+ok(/No route to host/.test(r.exec('ssh node1 nc -zv 10.0.0.14 6806').out) && /succeeded/.test(r.exec('ssh node1 nc -zv 10.0.0.14 3300').out) && /pgs peering/.test(r.exec('ceph health').out), 'level 76: MON port open, OSD ports closed, PGs peering');
+r.exec('ssh node4 sudo firewall-cmd --add-service=ceph --permanent'); until(r, 0, 30);
+ok(!r.done, 'level 76: a permanent rule without --reload changes nothing yet');
+r = play(LV(76)); r.exec('ssh node4 sudo firewall-cmd --permanent --add-port=6800-7300/tcp'); r.exec('ssh node4 sudo firewall-cmd --reload'); until(r, 0, 60);
+ok(r.done && r.wrong === 0, 'level 76: opening the port range works as well');
+r = play(LV(77));
+ok(/split-brain/.test(r.exec('rbd mirror image status rbd/db01').out) && /split-brain/.test(r.exec('rbd --cluster site-b mirror image status rbd/db01').out), 'level 77: both sites see the split-brain');
+r.exec('rbd --cluster site-b mirror image demote rbd/db01'); r.tick(1);
+eq(r.failed, 'live_demoted', 'level 77: demoting the live site ends the run');
+r = play(LV(77)); r.exec('rbd mirror image demote rbd/db01'); until(r, 0, 60);
+ok(!r.done && /up\+error/.test(r.exec('rbd mirror image status rbd/db01').out), 'level 77: demote alone leaves the image in error until resync');
+r = play(LV(78));
+ok(/fs cephfs mds\.0 is damaged/.test(r.exec('ceph health detail').out) && /damaged/.test(r.exec('ceph fs status').out) && /200\.00000000/.test(r.exec('rados list-inconsistent-obj 7.3').out), 'level 78: rank 0 damaged by the bad journal object');
+r.exec('ceph pg repair 7.3'); until(r, 0, 30);
+ok(!r.done && /MDS_DAMAGE/.test(r.exec('ceph health detail').out), 'level 78: the repaired PG does not bring the rank back by itself');
+r = play(LV(78)); r.exec('ceph mds repaired cephfs:0'); until(r, 0, 20);
+ok(r.wrong === 1 && /mds daemon damaged/.test(r.exec('ceph health').out), 'level 78: repaired before the PG repair is damaged again');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
