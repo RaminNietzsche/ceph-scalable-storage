@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 96, 'ninety-six levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 102, 'a hundred and two levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -773,6 +773,37 @@ ok(/12 unknown/.test(r.exec('rbd mirror pool status vms').out) && /timed out/.te
 ok(/Device or resource busy/.test(r.exec('rbd mirror pool promote vms').out) && r.wrong === 1, 'level 96: a promote without --force is refused');
 r = play(LV(96)); r.exec('rbd mirror image promote --force vms/db01'); until(r, 0, 5);
 ok(!r.done && /1 stopped/.test(r.exec('rbd mirror pool status vms').out), 'level 96: one image promoted is not the whole failover');
+
+// scenarios 97-102 (rank 17)
+const SH97 = 'ssh node3 sudo cephadm shell --name mon.node3 -- ';
+r = play(LV(97));
+ok(/RADOS timed out/.test(r.exec('ceph -s').out) && /"state": "probing"/.test(r.exec(SH97 + 'ceph daemon mon.node3 mon_status').out) && /error opening mon data directory/.test(r.exec('ssh node1 cephadm logs --name mon.node1').out), 'level 97: two MON stores gone, node3 probing alone');
+ok(/LOCK: Resource temporarily unavailable/.test(r.exec(SH97 + 'ceph-mon -i node3 --extract-monmap /tmp/monmap').out), 'level 97: the store of a running MON is locked');
+r = play(LV(97)); r.exec('ssh node3 sudo cephadm unit --name mon.node3 stop'); r.exec(SH97 + 'ceph-mon -i node3 --extract-monmap /tmp/monmap');
+ok(/removing node1\nmonmaptool: removing node2\nmonmaptool: writing epoch 4 to \/tmp\/monmap \(1 monitors\)/.test(r.exec(SH97 + 'monmaptool /tmp/monmap --rm node1 --rm node2').out), 'level 97: monmaptool drops the lost MONs');
+r.exec(SH97 + 'ceph-mon -i node3 --inject-monmap /tmp/monmap'); r.exec('ssh node3 sudo cephadm unit --name mon.node3 start'); until(r, 0, 30);
+ok(/quorum node3/.test(r.exec('ceph -s').out) && !r.done, 'level 97: node3 alone has quorum; the other MONs still need deploying');
+r = play(LV(97)); r.exec('ssh node3 sudo cephadm unit --name mon.node3 stop'); r.exec(SH97 + 'ceph-mon -i node3 --mkfs'); r.tick(1);
+eq(r.failed, 'mon_store_deleted', 'level 97: mkfs on the last MON ends the run');
+r = play(LV(98));
+ok(/Input\/output error/.test(r.exec('radosgw-admin sync status').out) && /Input\/output error/.test(r.exec('radosgw-admin period update --commit').out), 'level 98: the master zone does not answer');
+r = play(LV(98)); r.exec('radosgw-admin zone modify --rgw-zone=zone-b --master --default'); r.exec('radosgw-admin period update --commit'); until(r, 0, 30);
+ok(/no sync \(zone is master\)/.test(r.exec('radosgw-admin sync status').out) && !r.done, 'level 98: zone-b is master, the RGWs still run the old period');
+r = play(LV(99));
+ok(/MDS_READ_ONLY/.test(r.exec('ceph health detail').out) && /POOL_FULL|quota/.test(r.exec('ceph health detail').out), 'level 99: metadata pool at quota, MDS read-only');
+r.exec('ceph mds fail cephfs:0'); until(r, 0, 30);
+ok(/MDS_READ_ONLY/.test(r.exec('ceph health detail').out) && r.wrong === 0, 'level 99: a failover while the pool is full goes read-only again');
+r = play(LV(100));
+ok(/rack rack1/.test(r.exec('ceph osd tree').out) && /osd crush move/.test(r.exec('ceph log last 50').out) && /misplaced/.test(r.exec('ceph -s').out) && /^epoch 1846/.test(r.exec('ceph osd dump').out), 'level 100: racks added, hosts moved, data misplaced');
+ok(/ENOTEMPTY/.test(r.exec('ceph osd crush rm rack1').out), 'level 100: a rack with hosts cannot be removed');
+r = play(LV(100)); r.exec('ceph osd getmap 1846 -o /tmp/m'); r.exec('osdmaptool /tmp/m --export-crush /tmp/c'); r.exec('ceph osd setcrushmap -i /tmp/c');
+ok(/rack rack1/.test(r.exec('ceph osd tree').out), 'level 100: the current map set again changes nothing');
+r = play(LV(101));
+ok(r.cluster.pgs.some((pg) => pg.pool.name === 'db' && new Set(pg.up.map((id) => r.cluster.osds[id].host)).size < pg.up.length) && /"num": -1/.test(r.exec('ceph osd crush rule dump hybrid').out) && /"host": "node1"/.test(r.exec('ceph osd find 0').out), 'level 101: the hybrid rule puts two copies on one host');
+r = play(LV(102));
+ok(/bluefs enospc/.test(r.exec('ssh node3 cephadm logs --name osd.4').out) && /<40\.00g/.test(r.exec('ssh node3 vgs').out) && r.cluster.crashes.filter((c) => !c.archived).length === 3, 'level 102: osd.4 aborts on BlueFS ENOSPC, 40 GiB free in its VG');
+r.exec('ceph orch daemon start osd.4'); until(r, 0, 20);
+ok(!r.cluster.osds[4].up, 'level 102: starting it without more room crashes again');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
