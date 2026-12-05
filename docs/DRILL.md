@@ -57,10 +57,8 @@ Read-only commands never count against the reader.
 ## Ranks and medals
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
-(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to
-سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه and 25-30 to گروهبان سوم (Sergeant), so the first five ranks
-are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; گروهبان سوم needs scenarios 1-30. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم and 31-36 to گروهبان دوم (Staff Sergeant), so the first six ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; گروهبان دوم needs scenarios 1-36. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -107,7 +105,7 @@ memorised fix of the original does not solve a variant whose fix changed, and pl
 ## The model
 
 `Cluster` builds hosts, daemons (crash, mon, mgr, OSDs, and the level's MDS and RGW daemons), the
-cephadm service specs, pools and PGs (one replica per host, placed by a hash), RBD images, RGW
+cephadm service specs, CRUSH rules (`replicated_rule` and the level's class rules), pools and PGs (one replica per host, placed by a hash on OSDs that are in, have a CRUSH weight and match the rule's device class), RBD images, RGW
 buckets and users (with their S3 keys and a suspended flag), half-removed OSD ids (in CRUSH, in the
 OSD map or both), the central config database, the hosts' clocks and each host's `/var` (journald
 logs, `/var/lib/ceph` and the rest; what `df`, `du` and `journalctl --vacuum-*` read and change). A
@@ -116,7 +114,7 @@ deploys new MDS daemons as standbys. A PG has an `up` set (where it
 should live) and an `acting` set (where its data is); when they differ it is remapped and backfills
 at 8 objects/s, held by `nobackfill`, and by `norebalance` while it is not degraded. Recovery of
 missing copies runs at 3.5 objects/s and is held by `norecover`. Scrubs run four PGs at a time once
-due, held by `noscrub` and `nodeep-scrub`; `PG_NOT_SCRUBBED` and `PG_NOT_DEEP_SCRUBBED` follow the
+due and only inside the `osd_scrub_begin_hour` - `osd_scrub_end_hour` window (equal hours mean any hour), held by `noscrub` and `nodeep-scrub`; `PG_NOT_SCRUBBED` and `PG_NOT_DEEP_SCRUBBED` follow the
 intervals in the config database. Health checks are sorted by code, as `ceph health detail` prints them.
 
 Fault types (`faults` in a level):
@@ -127,7 +125,7 @@ Fault types (`faults` in a level):
 | `flag_set` | `flag` | a cluster flag (`pause` sets `pauserd` and `pausewr`) |
 | `pool_app_missing` | `pool`, `app` | no application on the pool; `app` is the right one |
 | `recent_crash` | `daemon`, `uuid`, `ago` | a new crash report (`RECENT_CRASH`); its id is the time of the crash plus `uuid` |
-| `scrub_overdue` | `days` | the PGs were last scrubbed that many days ago |
+| `scrub_overdue` | `days`, `pgs` | the PGs were last scrubbed that many days ago; with `pgs`, only that many PGs (picked by a hash) are behind, a third of them on shallow scrubs too |
 | `pool_size` | `pool`, `size`, `min_size`, `want_size`, `want_min` | a pool with too few copies |
 | `mon_msgr2_disabled` | | the MONs bind only v1 |
 | `orch_paused` | | `ceph orch pause` is in effect; RGW/MDS specs without daemons wait for it |
@@ -148,6 +146,12 @@ Fault types (`faults` in a level):
 | `client_caps` | `client`, `missing_pool`, `keep_pools` | the client's OSD caps (from `cluster.auth`) miss a pool (health stays OK); fixed when the OSD caps cover it and `keep_pools`, the mon cap is `profile rbd` (or read) and nothing is `allow *`. `ceph auth caps` that drops the mon cap or grants `allow *` is wrong; `ceph auth del` of the client ends the run |
 | `rbd_watcher` | `image`, `client`, `addr` | an image to delete is still mapped on a client machine (a watcher); fixed when the image is gone. `rbd rm` refuses while watched; blocklisting the client is wrong, and so is removing `rbd_*` objects by hand |
 | `mon_disk_low` | `host`, `avail_pct` | journald fills `/var` on a MON host (`MON_DISK_LOW` under `mon_data_avail_warn`, `MON_DISK_CRIT` under `mon_data_avail_crit`); fixed when `/var` has 30% free and both limits are at their defaults or higher |
+| `osd_imbalance` | `osd`, `pct`, `avg` | the PGs sit unevenly: the OSD is at `pct` %USE and the rest around `avg` (`OSD_NEARFULL`, `POOL_NEARFULL` at the ratios); fixed when the spread between OSDs is under 8 points and `nearfull_ratio` is still 0.85 or lower. An active balancer in a mode other than `none` evens the OSDs over about half a minute |
+| `balancer_off` | | `ceph balancer status` says inactive, mode `none`; fixed when it is on in a mode that moves PGs |
+| `ratios_out_of_order` | `nearfull`, `backfillfull`, `full` | the full ratios in the OSD map (`OSD_OUT_OF_ORDER_FULL`, an error); fixed when nearfull < backfillfull < full and none is above 0.85 / 0.90 / 0.95. A ratio set above those, or one that breaks an order that was right, is wrong |
+| `device_class_wrong` | `osds`, `actual`, `reported`, `pool`, `rule` | the OSDs carry the `reported` class, so the pool's class rule (from `cluster.rules`) finds no OSD and its PGs stay `unknown` (`PG_AVAILABILITY`); fixed when the OSDs have the `actual` class and the pool still uses its rule. `set-device-class` over a bound class is refused (EBUSY); moving the pool to another rule is wrong |
+| `crush_weight_zero` | `osds` | the OSDs are up and in with CRUSH weight 0 and get no PGs (health stays OK; `osd_crush_initial_weight 0` in `cluster.config` explains it); fixed when each weight is within 20% of the disk size in TiB. A weight far above the size is wrong, and `ceph osd reweight` does not touch the CRUSH weight |
+| `host_port_taken` | `host`, `port`, `by`, `desc` | a host unit (`by`) holds the RGW port, so an RGW there fails to bind and goes to error (logged on the `cephadm` channel, `ceph log last cephadm`); fixed when no unit holds the port. Restarting or redeploying the RGW while the port is taken is wrong, and so is dropping the host from the RGW placement |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
 and a test in `Cluster.prototype.resolved` that says whether it is really fixed.
