@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 78, 'seventy-eight levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 84, 'eighty-four levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -654,6 +654,48 @@ r.exec('ceph pg repair 7.3'); until(r, 0, 30);
 ok(!r.done && /MDS_DAMAGE/.test(r.exec('ceph health detail').out), 'level 78: the repaired PG does not bring the rank back by itself');
 r = play(LV(78)); r.exec('ceph mds repaired cephfs:0'); until(r, 0, 20);
 ok(r.wrong === 1 && /mds daemon damaged/.test(r.exec('ceph health').out), 'level 78: repaired before the PG repair is damaged again');
+
+// scenarios 79-84 (rank 14)
+const CS82 = 'ssh node2 sudo cephadm shell --name osd.2 -- ceph-bluestore-tool ';
+r = play(LV(79)); until(r, 0, 60);
+ok(/unsafe to stop osd\(s\)/.test(r.exec('ceph log last cephadm').out) && /Error EBUSY/.test(r.exec('ceph osd ok-to-stop 0').out) && r.cluster.daemons.every((d) => d.type !== 'osd' || r.cluster.ver(d) === '20.2.4'), 'level 79: no OSD is ok to stop, the upgrade waits');
+r = play(LV(79)); r.exec('ceph osd pool set metrics min_size 1'); until(r, 0, 120);
+ok(r.wrong === 1 && !r.cluster.upgrade, 'level 79: min_size 1 lets the upgrade through, at the price of single-copy writes');
+r = play(LV(80));
+ok(/no space left on device/.test(r.exec('ceph health detail').out) && /9[0-9]%/.test(r.exec('ssh node3 df -h /var').out) && /v18\.2\.0/.test(r.exec('ssh node3 sudo podman images').out), 'level 80: the pull failed on a /var full of old images');
+r.exec('ceph orch upgrade resume'); until(r, 0, 30);
+ok(!r.done && /UPGRADE_REDEPLOY_DAEMON/.test(r.exec('ceph health detail').out), 'level 80: resuming without space fails again');
+r = play(LV(80)); r.exec('ssh node3 sudo podman image prune -f'); r.exec('ceph orch upgrade resume'); until(r, 0, 120);
+ok(!r.done && !r.cluster.upgrade && /MON_DISK_LOW/.test(r.exec('ceph health detail').out) && /v20\.2\.3/.test(r.exec('ssh node3 sudo podman images').out), 'level 80: pruning only the dangling images lets the upgrade finish, but /var stays low');
+r = play(LV(80)); r.exec('ssh node3 sudo rm -rf /var/lib/containers/storage'); r.tick(1);
+eq(r.failed, 'container_storage', 'level 80: deleting the container storage ends the run');
+r = play(LV(81));
+ok(/host:node2 +basic +osd_memory_target +17179869184/.test(r.exec('ceph config dump').out) && /16384M/.test(r.exec('ceph orch ps node2').out), 'level 81: a host mask sets 16 GiB per OSD on node2');
+until(r, 0, 30);
+ok(/Out of memory: Killed process \d+ \(ceph-osd\)/.test(r.exec('ssh node2 dmesg -T').out) && /^Swap: +0/m.test(r.exec('ssh node2 free -g').out), 'level 81: the kernel kills OSDs on node2');
+r = play(LV(81)); r.exec('ceph config rm osd/host:node2 osd_memory_target'); until(r, 0, 20);
+ok(/host:node2 .*osd_memory_target +27\d{8}/.test(r.exec('ceph config dump').out) && /Adjusting osd_memory_target on node2/.test(r.exec('ceph log last cephadm').out), 'level 81: autotune writes a per-host share after the rm');
+r = play(LV(82));
+ok(/spilled over 4\.1 GiB/.test(r.exec('ceph health detail').out) && /"slow_used_bytes": [1-9]/.test(r.exec('ceph tell osd.2 perf dump bluefs').out) && /db-osd2 +ceph-db .*30\.00g/.test(r.exec('ssh node2 sudo lvs ceph-db').out), 'level 82: osd.2 spilled onto the slow device, the DB LV is 30 GiB');
+r.exec('ceph osd add-noout osd.2'); r.exec('ceph orch daemon stop osd.2'); r.exec(CS82 + 'bluefs-bdev-migrate --path /var/lib/ceph/osd/ceph-2 --devs-source /var/lib/ceph/osd/ceph-2/block --dev-target /var/lib/ceph/osd/ceph-2/block.db');
+ok(r.cluster.osds[2].bluefs.slow > 0, 'level 82: migrating into a full DB fails');
+r = play(LV(82)); r.exec('ssh node2 sudo lvextend -L 90G ceph-db/db-osd2'); r.exec('ceph tell osd.2 compact'); until(r, 0, 40);
+ok(r.cluster.osds[2].bluefs.slow > 0 && r.wrong === 0, 'level 82: a bigger LV that BlueFS does not know about changes nothing');
+r = play(LV(82)); r.exec('ceph osd add-noout osd.2'); r.exec('ceph orch daemon stop osd.2'); r.exec('ssh node2 sudo lvextend -L +60G ceph-db/db-osd2'); r.exec(CS82 + 'bluefs-bdev-expand --path /var/lib/ceph/osd/ceph-2');
+r.exec('ceph orch daemon start osd.2'); until(r, 0, 10); r.exec('ceph tell osd.2 compact'); r.exec('ceph osd rm-noout osd.2'); until(r, 0, 200);
+ok(r.done && r.wrong === 0, 'level 82: an online compact after the expand works as well');
+r = play(LV(83));
+ok(/3 nearfull osd/.test(r.exec('ceph health').out) && /shadow_/.test(r.exec('radosgw-admin gc list --include-all').out), 'level 83: nearfull, and the GC queue is full of shadow objects');
+r.exec('ceph config rm client.rgw rgw_enable_gc_threads'); until(r, 0, 60);
+ok(!r.done, 'level 83: the RGWs read the setting at start; without a restart nothing drains');
+r = play(LV(83)); r.exec('rados purge default.rgw.buckets.data --yes-i-really-really-mean-it'); r.tick(1);
+eq(r.failed, 'pool_purged', 'level 83: purging the data pool ends the run');
+r = play(LV(84));
+ok(/2147483647/.test(r.exec('ceph pg dump_stuck inactive').out) && /node6 +10\.0\.0\.16 +Offline/.test(r.exec('ceph orch host ls').out) && /erasure profile ec42-profile size 6 min_size 5/.test(r.exec('ceph osd pool ls detail').out), 'level 84: EC shards without a home, node6 offline');
+until(r, 0, 300);
+ok(!r.done && /inactive/.test(r.exec('ceph health').out), 'level 84: node6 coming back does not help while node5 stays in maintenance');
+r = play(LV(84));
+ok(/between 4 and size/.test(r.exec('ceph osd pool set ec42 min_size 3').out) && r.cluster.pool('ec42').min === 5, 'level 84: min_size below k is refused');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
