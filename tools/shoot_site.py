@@ -457,6 +457,7 @@ RANK_FINALS = {
     13: (78, ['ceph health detail', 'ceph pg repair 7.3', 'ceph mds repaired cephfs:0'], 'damaged'),
     14: (84, ['ceph health detail', 'ceph pg dump_stuck inactive', 'ceph orch host maintenance exit node5'], 'ecshard'),
     15: (90, ['ceph osd blocklist ls', 'ssh render1 sudo umount -f /mnt/shared', 'ssh render1 sudo mount -t ceph render@.cephfs=/ /mnt/shared -o recover_session=clean'], 'blocklist'),
+    16: (96, ['rbd mirror pool status vms', 'rbd --cluster site-a mirror pool status vms', 'rbd mirror pool promote --force vms'], 'failover'),
 }
 
 
