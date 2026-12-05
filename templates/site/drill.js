@@ -256,7 +256,7 @@
     this.pgs.forEach(function (pg) {
       var up = self.place(pg.pool, pg.idx);
       if (!sameSet(up, pg.up)) { pg.up = up; pg.moved = 0; }
-      if (!pg.acting.length && pg.up.length && !pg.objects) pg.acting = pg.up.slice();   // an empty PG that never had a home just peers
+      if (!pg.acting.length && pg.up.length && !pg.objects) { pg.acting = pg.up.slice(); delete pg.lastActing; delete pg.lostAt; }   // an empty PG that never had a home just peers
       if (sameSet(pg.up, pg.acting)) pg.moved = 0;
     });
   };
@@ -927,6 +927,7 @@
       var k = pg.acting.indexOf(id);
       if (k < 0) return;
       pg.acting.splice(k, 1); pg.moved = 0;
+      if (!pg.acting.length) { pg.lastActing = [id]; pg.lostAt = self.t; }   // the MGR keeps showing the last state it heard, marked stale
       if (!pg.acting.length && pg.objects && !self.lost) { self.lost = 'data_destroyed'; self.addLog(self.t, self.leaderLog, 'ERR', 'pg ' + pg.id + ' has no copy left: osd.' + id + ' held the last one'); }
       self.addMissing(pg, 0);
     });
@@ -1298,6 +1299,15 @@
     if (!pg.pool.ec) return ids;
     var out = ids.slice(); while (out.length < pg.pool.size) out.push(2147483647); return out;
   };
+  // what the PG views print: down OSDs are not in the up set; a PG with no live copy shows the acting set it last reported (stale)
+  Cluster.prototype.upSet = function (pg) {   // EC keeps each shard in its position, a down OSD becomes NONE
+    var self = this, ok = function (id) { return self.osds[id] && self.osds[id].up; };
+    return pg.pool.ec ? pg.up.map(function (id) { return ok(id) ? id : 2147483647; }) : pg.up.filter(ok);
+  };
+  Cluster.prototype.actSet = function (pg) {
+    var self = this, live = pg.acting.filter(function (id) { return self.osds[id] && self.osds[id].up; });
+    return live.length ? live : pg.acting.length ? pg.acting : pg.lastActing || [];
+  };
   Cluster.prototype.upCount = function (pg) {   // replicas on OSDs that are up
     var self = this;
     return pg.acting.filter(function (id) { return self.osds[id] && self.osds[id].up; }).length;
@@ -1360,10 +1370,16 @@
     raw.split('+').forEach(function (b) { if (b) seen[b] = true; });
     return (PG_STR[raw] = PG_ORDER.filter(function (b) { return seen[b]; }).concat(Object.keys(seen).filter(function (b) { return PG_ORDER.indexOf(b) < 0; })).join('+'));
   }
+  Cluster.prototype.lastActing = function (pg) { return pg.acting.length ? pg.acting : pg.lastActing || []; };
+  Cluster.prototype.pgSince = function (pg) {   // seconds since the PG last changed: the newest state change of an OSD that holds it, or the loss of its last copy
+    var self = this, ts = pg.acting.map(function (id) { return self.osds[id].since; });
+    if (pg.lostAt !== undefined) ts.push(pg.lostAt);
+    return ts.length ? Math.max(0, Math.round(this.t - Math.max.apply(null, ts))) : 0;
+  };
   Cluster.prototype.pgState = function (pg) { return pgStateString(this.pgBits(pg)); };
   Cluster.prototype.pgBits = function (pg) {
     var up = this.upCount(pg), size = pg.pool.size, st = [], remapped = !sameSet(pg.up, pg.acting), left = this.backfillLeft(pg);
-    if (!pg.acting.length) return 'unknown';   // CRUSH found no OSD for it: it never peered
+    if (!pg.acting.length) return pg.lastActing ? 'stale+' + (size === 1 ? 'active+clean' : 'undersized+degraded+peered') : 'unknown';   // every copy is gone: stale; CRUSH never found an OSD: unknown
     if (pg.ecLost) return 'incomplete';
     if (pg.blockedBy !== undefined && !(this.osds[pg.blockedBy] || {}).up) return pg.incompl ? 'incomplete' : 'down';
     if (this.fwPeering(pg)) return 'peering';
@@ -1374,6 +1390,8 @@
     if (remapped) st.push('remapped');
     if (remapped && left) st.push(this.canBackfill(pg) ? 'backfilling' : this.tooFull(pg) ? 'backfill_toofull' : 'backfill_wait');
     if (up >= pg.pool.min && pg.missing > 0) st.push(this.flags.norecover ? 'recovery_wait' : 'recovering', 'degraded');
+    if (pg.forced && pg.forced.recovery && (pg.missing > 0 || up < size)) st.push('forced_recovery');
+    if (pg.forced && pg.forced.backfill && remapped && left) st.push('forced_backfill');
     if (up >= size && !pg.missing && !left) st.push('clean');
     if (pg.scrubbing) st.push('scrubbing' + (pg.scrubbing.deep ? '+deep' : ''));
     if (pg.incons) st.push('inconsistent');
@@ -1665,9 +1683,9 @@
     if (this.cfgNum('mon_osd_down_out_interval', 'mon') === 0 && this.cfg('mon_warn_on_osd_down_out_interval_zero', 'mon') !== 'false') add('OSD_NO_DOWN_OUT_INTERVAL', 'WRN', 'mon_osd_down_out_interval is 0', ["this has the same effect as the 'noout' flag"]);
     var s = this.stats(), pgDetail = function (pred, word) {
       return self.pgs.filter(pred).map(function (pg) {
-        var st = self.pgState(pg), acting = pg.acting.filter(function (id) { return self.osds[id].up; });
+        var st = self.pgState(pg), acting = /^stale/.test(st) ? self.lastActing(pg) : pg.acting.filter(function (id) { return self.osds[id].up; });
         if (st === 'unknown') return 'pg ' + pg.id + ' is stuck inactive for ' + age(self.t + (pg.pool.since || 360)) + ', current state unknown, last acting []';
-        var since = Math.max(0, Math.round(self.t - Math.max.apply(null, pg.acting.map(function (id) { return self.osds[id].since; }))));
+        var since = self.pgSince(pg);
         return 'pg ' + pg.id + ' is ' + (/clean|recover|remapped/.test(st) && !/undersized/.test(st) ? st : 'stuck ' + (word || 'undersized') + ' for ' + age(since) + ', current state ' + st) + ', last acting [' + self.shardList(pg, acting).join(',') + ']';
       });
     };
@@ -1684,7 +1702,7 @@
         if (st === 'peering') return 'pg ' + pg.id + ' is stuck peering for ' + age(Math.max(0, Math.round(self.t + 420))) + ', current state peering, last acting [' + pg.acting.join(',') + ']';
         if (st === 'down') return 'pg ' + pg.id + ' is down, acting [' + live.join(',') + ']';
         if (st === 'incomplete') return 'pg ' + pg.id + ' is incomplete, acting [' + self.shardList(pg, pg.ecLost ? pg.acting.slice(0, pg.pool.ec.k - 1) : live).join(',') + '] (reducing pool ' + pg.pool.name + ' min_size from ' + pg.pool.min + " may help; search ceph.com/docs for 'incomplete')";
-        if (/^stale/.test(st)) return 'pg ' + pg.id + ' is stuck stale for ' + age(Math.max(0, Math.round(self.t - Math.max.apply(null, pg.acting.map(function (id) { return self.osds[id].since; }))))) + ', current state ' + st + ', last acting [' + pg.acting.join(',') + ']';
+        if (/^stale/.test(st)) return 'pg ' + pg.id + ' is stuck stale for ' + age(self.pgSince(pg)) + ', current state ' + st + ', last acting [' + self.lastActing(pg).join(',') + ']';
         return pgDetail(function (x) { return x === pg; }, 'inactive')[0];
       }));
     }
@@ -2143,8 +2161,8 @@
     this.pgs.forEach(function (pg) {
       var st = self.pgState(pg);
       if (want.length && !want.every(function (w) { return st.split('+').indexOf(w) >= 0; })) return;
-      var live = pg.acting.filter(function (id) { return self.osds[id].up; });
-      var upset = sameSet(pg.up, pg.acting) ? live : pg.up.filter(function (id) { return self.osds[id].up; });
+      var live = self.actSet(pg);
+      var upset = sameSet(pg.up, pg.acting) ? live : self.upSet(pg);
       rows.push([pg.id, pg.objects, self.pgDegraded(pg), self.pgMisplaced(pg), 0, pg.bytes, st, self.setText(upset), self.setText(live)]);
     });
     return table(rows, [false, true, true, true, true, true]);
@@ -2152,10 +2170,10 @@
   C.pgDump = function () {
     var self = this, rows = [['PG_STAT', 'OBJECTS', 'DEGRADED', 'MISPLACED', 'BYTES', 'STATE', 'UP', 'ACTING', 'SCRUB_STAMP', 'DEEP_SCRUB_STAMP', 'SCRUB_SCHEDULING']];
     this.pgs.forEach(function (pg) {
-      var live = pg.acting.filter(function (id) { return self.osds[id].up; });
+      var live = self.actSet(pg);
       var sch = pg.scrubbing ? (pg.scrubbing.deep ? 'deep scrubbing for ' : 'scrubbing for ') + Math.max(1, Math.round(self.t - pg.scrubbing.end + 3)) + 's'
         : (self.flags.noscrub && self.flags['nodeep-scrub']) ? 'no scrub is scheduled' : 'periodic scrub scheduled @ ' + self.iso(Math.max(self.t + 60, pg.scrubAt + DAY)).replace(/\.\d+\+0000$/, '');
-      rows.push([pg.id, pg.objects, self.pgDegraded(pg), self.pgMisplaced(pg), pg.bytes, self.pgState(pg), self.setText(pg.up), self.setText(live), self.iso(pg.scrubAt), self.iso(pg.deepAt), sch]);
+      rows.push([pg.id, pg.objects, self.pgDegraded(pg), self.pgMisplaced(pg), pg.bytes, self.pgState(pg), self.setText(self.upSet(pg)), self.setText(live), self.iso(pg.scrubAt), self.iso(pg.deepAt), sch]);
     });
     return table(rows, [false, true, true, true, true]) + '\n\ndumped pgs';
   };
@@ -2352,7 +2370,7 @@
       return { out: 'updated caps for ' + e.entity, cls: cls8, mut: true };
     }
     if ((a[0] === 'del' || a[0] === 'rm') && a.length === 2) {
-      if (!e) return err("Error ENOENT: failed to find " + a[1] + " in keyring");
+      if (!e) return { out: '', cls: 'noop', mut: true };   // the MON treats a missing entity as already removed
       this.auth.splice(this.auth.indexOf(e), 1);
       if (this.fault('client_caps', function (f) { return f.client === e.entity; })) this.lost = 'auth_deleted';
       if (this.leak && this.leak.entity === e.entity) return { out: '', cls: 'fix', mut: true };   // the leaked key is dead
@@ -2384,7 +2402,7 @@
   var CEPH_CMDS = ['status', 'health', 'health detail', 'versions', 'osd tree', 'osd tree down', 'osd stat', 'osd df', 'osd df tree', 'osd dump', 'osd ls', 'osd in', 'osd out', 'osd down',
     'osd set', 'osd unset', 'osd pause', 'osd unpause', 'osd add-noin', 'osd rm-noin', 'osd add-noout', 'osd rm-noout', 'osd set-group', 'osd unset-group', 'osd reweight',
     'osd pool ls', 'osd pool ls detail', 'osd pool get', 'osd pool set', 'osd pool get-quota', 'osd pool set-quota', 'osd pool application enable', 'osd pool application get',
-    'osd crush tree', 'osd crush remove', 'osd crush rm', 'osd crush rule rm', 'osd safe-to-destroy', 'orch host rm', 'pg map', 'osd find', 'osd getmap', 'osd setcrushmap', 'orch apply mon', 'osd crush reweight', 'osd crush move', 'osd crush rule create-replicated', 'pg dump_stuck', 'tell', 'mds fail', 'osd require-osd-release', 'osd perf', 'osd lost', 'osd force-create-pg', 'osd ok-to-stop', 'osd crush show-tunables', 'osd crush tunables', 'fs subvolume ls', 'fs subvolume info', 'fs subvolume resize', 'fs subvolume getpath', 'osd set-require-min-compat-client', 'osd pg-upmap-items', 'features', 'device ls', 'device ls-by-daemon', 'device ls-by-host', 'device info', 'device get-health-metrics', 'orch upgrade status', 'orch upgrade check', 'orch upgrade start', 'orch upgrade stop', 'orch upgrade pause', 'orch upgrade resume', 'orch daemon redeploy', 'osd crush class ls', 'osd crush class ls-osd', 'osd crush rule ls', 'osd crush rule dump', 'osd crush rm-device-class', 'osd crush set-device-class', 'osd set-nearfull-ratio', 'osd set-backfillfull-ratio', 'osd set-full-ratio', 'balancer status', 'balancer mode', 'balancer on', 'balancer off', 'balancer eval', 'osd create', 'osd blocked-by', 'osd blocklist ls', 'osd blocklist add', 'osd blocklist rm', 'auth ls', 'auth get', 'auth caps', 'auth del', 'mgr services', 'osd purge', 'osd rm', 'pg stat', 'pg ls', 'pg dump', 'pg repair', 'pg scrub', 'pg deep-scrub', 'df', 'df detail', 'mon stat', 'mon dump', 'mon enable-msgr2', 'mon remove',
+    'osd crush tree', 'osd crush remove', 'osd crush rm', 'osd crush rule rm', 'osd safe-to-destroy', 'orch host rm', 'pg map', 'osd find', 'osd getmap', 'osd setcrushmap', 'orch apply mon', 'osd crush reweight', 'osd crush move', 'osd crush rule create-replicated', 'pg dump_stuck', 'tell', 'mds fail', 'osd require-osd-release', 'osd perf', 'osd lost', 'osd force-create-pg', 'osd ok-to-stop', 'osd crush show-tunables', 'osd crush tunables', 'fs subvolume ls', 'fs subvolume info', 'fs subvolume resize', 'fs subvolume getpath', 'osd set-require-min-compat-client', 'osd pg-upmap-items', 'features', 'device ls', 'device ls-by-daemon', 'device ls-by-host', 'device info', 'device get-health-metrics', 'orch upgrade status', 'orch upgrade check', 'orch upgrade start', 'orch upgrade stop', 'orch upgrade pause', 'orch upgrade resume', 'orch daemon redeploy', 'osd crush class ls', 'osd crush class ls-osd', 'osd crush rule ls', 'osd crush rule dump', 'osd crush rm-device-class', 'osd crush set-device-class', 'osd set-nearfull-ratio', 'osd set-backfillfull-ratio', 'osd set-full-ratio', 'balancer status', 'balancer mode', 'balancer on', 'balancer off', 'balancer eval', 'osd create', 'osd blocked-by', 'osd blocklist ls', 'osd blocklist add', 'osd blocklist rm', 'auth ls', 'auth get', 'auth caps', 'auth del', 'mgr services', 'osd purge', 'osd rm', 'osd destroy', 'fs rm', 'pg force-recovery', 'pg force-backfill', 'pg cancel-force-recovery', 'pg cancel-force-backfill', 'pg stat', 'pg ls', 'pg dump', 'pg repair', 'pg scrub', 'pg deep-scrub', 'df', 'df detail', 'mon stat', 'mon dump', 'mon enable-msgr2', 'mon remove',
     'mgr fail', 'mgr module ls', 'mgr module enable', 'mgr module disable', 'crash ls', 'crash ls-new', 'crash info', 'crash archive', 'crash archive-all', 'crash rm', 'crash prune', 'crash stat',
     'fs status', 'fs ls', 'fs get', 'fs fail', 'fs set', 'fs reset', 'mds stat', 'config get', 'config set', 'config rm', 'config dump', 'config show', 'time-sync-status', 'log last',
     'orch ps', 'orch ls', 'orch host ls', 'orch host maintenance enter', 'orch host maintenance exit', 'orch status', 'orch pause', 'orch resume', 'orch restart', 'orch apply',
@@ -2461,9 +2479,11 @@
   C.fault = function (type, pred) { return (this.level.faults || []).filter(function (f) { return f.type === type && (!pred || pred(f)); })[0]; };
 
   C.ceph = function (a) {
+    // the ceph CLI takes a confirmation flag as --yes-i-really-mean-it or --yes_i_really_mean_it, anywhere after the command words
+    a = a.map(function (x) { return /^--(yes[-_]i[-_]really[-_](really[-_])?mean[-_]it([-_]not[-_]faking)?|force)$/.test(x) ? x.replace(/_/g, '-') : x; });
     var self = this, j = a.join(' ');
-    if (this.mgrDown() && (/^(orch|balancer|crash|device|telemetry|dashboard|iostat|progress)$/.test(a[0] || '') || (a[0] === 'mgr' && /^(module|services)$/.test(a[1] || '')) || j === 'osd pool autoscale-status' || (a[0] === 'pg' && /^(dump|ls|stat)/.test(a[1] || '')) || j === 'osd df')) {
-      var chg = a.some(function (x) { return /^(start|stop|restart|set|rm|apply|redeploy|enable|disable|add|daemon|host|upgrade|pause|resume)$/.test(x); });
+    if (this.mgrDown() && (/^(orch|balancer|crash|device|telemetry|dashboard|iostat|progress)$/.test(a[0] || '') || (a[0] === 'mgr' && /^(module|services)$/.test(a[1] || '')) || j === 'osd pool autoscale-status' || (a[0] === 'pg' && /^(dump|ls|stat|force-|cancel-force-)/.test(a[1] || '')) || j === 'osd df' || /^osd (purge|destroy|safe-to-destroy|ok-to-stop)( |$)/.test(j))) {
+      var chg = a.some(function (x) { return /^(start|stop|restart|set|rm|apply|redeploy|enable|disable|add|daemon|host|upgrade|pause|resume|purge|destroy)$/.test(x); });
       return { out: '^CInterrupted', cls: chg ? 'wrong' : 'read' };   // no active manager answers: the command waits until you give up
     }
     if (j === '-s' || j === 'status' || j === '-w') {
@@ -2500,10 +2520,12 @@
     if (a[0] === 'device') return this.cephDevice(a.slice(1));
     if (a[0] === 'pg') {
       if (j === 'pg stat') return { out: this.pgStat(), cls: 'read' };
+      if (/^(cancel-)?force-(recovery|backfill)$/.test(a[1] || '') && a.length > 2) return this.pgForce(a[1], a.slice(2));
       if (a[1] === 'map' && a[2]) {
         var mpg = this.pgs.filter(function (x) { return x.id === a[2]; })[0];
         if (!mpg) return err("Error ENOENT: pgid '" + a[2] + "' does not exist");
-        return { out: 'osdmap e' + this.epoch + ' pg ' + mpg.id + ' (' + mpg.id + ') -> up [' + mpg.up.join(',') + '] acting [' + mpg.acting.join(',') + ']', cls: 'read' };
+        var mup = this.upSet(mpg), mact = mpg.acting.filter(function (id) { return self.osds[id] && self.osds[id].up; });   // the OSD map's view: only OSDs that are up
+        return { out: 'osdmap e' + this.epoch + ' pg ' + mpg.id + ' (' + mpg.id + ') -> up [' + this.shardList(mpg, mup).join(',') + '] acting [' + this.shardList(mpg, mact.length ? mact : mup).join(',') + ']', cls: 'read' };
       }
       if (a[1] === 'ls') return { out: this.pgLs(a.slice(2)), cls: 'read' };
       if (a[1] === 'dump_stuck' && a.length <= 3) {
@@ -2513,8 +2535,8 @@
         var stuck = this.pgs.filter(function (pg) { return test(self.pgState(pg)); });
         if (!stuck.length) return { out: 'ok', cls: 'read' };
         return { out: table([['PG_STAT', 'STATE', 'UP', 'UP_PRIMARY', 'ACTING', 'ACTING_PRIMARY']].concat(stuck.map(function (pg) {
-          var live = pg.acting.filter(function (id) { return self.osds[id].up; });
-          return [pg.id, self.pgState(pg), '[' + self.shardList(pg, pg.up).join(',') + ']', pg.up[0] === undefined ? -1 : pg.up[0], '[' + self.shardList(pg, live).join(',') + ']', live[0] === undefined ? -1 : live[0]];
+          var live = self.actSet(pg), ups = self.upSet(pg);
+          return [pg.id, self.pgState(pg), '[' + self.shardList(pg, ups).join(',') + ']', ups[0] === undefined ? -1 : ups[0], '[' + self.shardList(pg, live).join(',') + ']', live[0] === undefined ? -1 : live[0]];
         })), [false, false, false, true, false, true]) + '\nok', cls: 'read' };
       }
       if (a[1] === 'dump' && (a.length === 2 || /^(pgs|pgs_brief|all)$/.test(a[2]))) return { out: this.pgDump(), cls: 'read' };
@@ -2546,10 +2568,9 @@
         return { out: '', cls: this.fault('mon_msgr2_disabled') ? 'fix' : 'noop', mut: true };
       }
       if ((a[1] === 'remove' || a[1] === 'rm') && a.length === 3) {
-        var mh = a[2].replace(/^mon\./, '');
-        if (this.monmap.indexOf(mh) < 0) return err('Error ENOENT: cannot remove mon.' + mh + ' because it is not in the monmap');
-        if (this.monmap.length <= 1) return err('Error EINVAL: cannot remove the last monitor');
-        var addr = this.monAddr(mh);
+        var mh = a[2];   // the monmap name, without a 'mon.' prefix
+        if (this.monmap.indexOf(mh) < 0) return { out: 'mon.' + mh + ' does not exist or has already been removed', cls: 'noop', mut: true };
+        if (this.monmap.length <= 1) return err('Error EINVAL: error: refusing removal of last monitor ' + mh);
         this.monmap.splice(this.monmap.indexOf(mh), 1); this._monEpoch = (this._monEpoch || 0) + 1; this._monChanged = this.t;
         var md = this.daemon('mon.' + mh);
         if (md) this.daemons.splice(this.daemons.indexOf(md), 1);
@@ -2561,7 +2582,7 @@
           self.daemons.push(nd); self.startDaemon(nd);
           self.addLog(self.t, 'mgr.' + self.activeMgr.slice(4), 'INF', 'Deploying daemon mon.' + mh + ' on ' + mh);
         });
-        return { out: 'removing mon.' + mh + ' at ' + addr + ', there will be ' + this.monmap.length + ' monitors', cls: 'wrong', mut: true };
+        return { out: '', cls: 'wrong', mut: true };
       }
       return invalid(a);
     }
@@ -3003,7 +3024,7 @@
     }
     if (a[1] === 'crush' && a[2] === 'tree' && (a.length === 3 || (a.length === 4 && a[3] === '--show-shadow'))) return { out: this.crushTreeText(), cls: 'read' };
     if (a[1] === 'crush' && (a[2] === 'remove' || a[2] === 'rm') && (a.length === 4 || a.length === 5)) {
-      var cid = osdId(a[3]), cg = cid !== null ? this.ghost(cid) : null, b0 = this.allResolved();
+      var cid = /^osd\.\d+$/.test(a[3]) ? osdId(a[3]) : null, cg = cid !== null ? this.ghost(cid) : null, b0 = this.allResolved();   // CRUSH knows devices by name (osd.N), not by a bare number
       if (cg && cg.crush) {
         cg.crush = false; this.pruneGhosts(); this.epoch++;
         return { out: "removed item id " + cid + " name 'osd." + cid + "' from crush map", cls: !b0 && this.allResolved() ? 'fix' : 'noop', mut: true };
@@ -3030,19 +3051,11 @@
       this.epoch++;
       return { out: String(free), cls: 'wrong', mut: true };
     }
-    if ((a[1] === 'rm' || a[1] === 'purge') && a[2] && this.ghost(osdId(a[2])) && !this.osds[osdId(a[2])]) {
-      var gg = this.ghost(osdId(a[2])), b1 = this.allResolved();
-      if (!gg.osdmap) return { out: 'osd.' + gg.id + ' does not exist. ', cls: 'noop', mut: true };
-      if (a[1] === 'purge' && a.indexOf('--yes-i-really-mean-it') < 0) return err('Error EPERM: Are you SURE?  This will mean real, permanent data loss, as well as cephx key and crush map entries for osd.' + gg.id + '.  Pass --yes-i-really-mean-it if you really do.');
-      gg.osdmap = false; if (a[1] === 'purge') gg.crush = false;
-      this.pruneGhosts(); this.epoch++;
-      return { out: (a[1] === 'purge' ? 'purged osd.' : 'removed osd.') + gg.id, cls: !b1 && this.allResolved() ? 'fix' : 'noop', mut: true };
-    }
     if (a[1] === 'pool') return this.cephPool(a.slice(2), j);
     if (a[1] === 'force-create-pg' && a[2]) {
       var fpg = this.pgs.filter(function (x) { return x.id === a[2]; })[0];
-      if (!fpg) return err('Error ENOENT: pg ' + a[2] + ' does not exist');
-      if (a.indexOf('--yes-i-really-mean-it') < 0) return err('Error EPERM: This command will recreate a lost (as in data lost) PG with data in it, such that the cluster will give up ever trying to recover the lost data.  Do this only if you are certain that all copies of the PG are in fact lost and you are willing to accept the consequences.');
+      if (!fpg) return err(/^\d+\.[0-9a-f]+$/.test(a[2]) ? "Error ENOENT: pgid '" + a[2] + "' does not exist" : "Error EINVAL: invalid pgid '" + a[2] + "'");
+      if (a.indexOf('--yes-i-really-mean-it') < 0) return err('Error EPERM: This command will recreate a lost (as in data lost) PG with data in it, such that the cluster will give up ever trying to recover the lost data.  Do this only if you are certain that all copies of the PG are in fact lost and you are willing to accept that the data is permanently destroyed.  Pass --yes-i-really-mean-it to proceed.');
       if (fpg.ecLost) {   // accepted loss: the PG comes back empty and the data has to be regenerated
         var fdead = this.pgs.filter(function (x) { return x.ecLost; }).length, flm = Object.keys(this.osds).every(function (id) { return !self.osds[id].dead || self.osds[id].lostMarked; });
         fpg.ecLost = false; fpg.pool.objects -= fpg.objects; fpg.objects = 0; fpg.missing = 0; fpg.acting = fpg.up.slice(); this.epoch++;
@@ -3053,10 +3066,10 @@
       return { out: 'pg ' + fpg.id + ' now creating, ok', cls: 'wrong', mut: true };
     }
     if (a[1] === 'lost' && a.length >= 3) {
-      var lid = osdId(a[2]);
+      var lid = osdId(a[2]);   // the MON checks the flag first, then that the OSD exists, then that it is down
+      if (a.indexOf('--yes-i-really-mean-it') < 0) return err('Error EPERM: are you SURE?  this might mean real, permanent data loss.  pass --yes-i-really-mean-it if you really do.');
       if (lid === null || !this.osds[lid]) return err('Error ENOENT: osd.' + a[2] + ' does not exist');
       if (this.osds[lid].up) return err('Error EBUSY: osd.' + lid + ' is not down');
-      if (a.indexOf('--yes-i-really-mean-it') < 0) return err('Error EPERM: are you SURE?  this might mean real, permanent data loss.  pass --yes-i-really-mean-it if you really do.');
       this.osds[lid].lostMarked = true; this.epoch++;
       var acked = this.fault('pg_down_peering_blocked', function (f) { return f.osd === lid && f.acked; }), dead = this.osds[lid].dead;
       if (acked && dead) this.pgs.forEach(function (pg) { if (pg.blockedBy === lid) delete pg.blockedBy; });
@@ -3218,39 +3231,8 @@
       this.rules.splice(this.rules.indexOf(rr), 1); this.epoch++;
       return { out: '', cls: 'noop', mut: true };
     }
-    if ((a[1] === 'purge' || a[1] === 'destroy' || a[1] === 'rm') && a[2]) {
-      var pid = osdId(a[2]);
-      if (pid === null || !this.osds[pid]) return err('Error ENOENT: osd.' + a[2] + ' does not exist');
-      if (this.osds[pid].up) return err('Error EBUSY: osd.' + pid + ' is still up; must be down before removal. ');
-      if (a[1] === 'purge' && a.indexOf('--yes-i-really-mean-it') >= 0) {
-        var pq0 = this.osds[pid], ph0 = this.host(pq0.host), pneed = this.pgs.some(function (pg) { return pg.acting.indexOf(pid) >= 0 || pg.up.indexOf(pid) >= 0; }), pb0 = this.allResolved();
-        this.purgeOsd(pid);
-        var pcls = pneed || !(ph0 && ph0.lost) ? 'wrong' : !pb0 && this.allResolved() ? 'fix' : 'noop';
-        if (pcls === 'wrong' && pneed && !this.lost) this.lost = 'osd_removed';   // a disk that still held copies is gone for good
-        return { out: 'purged osd.' + pid, cls: pcls, mut: true };
-      }
-      var held = this.pgs.some(function (pg) { return pg.acting.indexOf(pid) >= 0; });
-      if (a[1] === 'rm') {   // out of the OSD map; the CRUSH entry stays behind (OSD_ORPHAN) and the copies on it are gone for the cluster
-        var rq = this.osds[pid], rh = this.host(rq.host), rd = this.daemon('osd.' + pid);
-        if (rd) this.daemons.splice(this.daemons.indexOf(rd), 1);
-        if (rh) rh.osds.splice(rh.osds.indexOf(pid), 1);
-        this.dropCopies(pid);
-        this.ghosts.push({ id: pid, host: rq.host, wt: rq.wt, crush: true, osdmap: false });
-        delete this.osds[pid]; delete this.osdFlags['osd.' + pid];
-        this.epoch++; this.remap();
-        if (held && !this.lost) this.lost = 'osd_removed';
-        return { out: 'removed osd.' + pid, cls: 'wrong', mut: true };
-      }
-      if (a[1] === 'destroy' && a.indexOf('--yes-i-really-mean-it') >= 0) {   // keeps the id and the CRUSH entry for a replacement disk; the data and the key are gone
-        var dq = this.osds[pid];
-        if (dq.destroyed) return { out: 'destroyed osd.' + pid, cls: 'noop', mut: true };
-        dq.destroyed = true; dq.inn = false; this.dropCopies(pid); this.epoch++; this.remap();
-        var dcls = held || !this.fault('osd_dead', function (f) { return f.osd === pid; }) ? 'wrong' : 'noop';
-        if (dcls === 'wrong' && held && !this.lost) this.lost = 'osd_removed';
-        return { out: 'destroyed osd.' + pid, cls: dcls, mut: true };
-      }
-      return err('Error EPERM: Are you SURE?  This will mean real, permanent data loss, as well as cephx key and crush map entries for osd.' + pid + '.  Pass --yes-i-really-mean-it if you really do.');
-    }
+    if (a[1] === 'rm' && a.length > 2) return this.osdRm(a.slice(2));
+    if ((a[1] === 'purge' || a[1] === 'destroy') && a[2]) return this.osdPurge(a[1], a[2], a.slice(3));
     return invalid(a);
   };
 
@@ -3398,14 +3380,109 @@
     }
     if (a[0] === 'delete' || a[0] === 'rm') {
       if (!a[1]) return invalid(['osd', 'pool'].concat(a));
-      var e7 = needPool(a[1]); if (e7) return e7;
-      if (a[2] !== a[1] || a.indexOf('--yes-i-really-really-mean-it') < 0) return err('Error EPERM: WARNING: this will *PERMANENTLY DESTROY* all data stored in pool ' + a[1] + '.  If you are *ABSOLUTELY CERTAIN* that is what you want, pass the pool name *twice*, followed by --yes-i-really-really-mean-it.');
+      if (!this.pool(a[1])) return { out: "pool '" + a[1] + "' does not exist", cls: 'noop', mut: true };
+      if (this.fs.some(function (x) { return x.meta === a[1] || [].concat(x.data).indexOf(a[1]) >= 0; }) && a[2] === a[1] && /--yes-i-really-really-mean-it/.test(a.join(' '))) return err("Error EBUSY: pool '" + a[1] + "' is in use by CephFS");
+      if (a[2] !== a[1] || (a.indexOf('--yes-i-really-really-mean-it') < 0 && a.indexOf('--yes-i-really-really-mean-it-not-faking') < 0)) return err('Error EPERM: WARNING: this will *PERMANENTLY DESTROY* all data stored in pool ' + a[1] + '.  If you are *ABSOLUTELY CERTAIN* that is what you want, pass the pool name *twice*, followed by --yes-i-really-really-mean-it.');
       if (this.cfg('mon_allow_pool_delete', 'mon') !== 'true') return err('Error EPERM: pool deletion is disabled; you must first set the mon_allow_pool_delete config option to true before you can destroy a pool');
       this.lost = 'pool_deleted';
       return { out: "pool '" + a[1] + "' removed", cls: 'wrong', mut: true };
     }
     if (a[0] === 'create') return { out: "pool '" + (a[1] || '') + "' already exists", cls: 'noop' };
     return invalid(['osd', 'pool'].concat(a));
+  };
+
+  // osd rm <ids...> (MON): no confirmation; every id must be down. Anything after the ids is read as one more id, the way the ceph CLI passes
+  // --yes-i-really-mean-it through to the MON: the OSDs before it are removed, and the command still ends in EINVAL.
+  // pg force-recovery / force-backfill and their cancel- forms (MGR): only PGs that need it are flagged; the primary is told
+  C.pgForce = function (op, ids) {
+    var self = this, kind = /recovery/.test(op) ? 'recovery' : 'backfill', cancel = /^cancel-/.test(op), msg = '', code = 0, ok = [];
+    ids.forEach(function (x) {
+      if (!/^\d+\.[0-9a-f]+$/.test(x)) { msg += "invlaid pgid '" + x + "'; "; code = 'EINVAL'; return; }
+      var pg = self.pgs.filter(function (q) { return q.id === x; })[0];
+      if (!pg) { msg += 'pg ' + x + ' does not exist; '; code = 'ENOENT'; return; }
+      var st = self.pgState(pg), forced = !!(pg.forced && pg.forced[kind]);
+      if (cancel) { if (!forced) { msg += 'pg ' + x + ' ' + kind + ' not forced; '; return; } }
+      else if (kind === 'recovery' ? !/degraded|recovery_wait|recovering/.test(st) : !/degraded|backfill_wait|backfilling/.test(st)) { msg += 'pg ' + x + " doesn't require " + (kind === 'recovery' ? 'recovery' : 'backfilling') + '; '; return; }
+      else if (forced) { msg += 'pg ' + x + ' ' + kind + ' already forced; '; code = 'EINVAL'; return; }
+      ok.push(pg);
+    });
+    if (ok.length) code = 0;
+    var by = {};
+    ok.forEach(function (pg) {
+      pg.forced = pg.forced || {}; pg.forced[kind] = !cancel;
+      var prim = pg.acting.filter(function (id) { return self.osds[id] && self.osds[id].up; })[0];
+      if (prim !== undefined) (by[prim] = by[prim] || []).push(pg.id);
+    });
+    Object.keys(by).sort(function (x, y) { return x - y; }).forEach(function (o) { msg += 'instructing pg(s) [' + by[o].join(',') + '] on osd.' + o + ' to ' + op + '; '; });
+    return code ? err('Error ' + code + ': ' + msg) : { out: msg, cls: ok.length ? 'noop' : 'read', mut: ok.length > 0 || undefined };
+  };
+  C.osdRm = function (ids) {
+    var self = this, out = '', code = '', any = false, cls = 'noop', b0 = this.allResolved();
+    ids.forEach(function (tok) {
+      var v = tok.replace(/^osd\./, '');
+      if (/^[-+]/.test(v)) { out += 'expected numerical value, got: ' + v + 'invalid osd id-22'; code = 'EINVAL'; return; }
+      if (!/^\d+$/.test(v)) { out += "Expected option value to be integer, got '" + v + "'invalid osd id-1"; code = 'EINVAL'; return; }
+      var id = +v, o = self.osds[id], g = !o ? self.ghost(id) : null;
+      if (!o && !(g && g.osdmap)) { out += 'osd.' + id + ' does not exist. '; return; }
+      if (o && o.up) { out += (any ? ', ' : '') + 'osd.' + id + ' is still up; must be down before removal. '; code = 'EBUSY'; return; }
+      out += any ? ', osd.' + id : 'removed osd.' + id; any = true;
+      if (g) {   // a bare id from 'osd create': it leaves the OSD map, a CRUSH entry (if any) stays
+        g.osdmap = false; self.pruneGhosts(); self.epoch++;
+        if (cls !== 'wrong') cls = !b0 && self.allResolved() ? 'fix' : 'noop';
+        return;
+      }
+      // out of the OSD map; the CRUSH entry and the cephx key stay behind (OSD_ORPHAN) and the copies on it are gone for the cluster
+      var held = self.pgs.some(function (pg) { return pg.acting.indexOf(id) >= 0; }), h = self.host(o.host), d = self.daemon('osd.' + id);
+      if (d) self.daemons.splice(self.daemons.indexOf(d), 1);
+      if (h) h.osds.splice(h.osds.indexOf(id), 1);
+      self.dropCopies(id);
+      self.ghosts.push({ id: id, host: o.host, wt: o.wt, crush: true, osdmap: false });
+      delete self.osds[id]; delete self.osdFlags['osd.' + id];
+      self.epoch++; self.remap();
+      self.addLog(self.t, self.leaderLog, 'INF', 'osd.' + id + ' removed from the osdmap');
+      if (held && !self.lost) self.lost = 'osd_removed';
+      cls = 'wrong';
+    });
+    if (code) return { out: 'Error ' + code + ': ' + out, cls: any ? cls : 'invalid', err: true, mut: any || undefined };
+    return { out: out, cls: any ? cls : 'noop', mut: true };
+  };
+  // osd purge / osd destroy go through the MGR first: it runs the safe-to-destroy check, and --force (or its old synonym
+  // --yes-i-really-mean-it) only overrides that check. Then the MON refuses an OSD that is still up.
+  C.osdPurge = function (verb, arg, rest) {
+    var self = this, id = osdId(arg);
+    if (id === null) return err("Error EINVAL: invalid osd id value '" + arg + "'");
+    var force = rest.indexOf('--force') >= 0 || rest.indexOf('--yes-i-really-mean-it') >= 0;
+    var o = this.osds[id], g = !o ? this.ghost(id) : null, exists = !!o || !!(g && g.osdmap);
+    var code = '', msg = '', unknown = this.pgs.filter(function (pg) { return !pg.acting.length && !pg.lastActing; }).length;
+    if (unknown) { code = 'EAGAIN'; msg = unknown + ' pgs have unknown state; cannot draw any conclusions'; }
+    else if (exists) {
+      var live = !!(o && o.up);
+      var mapped = live ? this.pgs.filter(function (pg) { return pg.acting.indexOf(id) >= 0; }).length + this.pgs.filter(function (pg) { return pg.up.indexOf(id) >= 0 && pg.acting.indexOf(id) < 0; }).length : 0;
+      var clean = this.pgs.every(function (pg) { return /^active\+clean/.test(self.pgState(pg)); });
+      if (mapped) { code = 'EBUSY'; msg = 'OSD(s) ' + id + ' have ' + mapped + ' pgs currently mapped to them. '; }
+      else if (!clean && !live) { code = 'EAGAIN'; msg = 'OSD(s) ' + id + ' have no reported stats, and not all PGs are active+clean; we cannot draw any conclusions. '; }
+    }
+    if (code && !force) return err('Error ' + code + ': ' + msg + '\nYou can proceed by passing --force, but be warned that this will likely mean real, permanent data loss.');
+    if (!exists) return { out: 'osd.' + id + ' does not exist', cls: 'noop', mut: true };
+    if (o && o.up) return err('Error EBUSY: osd.' + id + ' is not `down`.');
+    var b0 = this.allResolved();
+    if (g) {   // a bare id from 'osd create'
+      if (verb === 'purge') { g.osdmap = false; g.crush = false; this.pruneGhosts(); this.epoch++; }
+      return { out: verb + 'd osd.' + id, cls: !b0 && this.allResolved() ? 'fix' : 'noop', mut: true };
+    }
+    var held = this.pgs.some(function (pg) { return pg.acting.indexOf(id) >= 0; });
+    if (verb === 'destroy') {   // keeps the id and the CRUSH entry for a replacement disk; the data and the key are gone
+      if (o.destroyed) return { out: 'destroyed osd.' + id, cls: 'noop', mut: true };
+      o.destroyed = true; o.inn = false; this.dropCopies(id); this.epoch++; this.remap();
+      var dcls = held || !this.fault('osd_dead', function (f) { return f.osd === id; }) ? 'wrong' : 'noop';
+      if (dcls === 'wrong' && held && !this.lost) this.lost = 'osd_removed';
+      return { out: 'destroyed osd.' + id, cls: dcls, mut: true };
+    }
+    var h0 = this.host(o.host), pneed = held || this.pgs.some(function (pg) { return pg.up.indexOf(id) >= 0; });
+    this.purgeOsd(id);
+    var pcls = pneed || !(h0 && h0.lost) ? 'wrong' : !b0 && this.allResolved() ? 'fix' : 'noop';
+    if (pcls === 'wrong' && held && !this.lost) this.lost = 'osd_removed';   // a disk that still held copies is gone for good
+    return { out: 'purged osd.' + id, cls: pcls, mut: true };
   };
 
   C.crash = function (a) {
@@ -3458,7 +3535,11 @@
     return invalid(['crash'].concat(a));
   };
 
+  var MDS_UNHEALTHY = 'MDS has one of two health warnings which could extend recovery: MDS_TRIM or MDS_CACHE_OVERSIZED. MDS failover is not recommended since it might cause unexpected file system unavailability. If you wish to proceed, pass --yes-i-really-mean-it';
+  C.mdsUnhealthy = function () { return this.health().checks.some(function (k) { return k.code === 'MDS_TRIM' || k.code === 'MDS_CACHE_OVERSIZED'; }); };
   C.cephFs = function (a, j) {
+    var sure = a.indexOf('--yes-i-really-mean-it') > 1;
+    if (sure && /^(fail|rm)$/.test(a[1] || '') || (a[0] === 'mds' && a[1] === 'fail' && sure)) a = a.filter(function (x) { return x !== '--yes-i-really-mean-it'; });
     var self = this, f;
     if (a[0] === 'fs' && a[1] === 'subvolume' && a[2]) {
       var vol = a[3], sv = this.subvols.filter(function (x) { return x.fs === vol && x.name === a[4]; })[0];
@@ -3508,7 +3589,8 @@
     }
     if (a[0] === 'mds' && a[1] === 'fail' && a.length === 3) {
       var tm = this.mdsTarget(a[2]);
-      if (!tm) return err("Error EINVAL: MDS named '" + a[2] + "' does not exist, or is not up");
+      if (!tm) return { out: "MDS named '" + a[2] + "' does not exist, is not up or you lack the permission to see.", cls: 'noop', mut: true };
+      if (!sure && this.mdsUnhealthy()) return err('Error EPERM: ' + MDS_UNHEALTHY);
       var wasRo = tm.ro, mfs = this.fs.filter(function (x) { return x.name === tm.fsName; })[0], metaFull = mfs && this.noSpace(this.pool(mfs.meta));
       tm.ro = false;
       if (wasRo) this.at(4, function () { if (self.noSpace(self.pool(mfs.meta))) self.daemons.forEach(function (x) { if (x.type === 'mds' && x.fsName === mfs.name && x.mds === 'active') x.ro = true; }); });
@@ -3526,8 +3608,21 @@
     }
     if (j === 'fs ls') return { out: this.fs.map(function (x) { return 'name: ' + x.name + ', metadata pool: ' + x.meta + ', data pools: [' + x.data + ' ]'; }).join('\n') || 'No filesystems enabled', cls: 'read' };
     var need = function (n) { f = self.fs.filter(function (x) { return x.name === n; })[0]; return f ? null : err("Error ENOENT: Filesystem not found: '" + n + "'"); };
+    if (a[1] === 'rm' && a.length === 3) {   // the file system must be failed first, then confirmed
+      f = this.fs.filter(function (x) { return x.name === a[2]; })[0];
+      if (!f) return { out: "filesystem '" + a[2] + "' does not exist", cls: 'noop', mut: true };
+      if (this.daemons.some(function (d) { return d.type === 'mds' && d.fsName === f.name && d.state === 'running' && d.mds && d.mds !== 'standby'; }))
+        return err('Error EINVAL: all MDS daemons must be inactive/failed before removing filesystem. See `ceph fs fail`.');
+      if (!sure) return err('Error EPERM: this is a DESTRUCTIVE operation and will make data in your filesystem permanently inaccessible.  Add --yes-i-really-mean-it if you are sure you wish to continue.');
+      this.fs.splice(this.fs.indexOf(f), 1); this.epoch++;
+      this.daemons.forEach(function (d) { if (d.type === 'mds' && d.fsName === f.name) { d.fsName = null; d.mds = d.state === 'running' ? 'standby' : d.mds; d.rank = null; } });
+      if (!this.lost) this.lost = 'fs_removed';
+      return { out: 'If there are active snapshot schedules associated with this file-system, you might see EIO errors in the mgr logs or at the snap-schedule command-line due to the missing file-system. However, these errors are transient and will get auto-resolved.', cls: 'wrong', mut: true };
+    }
     if (a[1] === 'fail' && a.length === 3) {
-      var e = need(a[2]); if (e) return e;
+      f = this.fs.filter(function (x) { return x.name === a[2]; })[0];
+      if (!f) return err("Error ENOENT: Not found: '" + a[2] + "'");
+      if (!sure && this.mdsUnhealthy()) return err('Error EPERM: ' + MDS_UNHEALTHY);
       f.joinable = false;
       this.daemons.forEach(function (d) { if (d.type === 'mds' && d.fsName === f.name && d.mds && d.mds !== 'standby') d.mds = 'standby'; });
       return { out: f.name + ' marked not joinable; MDS cannot join the cluster. All MDS ranks marked failed.', cls: this.jdmg && !this.jdmg.reset ? 'noop' : 'wrong', mut: true };
