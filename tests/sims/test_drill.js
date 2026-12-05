@@ -839,7 +839,14 @@ ok(/PG_SLOW_SNAP_TRIMMING/.test(r.exec('ceph health detail').out) && /nosnaptrim
 r.exec('ceph osd unset nosnaptrim'); until(r, 0, 60);
 ok(r.cluster.strim.q > 30000, 'level 107: with a sleep of 30 the queue barely moves');
 r = play(LV(107)); r.exec('ceph osd unset nosnaptrim'); r.exec('ceph config set osd osd_snap_trim_sleep 0'); r.tick(1);
-ok(/SLOW_OPS/.test(r.exec('ceph health detail').out) && r.wrong === 1, 'level 107: a sleep of 0 hurts the clients');
+ok(!/SLOW_OPS/.test(r.exec('ceph health detail').out) && r.wrong === 0 && r.cluster.snapTrimSleep() === 5, 'level 107: osd_snap_trim_sleep 0 is the default and means osd_snap_trim_sleep_hdd (5 s)');
+r = play(LV(107)); r.exec('ceph osd unset nosnaptrim'); r.exec('ceph config rm osd osd_snap_trim_sleep'); r.exec('ceph config set osd osd_snap_trim_sleep_hdd 0'); r.tick(1);
+ok(/SLOW_OPS/.test(r.exec('ceph health detail').out) && r.wrong === 1, 'level 107: no pause at all on the HDDs hurts the clients');
+r = play(LV(107)); r.exec('ceph config rm osd osd_snap_trim_sleep'); r.exec('ceph osd unset nosnaptrim'); until(r, 0, 400);
+ok(r.done && r.wrong === 0, 'level 107: removing the override and the flag drains the queue');
+r = play(Object.assign({}, LV(107), { cluster: Object.assign({}, LV(107).cluster, { config: [] }) }));
+r.exec('ceph osd unset nosnaptrim'); until(r, 0, 400);
+ok(r.cluster.snapTrimSleep() === 1 && r.done, 'with mClock the sleep options are ignored: only nosnaptrim held the queue');
 r = play(LV(108));
 ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && /DAMAGED\nObjects missing:\n  0x2a3\n  0x2a4/.test(r.exec('cephfs-journal-tool --rank=cephfs:0 journal inspect').out), 'level 108: rank 0 damaged, two journal objects missing');
 r.exec('ceph mds repaired cephfs:0'); until(r, 0, 20);

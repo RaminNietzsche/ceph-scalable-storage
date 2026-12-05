@@ -6856,21 +6856,23 @@ levels:
       images: [vm-disk-01, vm-disk-02, vm-disk-03]
       seed: 613
       down_for: 86400
+      config:
+        - {who: osd, key: osd_op_queue, value: wpq}
     faults:
       - {type: snaptrim_backlog, pool: rbd, snaps: 40000, sleep: 30, pcts: [86, 78, 79, 77, 87, 78]}
       - {type: flag_set, flag: nosnaptrim}
     diagnose: ["ceph health detail", "ceph config dump", "ceph pg ls snaptrim_wait"]
     root_cause: ["ceph osd dump"]
-    fix: ["ceph config set osd osd_snap_trim_sleep 2", "ceph osd unset nosnaptrim"]
+    fix: ["ceph config rm osd osd_snap_trim_sleep", "ceph osd unset nosnaptrim"]
     traps:
-      - {cmd: "ceph config set osd osd_snap_trim_sleep 0", fa: "۹۶ PG هم‌زمان با سرعت کامل trim می‌کنند و کلاینت‌ها کند می‌شوند.", en: "96 PGs trim at full speed together and clients slow down."}
+      - {cmd: "ceph config set osd osd_snap_trim_sleep_hdd 0", by_model: true, fa: "وقتی `osd_snap_trim_sleep` صفر است، OSDهای HDD از این مقدار پیروی می‌کنند؛ با صفر همه‌ی PGها بی‌وقفه trim می‌کنند و کلاینت‌ها کند می‌شوند.", en: "With `osd_snap_trim_sleep` at 0 the HDD OSDs follow this value; at 0 every PG trims without a pause and clients slow down."}
       - {cmd: "rbd snap purge rbd/vm-disk-01", fa: "snapshotها قبلاً حذف شده‌اند؛ مشکل در صف trim است.", en: "The snapshots are already deleted; the problem is the trim queue."}
     title:
       fa: "صف حذف snapshot که هرگز خالی نشد"
       en: "A snapshot delete queue that never drained"
     story:
-      fa: "ساعت ۱۳:۱۰ است. دیروز ۴۰ هزار snapshot قدیمی حذف شد تا فضا آزاد شود. امروز مصرف کلاستر نه‌تنها کم نشده، بلکه هشدار جدیدی هم آمده."
-      en: "It's 13:10. Yesterday 40,000 old snapshots were deleted to free space. Today usage not only hasn't dropped, but a new warning has appeared."
+      fa: "ساعت ۱۳:۱۰ است. دیروز ۴۰ هزار snapshot قدیمی حذف شد تا فضا آزاد شود. امروز مصرف کلاستر نه‌تنها کم نشده، بلکه هشدار جدیدی هم آمده. این کلاستر قدیمی هنوز روی HDD با زمان‌بند wpq کار می‌کند."
+      en: "It's 13:10. Yesterday 40,000 old snapshots were deleted to free space. Today usage not only hasn't dropped, but a new warning has appeared. This older cluster still runs the wpq scheduler on HDDs."
     story_ref: {ref: "36-spec-rados-snapshots-watch-cls#sec-36-4", fa: "فصل ۳۶ · snaptrim و SnapMapper", en: "Chapter 36 · snaptrim and the SnapMapper"}
     complaints:
       - {who: "capacity", fa: "ظرفیت: ۴۰ هزار snapshot پاک کردیم و هیچ فضایی برنگشت.", en: "Capacity: we deleted 40,000 snapshots and got no space back."}
@@ -6880,17 +6882,17 @@ levels:
         en: "Space is freed when snaptrim runs. Check the flags."
         ref: "36-spec-rados-snapshots-watch-cls#sec-36-4"
         ref_t: {fa: "فصل ۳۶ · snaptrim و SnapMapper", en: "Chapter 36 · snaptrim and the SnapMapper"}
-      - fa: "`osd_snap_trim_sleep` سرعت را کنترل می‌کند."
-        en: "`osd_snap_trim_sleep` controls the pace."
+      - fa: "با wpq، `osd_snap_trim_sleep` سرعت را کنترل می‌کند. مقدار پیش‌فرض آن ۰ است، یعنی مقدار هر نوع دیسک اعمال شود (`osd_snap_trim_sleep_hdd` برابر ۵ ثانیه)."
+        en: "With wpq, `osd_snap_trim_sleep` sets the pace. Its default is 0, which means the per-device value applies (`osd_snap_trim_sleep_hdd`, 5 s)."
         ref: "07-cluster-operations#sec-07-10-3"
         ref_t: {fa: "فصل ۷ · کنترل سرعت بازیابی و backfill", en: "Chapter 7 · Controlling recovery and backfill speed"}
-      - fa: "پرچم را بردار و خواب را متعادل کن، نه صفر."
-        en: "Unset the flag and set a moderate sleep, not zero."
+      - fa: "پرچم را بردار و تنظیم ۳۰ ثانیه‌ای را با `ceph config rm` پاک کن تا مقدار پیش‌فرض HDD برگردد؛ مقدار HDD را صفر نکن."
+        en: "Unset the flag and remove the 30 s override with `ceph config rm` so the HDD default applies again; don't zero the HDD value."
         ref: "19-operations-maintenance#sec-19-10"
         ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
     debrief:
-      fa: "حذف snapshot دو مرحله دارد: فوری در فراداده و تدریجی در داده. تنظیم موقت ضدبار، اگر برداشته نشود، به مشکل ظرفیت تبدیل می‌شود."
-      en: "Snapshot deletion has two stages: instant in metadata, gradual in data. A temporary anti-load setting that is never removed turns into a capacity problem."
+      fa: "حذف snapshot دو مرحله دارد: فوری در فراداده و تدریجی در داده. تنظیم موقت ضدبار، اگر برداشته نشود، به مشکل ظرفیت تبدیل می‌شود. گزینه‌های sleep فقط با wpq اثر دارند: با زمان‌بند پیش‌فرض mClock، OSD آن‌ها را صفر می‌کند و snaptrim را به‌عنوان کار پس‌زمینه تنظیم می‌کند."
+      en: "Snapshot deletion has two stages: instant in metadata, gradual in data. A temporary anti-load setting that is never removed turns into a capacity problem. The sleep options only matter with wpq: with the default mClock scheduler the OSD forces them to 0 and paces snap trim as background work."
 
   - id: 108
     rank: 18

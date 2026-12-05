@@ -50,7 +50,7 @@
   // central config defaults the drill knows (who, level, value)
   var DEFAULTS = {
     auth_allow_insecure_global_id_reclaim: ['mon', 'advanced', 'false'], cluster_network: ['global', 'advanced', ''],
-    osd_snap_trim_sleep: ['osd', 'advanced', '0.000000'], mon_osd_snap_trim_queue_warn_on: ['mon', 'advanced', '32768'],
+    osd_snap_trim_sleep: ['osd', 'advanced', '0.000000'], osd_snap_trim_sleep_hdd: ['osd', 'advanced', '5.000000'], osd_snap_trim_sleep_ssd: ['osd', 'advanced', '0.000000'], osd_snap_trim_sleep_hybrid: ['osd', 'advanced', '2.000000'], mon_osd_snap_trim_queue_warn_on: ['mon', 'advanced', '32768'],
     mon_osd_down_out_interval: ['mon', 'advanced', '600'], mon_clock_drift_allowed: ['mon', 'advanced', '0.050000'],
     mon_warn_on_pool_no_redundancy: ['mon', 'advanced', 'true'], mon_warn_on_legacy_crush_tunables: ['mon', 'advanced', 'true'], mon_data_size_warn: ['mon', 'advanced', '16106127360'], auth_service_ticket_ttl: ['global', 'advanced', '3600'], rgw_enable_gc_threads: ['client', 'advanced', 'true'], debug_mon: ['mon', 'advanced', '1/5'], mds_session_blocklist_on_evict: ['mds', 'advanced', 'true'], bluestore_warn_on_bluefs_spillover: ['osd', 'advanced', 'true'], mds_log_max_segments: ['mds', 'advanced', '128'], mon_crush_min_required_version: ['mon', 'advanced', 'hammer'], mon_allow_pool_delete: ['mon', 'advanced', 'false'],
     mon_max_pg_per_osd: ['mon', 'advanced', '250'], mon_osd_full_ratio: ['mon', 'advanced', '0.950000'],
@@ -69,7 +69,7 @@
     rgw_dynamic_resharding: ['client', 'advanced', 'true'], rgw_max_objs_per_shard: ['client', 'advanced', '100000'],
     osd_deep_scrub_large_omap_object_key_threshold: ['osd', 'advanced', '200000'], mds_health_cache_threshold: ['mds', 'advanced', '1.500000'], target_max_misplaced_ratio: ['mgr', 'basic', '0.050000'], osd_heartbeat_grace: ['osd', 'advanced', '20'], osd_mclock_override_recovery_settings: ['osd', 'advanced', 'false']
   };
-  var NUMERIC = /interval|allowed|ratio|max|target|size|backfills|active/;
+  var NUMERIC = /interval|allowed|ratio|max|target|size|backfills|active|sleep/;
 
   function noLimit() { return { enabled: false, maxReadOps: 0, maxWriteOps: 0, maxReadBytes: 0, maxWriteBytes: 0 }; }
 
@@ -273,6 +273,23 @@
     return hit !== null ? hit : (DEFAULTS[key] ? DEFAULTS[key][2] : null);
   };
   Cluster.prototype.cfgNum = function (key, who) { return parseFloat(this.cfg(key, who)); };
+  // the pause an OSD really takes between snap trims. With mClock (the default) every *_sleep option is forced to 0 and
+  // snap trim is paced as background work; with wpq a non-zero osd_snap_trim_sleep wins, and 0 (its default) means the
+  // device default: osd_snap_trim_sleep_hdd (5 s) on HDD OSDs, osd_snap_trim_sleep_ssd (0) when every OSD is an SSD
+  Cluster.prototype.snapTrimSleep = function (dev) {   // dev: only the device default, as if osd_snap_trim_sleep were 0
+    if (!(this.strim && this.strim.wpq)) return 1;
+    var s = dev ? 0 : this.cfgNum('osd_snap_trim_sleep', 'osd'), self = this;
+    if (s > 0) return s;
+    var ssd = Object.keys(this.osds).every(function (id) { return self.osds[id].cls === 'ssd'; });
+    return this.cfgNum(ssd ? 'osd_snap_trim_sleep_ssd' : 'osd_snap_trim_sleep_hdd', 'osd');
+  };
+  // how a change to the snap trim sleeps lands while the queue is still full. Zeroing the device default of these OSDs
+  // is wrong even under an override: the override is the thing to remove, and then nothing paces the trim
+  Cluster.prototype.snapTrimCls = function (key) {
+    var e = this.snapTrimSleep();
+    if (e <= 0.01 || (key !== 'osd_snap_trim_sleep' && this.strim.wpq && this.snapTrimSleep(true) <= 0.01)) return 'wrong';
+    return e < 10 ? (this.flags.nosnaptrim ? 'noop' : 'fix') : 'noop';
+  };
 
   Cluster.prototype.baseDate = function () {   // the story clock, today, in the reader's time zone
     var d = new Date(), p = this.level.clock.split(':');
@@ -675,7 +692,8 @@
       case 'snaptrim_backlog':   // a mass snapshot delete waits to be trimmed: the space only comes back as it drains
         this.config.push({ who: 'osd', key: 'osd_snap_trim_sleep', value: String(f.sleep || 30) });
         var sids = Object.keys(this.osds).map(Number), ssz = this.osdSize(), spc = f.pcts || [];
-        this.strim = { pool: f.pool, q: f.snaps, q0: f.snaps, b0: {}, turn: 0 };
+        // osd_op_queue is read when an OSD starts, so the scheduler the cluster booted with stays for the level
+        this.strim = { pool: f.pool, q: f.snaps, q0: f.snaps, b0: {}, turn: 0, wpq: this.cfg('osd_op_queue', 'osd') === 'wpq' };
         sids.forEach(function (id, k) { var base = self.osdUsed(id) - (self.bias[id] || 0), want = (spc[k] !== undefined ? spc[k] : 78) / 100 * ssz; self.strim.b0[id] = want - base; self.bias[id] = want - base; });
         break;
       case 'mds_journal_damaged':   // journal objects of the rank are gone: replay fails until the journal is reset
@@ -1108,7 +1126,7 @@
       if (left <= 1) this.trim = null;
     }
     if (this.strim && this.strim.q > 0) {   // snap trimming eats the queue; osd_snap_trim_sleep throttles it
-      var sm = this.strim, ssl = this.cfgNum('osd_snap_trim_sleep', 'osd'); sm.turn++;
+      var sm = this.strim, ssl = this.snapTrimSleep(); sm.turn++;
       var dq = this.flags.nosnaptrim ? 0 : sm.q0 / (ssl >= 10 ? 20000 : 60 * (1 + Math.max(0, ssl)));
       sm.q = Math.max(0, Math.round(sm.q - dq));
       Object.keys(sm.b0).forEach(function (id) { self.bias[id] = sm.b0[id] * sm.q / sm.q0; });
@@ -1641,7 +1659,7 @@
       var stp = this.pgs.filter(function (pg) { return pg.pool.name === self.strim.pool; });
       add('PG_SLOW_SNAP_TRIMMING', 'WRN', 'snap trim queue for ' + stp.length + ' pg(s) >= ' + this.cfgNum('mon_osd_snap_trim_queue_warn_on', 'mon') + ' (mon_osd_snap_trim_queue_warn_on)', stp.slice(0, 4).map(function (pg, k) { return 'snap trim queue for pg ' + pg.id + ' at ' + (self.strim.q + 37 * k); }).concat(['longest queue on pg ' + stp[0].id + ' at ' + (self.strim.q + 111), 'try decreasing "osd snap trim sleep" and/or increasing "osd pg max concurrent snap trims".']));
     }
-    if (this.strim && this.strim.q > 0 && !this.flags.nosnaptrim && this.cfgNum('osd_snap_trim_sleep', 'osd') <= 0.01) add('SLOW_OPS', 'WRN', (19 + this.strim.turn % 23) + ' slow ops, oldest one blocked for ' + (31 + this.strim.turn % 17) + ' sec, daemons [osd.0,osd.3,osd.5] have slow ops.', []);
+    if (this.strim && this.strim.q > 0 && !this.flags.nosnaptrim && this.snapTrimSleep() <= 0.01) add('SLOW_OPS', 'WRN', (19 + this.strim.turn % 23) + ' slow ops, oldest one blocked for ' + (31 + this.strim.turn % 17) + ' sec, daemons [osd.0,osd.3,osd.5] have slow ops.', []);
     if (this.stretch && !this.noQuorum() && Object.keys(this.stretch.sites).some(function (k) { return self.stretch.sites[k].every(function (hn) { return self.host(hn).off; }); }))
       add('DEGRADED_STRETCH_MODE', 'WRN', 'We are missing stretch mode buckets, only requiring 1 of 2 buckets to peer', ['We are missing stretch mode buckets, only requiring 1 of 2 buckets to peer']);
     if (this.upgrade && this.upgrade.offline && (this.host(this.upgrade.offline) || {}).off) add('UPGRADE_OFFLINE_HOST', 'WRN', 'Upgrade: Hosts are offline', [this.upgrade.offline + ' is offline']);
@@ -1757,7 +1775,7 @@
       case 'stretch_site_down': return !this.noQuorum() && this.stretch.sites[f.site].every(function (hn) { return !self.host(hn).off; });
       case 'rgw_reshard_stuck': var rrb = this.bucket(f.bucket); return !!rrb && !rrb.reshard && rrb.shards >= f.to && !!rrb.checked;
       case 'rgw_stale_instance': var rsi = this.bucket(f.bucket); return !!rsi && (!rsi.stale || !rsi.stale.length);
-      case 'snaptrim_backlog': return !!this.strim && this.strim.q === 0 && !this.flags.nosnaptrim && this.cfgNum('osd_snap_trim_sleep', 'osd') < 10;
+      case 'snaptrim_backlog': return !!this.strim && this.strim.q === 0 && !this.flags.nosnaptrim && this.snapTrimSleep() < 10;
       case 'mds_journal_damaged': var jd = this.jdmg, jf = this.fs.filter(function (x) { return x.name === jd.fs; })[0]; return jd.reset && !!jf && this.activeMds(jf).length > 0;
       case 'upgrade_host_offline': return !this.upgrade && !this.host(f.host).off && this.daemons.every(function (x) { return self.ver(x) === (f.want || '20.2.5'); });
       case 'ntp_source_bad': return this.hosts.every(function (x) { return x.ntpSrc !== f.server && Math.abs(x.skew || 0) < 0.05; });
@@ -4137,7 +4155,7 @@
         if (cut.length) return { out: '', cls: 'wrong', mut: true };
       }
       if (a[2] === 'mon_data_avail_crit' && +v < 5 && this.fault('mon_disk_crit')) return { out: '', cls: 'wrong', mut: true };
-      if (a[2] === 'osd_snap_trim_sleep' && this.strim && this.strim.q > 0) return { out: '', cls: +v <= 0 ? 'wrong' : +v < 10 ? (this.flags.nosnaptrim ? 'noop' : 'fix') : 'noop', mut: true };
+      if (/^osd_snap_trim_sleep(_hdd|_ssd|_hybrid)?$/.test(a[2]) && this.strim && this.strim.q > 0) return { out: '', cls: this.snapTrimCls(a[2]), mut: true };
       if (oomB !== null) return { out: '', cls: +v > 2 * 4294967296 && !/\/host:/.test(a[1]) ? 'wrong' : !oomB && this.oomFits() ? 'fix' : oomB && !this.oomFits() ? 'wrong' : 'noop', mut: true };
       var ccls = this.configCls(before, beforeAll);
       if (ccls === 'noop' && ((a[2] === 'mon_osd_down_out_interval' && +v <= 0) || (/^mon_warn_on_/.test(a[2]) && v === 'false'))) ccls = 'wrong';
@@ -4150,6 +4168,7 @@
       var n = this.config.length, oomF = a[2] === 'osd_memory_target' && this.fault('osd_oom', function (f) { return a[1] === 'osd/host:' + f.host; });
       this.config = this.config.filter(function (e) { return !(e.who === a[1] && e.key === a[2]); });
       if (oomF && n !== this.config.length) { this.autotune(oomF.host, 8); return { out: '', cls: 'fix', mut: true }; }
+      if (/^osd_snap_trim_sleep(_hdd|_ssd|_hybrid)?$/.test(a[2]) && this.strim && this.strim.q > 0) return { out: '', cls: n === this.config.length ? 'noop' : this.snapTrimCls(a[2]), mut: true };
       return { out: '', cls: n === this.config.length ? 'noop' : this.configCls(b2, b2All), mut: true };
     }
     if (a[0] === 'show' && (a.length === 2 || a.length === 3)) {
