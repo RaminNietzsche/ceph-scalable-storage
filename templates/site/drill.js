@@ -62,7 +62,9 @@
     mon_data_avail_warn: ['mon', 'advanced', '30'], mon_data_avail_crit: ['mon', 'advanced', '5'],
     osd_op_complaint_time: ['osd', 'advanced', '30.000000'], osd_scrub_begin_hour: ['osd', 'advanced', '0'],
     osd_scrub_end_hour: ['osd', 'advanced', '0'], osd_max_scrubs: ['osd', 'advanced', '3'], osd_crush_initial_weight: ['osd', 'advanced', '-1.000000'],
-    osd_op_queue: ['osd', 'advanced', 'mclock_scheduler'], osd_mclock_override_recovery_settings: ['osd', 'advanced', 'false']
+    osd_op_queue: ['osd', 'advanced', 'mclock_scheduler'], mon_warn_on_osd_down_out_interval_zero: ['mon', 'advanced', 'true'],
+    rgw_dynamic_resharding: ['client', 'advanced', 'true'], rgw_max_objs_per_shard: ['client', 'advanced', '100000'],
+    osd_deep_scrub_large_omap_object_key_threshold: ['osd', 'advanced', '200000'], mds_health_cache_threshold: ['mds', 'advanced', '1.500000'], target_max_misplaced_ratio: ['mgr', 'basic', '0.050000'], osd_mclock_override_recovery_settings: ['osd', 'advanced', 'false']
   };
   var NUMERIC = /interval|allowed|ratio|max|target|size|backfills|active/;
 
@@ -77,7 +79,7 @@
     var mkHost = function (h) {
       return { name: h.name, addr: h.addr, labels: h.labels || '', osds: (h.osds || []).slice(), status: '', skew: 0, chrony: 'active', chronyOn: true, chronySince: -3 * DAY,
         vfs: { size: 48 * GIB, journal: 1.4 * GIB, ceph: 1.3 * GIB, other: 2.3 * GIB },   // the host's /var (journald logs, /var/lib/ceph, the rest)
-        units: {}, maps: [], root: 'default', keyring: /_admin/.test(h.labels || '') };   // other systemd units (name -> {active, enabled, port, pid, desc, since}); krbd mappings on a client
+        units: {}, maps: [], root: 'default', keyring: /_admin/.test(h.labels || ''), net: true, mgmt: h.mgmt || null, mac: '52:54:00:' + ['3a', '5c', '7e'][hash(h.name) % 3] + ':' + (11 + hash(h.name, 'm') % 80) + ':' + (h.addr || '0.0.0.0').split('.').pop() };   // other systemd units (name -> {active, enabled, port, pid, desc, since}); krbd mappings on a client
     };
     this.hosts = c.hosts.map(mkHost);
     // client machines (hypervisors, app servers): reachable over ssh, not part of the cluster
@@ -95,6 +97,11 @@
     this.msgr2 = true;
     this.orchPaused = false;
     this.cephadm = true;
+    this.version = c.version || '20.2.5';   // what every daemon runs unless an upgrade or a fault says otherwise
+    this.requireRelease = 'tentacle';
+    this.upgrade = null;
+    this.pins = {};   // pg id -> {from, to}: a CRUSH mapping that sends one copy to a given OSD while its reweight is 1
+    this.mdsCache = null;
     this.ratios = { full: 0.95, backfillfull: 0.9, nearfull: 0.85 };
     this.balancer = { active: true, mode: 'upmap', last: -3 * DAY };
     this.bias = {};   // extra bytes on an OSD beyond what its PGs hold (an uneven PG spread the balancer can even out)
@@ -204,10 +211,14 @@
       if (out.length >= p.size || h.root !== (rule.root || 'default')) return;
       var el = h.osds.filter(function (id) { var o = self.osds[id]; return o && o.inn && o.wt > 0 && (!rule.cls || o.cls === rule.cls) && !(exclude && exclude.indexOf(id) >= 0); });
       if (!el.length) return;
-      out.push(el.length === h.osds.length ? h.osds[hash(seed, 'x', p.id, i, h.name) % h.osds.length] : el[hash(seed, 'x', p.id, i, h.name) % el.length]);
+      var hx = hash(seed, 'x', p.id, i, h.name); hx = (hx ^ (hx >>> 15)) >>> 0;   // FNV's low bits barely move; fold the high ones in
+      out.push(el.length === h.osds.length ? h.osds[hx % h.osds.length] : el[hx % el.length]);
       if (rule.type === 'osd' && out.length < p.size && el.length > 1) out.push(el.filter(function (id) { return out.indexOf(id) < 0; })[0]);   // failure domain osd: more copies in one host
     });
-    return out.slice(0, p.size);
+    out = out.slice(0, p.size);
+    var pin = this.pins && this.pins[p.id + '.' + i.toString(16)], po = pin && this.osds[pin.to];
+    if (pin && po && po.inn && po.reweight >= 1 && out.indexOf(pin.from) >= 0 && out.indexOf(pin.to) < 0) out[out.indexOf(pin.from)] = pin.to;
+    return out;
   };
   // after an OSD went in or out, or a pool changed size: new targets; PGs whose target differs get remapped and backfill
   Cluster.prototype.remap = function () {
@@ -304,7 +315,53 @@
         if (!se) { se = { id: f.client_id, host: f.host, addr: f.addr || (this.client(f.host) || {}).addr || '10.0.0.77', fs: f.fs || 'cephfs', caps: 2817, since: -DAY, nonce: 2861103711 }; this.sessions.push(se); }
         se.stuck = true; se.caps = f.caps || 2817; se.slow = f.slow || 14;
         break;
-      case 'balancer_off': this.balancer = { active: false, mode: 'none', last: at - 20 * DAY }; break;
+      case 'osd_backfillfull':   // one OSD sits above backfillfull_ratio
+        var bsz = this.osdSize(), bids = Object.keys(this.osds).map(Number), bbase = {}, bmean = 0;
+        bids.forEach(function (id) { bbase[id] = self.osdUsed(id) - (self.bias[id] || 0); bmean += bbase[id] / bids.length; });
+        var bwant = {}, bsh, bothers = bids.filter(function (id) { return id !== f.osd; });
+        bids.forEach(function (id) { bwant[id] = id === f.osd ? f.pct / 100 * bsz : (f.avg || 62) / 100 * bsz + ((hash(self.seed, 'fill', id) % 9) - 4) / 100 * bsz; });
+        bothers.forEach(function (id) { self.bias[id] = bwant[id] - bbase[id]; });
+        this.bias[f.osd] = bwant[f.osd] - bbase[f.osd];
+        this.biasOn = true;
+        break;
+      case 'pg_backfill_toofull':   // PGs whose new home includes the full OSD
+        var fo = this.fault('osd_backfillfull'), tgt = fo ? fo.osd : f.osd, th = this.osds[tgt].host, picked = 0, seen = {};
+        var tfc = this.pgs.slice().sort(function (x, y) { return hash(self.seed, 'tf', x.id) - hash(self.seed, 'tf', y.id); })
+          .filter(function (pg) { return pg.pool.objects >= 20 && !pg.up.some(function (id) { return self.osds[id].host === th; }); });
+        tfc = tfc.filter(function (pg) { var k = pg.up.join(','); if (seen[k]) return false; seen[k] = 1; return true; });
+        tfc = tfc.concat(this.pgs.filter(function (pg) { return pg.pool.objects >= 20 && tfc.indexOf(pg) < 0 && !pg.up.some(function (id) { return self.osds[id].host === th; }); }));
+        tfc.forEach(function (pg) {
+          if (picked >= (f.pgs || 3)) return;
+          self.pins[pg.id] = { from: pg.up[pg.up.length - 1], to: tgt }; picked++;
+        });
+        this.remap();
+        break;
+      case 'host_nic_down':   // the public interface is down: MON, OSDs and cephadm lose the host; the management network still answers
+        h = this.host(f.host); h.net = false; h.nic = f.nic || 'ens18'; h.downAt = at;
+        h.osds.forEach(function (id) { self.osds[id].up = false; self.osds[id].since = at + 20; });
+        this.addLog(at + 20, this.leaderLog, 'INF', 'mon.' + this.monmap[0] + ' calling monitor election');
+        this.addLog(at + 25, this.leaderLog, 'WRN', 'Health check failed: 1/' + this.monmap.length + ' mons down, quorum ' + this.monmap.filter(function (x) { return x !== h.name; }).join(',') + ' (MON_DOWN)');
+        this.addLog(at + 40, this.leaderLog, 'INF', 'osd.' + h.osds.join(' osd.') + ' failed (root=default,host=' + h.name + ') (connection refused reported by osd.0)');
+        break;
+      case 'upgrade_failed_pull':
+        this.upgrade = { image: f.image, target: null, paused: true, failed: true, done: 0, at: at };
+        this.addCadm(at, 'INF', 'Upgrade: Started with target ' + f.image);
+        this.addCadm(at + 6, 'ERR', 'Upgrade: Paused due to UPGRADE_FAILED_PULL: Upgrade: failed to pull target image');
+        break;
+      case 'require_osd_release_old':
+        this.requireRelease = f.current || 'squid';
+        (f.old_osds || []).forEach(function (id) { var od = self.daemon('osd.' + id); if (od) od.ver = f.old_version || '19.2.3'; });
+        break;
+      case 'rgw_large_omap':
+        var lb = this.bucket(f.bucket); lb.shards = f.shards || 11; lb.objects = f.objects; lb.kb = f.objects * 2; lb.omap = true;
+        var idx = this.pool('default.rgw.buckets.index'), ipg = this.pgs.filter(function (x) { return x.pool === idx; })[f.pg_idx || 3];
+        f.pg = ipg.id; lb.indexPg = ipg.id;
+        this.addLog(at, 'osd.' + ipg.acting[0] + ' (osd.' + ipg.acting[0] + ')', 'WRN', 'Large omap object found. Object: ' + idx.id + ':' + hash(f.bucket, 'o').toString(16) + ':::.dir.a1c0e9d4-5b6f-4e3a-8d2c-1f0b9e8d7c6a.' + (14000 + hash(lb.name) % 999) + '.1.7:head PG: ' + idx.id + '.' + hash(f.bucket, 'p').toString(16) + ' (' + ipg.id + ') Key count: ' + Math.round(f.objects / lb.shards) + ' Size (bytes): ' + Math.round(f.objects / lb.shards * 288));
+        break;
+      case 'mds_cache_oversized':
+        this.mdsCache = { usage: (f.usage_mb || 1060) * 1048576, full: (f.usage_mb || 1060) * 1048576, recall: (f.recall || []).slice() };
+        break;
+      case 'balancer_off': this.balancer = { active: false, mode: f.mode || 'none', last: at - 20 * DAY }; break;
       case 'ratios_out_of_order': this.ratios = { nearfull: f.nearfull, backfillfull: f.backfillfull, full: f.full }; break;
       case 'device_class_wrong': case 'crush_weight_zero':
         f.osds.forEach(function (id) { if (f.type === 'crush_weight_zero') self.osds[id].wt = 0; else self.osds[id].cls = f.reported || 'hdd'; });
@@ -416,6 +473,10 @@
   Cluster.prototype.addCadm = function (t, lvl, msg) {   // the cephadm channel of the cluster log, written by the active MGR
     this.log.push({ t: t, who: this.activeMgr + ' (mgr.' + (14100 + hash(this.activeMgr) % 900) + ')', lvl: lvl, msg: msg, ch: 'cephadm' });
   };
+  function release(v) { return /^19\./.test(v) ? 'squid' : /^18\./.test(v) ? 'reef' : 'tentacle'; }
+  Cluster.prototype.ver = function (d) { return d.ver || this.version; };
+  Cluster.prototype.vtag = function (v) { return 'ceph version ' + v + ' ' + release(v) + ' (stable)'; };
+  Cluster.prototype.goodImage = function (img) { var m = /^quay\.io\/ceph\/ceph:v((?:19\.2\.[0-3])|(?:20\.2\.[0-5]))$/.exec(img || ''); return m ? m[1] : null; };
   Cluster.prototype.rule = function (name) { return this.rules.filter(function (r) { return r.name === name; })[0]; };
   Cluster.prototype.osdSize = function () { return (this.level.cluster.osd_gib || 50) * GIB; };
   Cluster.prototype.osdPct = function (id) { return 100 * this.osdUsed(id) / this.osdSize(); };
@@ -496,9 +557,13 @@
     });
     this._bcarry = Math.min(bb, 1);
   };
+  Cluster.prototype.tooFull = function (pg) {   // a backfill target at or above backfillfull_ratio refuses the data
+    var self = this;
+    return pg.up.some(function (id) { return pg.acting.indexOf(id) < 0 && self.osds[id] && self.osdPct(id) >= self.ratios.backfillfull * 100; });
+  };
   Cluster.prototype.canBackfill = function (pg) {
     var self = this;
-    if (this.flags.nobackfill) return false;
+    if (this.flags.nobackfill || this.tooFull(pg)) return false;
     if (!pg.up.length || !pg.up.every(function (id) { return self.osds[id].up; })) return false;
     if (this.upCount(pg) === 0) return false;
     if (this.flags.norebalance && this.pgDegraded(pg) === 0) return false;
@@ -511,7 +576,10 @@
     var deepI = this.cfgNum('osd_deep_scrub_interval', 'osd'), minI = this.cfgNum('osd_scrub_min_interval', 'osd');
     var busy = this.pgs.filter(function (pg) { return pg.scrubbing; });
     busy.forEach(function (pg) {
-      if (s >= pg.scrubbing.end) { pg.scrubAt = s; if (pg.scrubbing.deep) pg.deepAt = s; pg.scrubbing = null; }
+      if (s >= pg.scrubbing.end) {
+        pg.scrubAt = s; if (pg.scrubbing.deep) { pg.deepAt = s; self.buckets.forEach(function (b) { if (b.indexPg === pg.id) b.omap = b.objects / b.shards > self.cfgNum('osd_deep_scrub_large_omap_object_key_threshold', 'osd'); }); }
+        pg.scrubbing = null;
+      }
     });
     var n = this.pgs.filter(function (pg) { return pg.scrubbing; }).length;
     if (!this.flags.pauserd && this.scrubWindow(s)) this.pgs.forEach(function (pg) {
@@ -521,12 +589,34 @@
       if (deep || shallow) { pg.scrubbing = { deep: deep, end: s + (deep ? 3 : 2) }; n++; }
     });
     // the balancer moves PGs (modelled as bytes) from the fullest OSDs towards the mean
-    if (this.biasOn && this.balancer.active && this.balancer.mode !== 'none' && this.spread() > 0.3) {
+    if (this.biasOn) {
       var bid = Object.keys(this.osds).map(Number).filter(function (id) { return self.osds[id].up && self.osds[id].inn; });
-      var mean = bid.reduce(function (a, id) { return a + self.osdUsed(id); }, 0) / bid.length;
-      bid.forEach(function (id) { self.bias[id] = (self.bias[id] || 0) - 0.07 * (self.osdUsed(id) - mean); });
-      this.balancer.last = s;
+      var mean = bid.reduce(function (a, id) { return a + self.osdUsed(id); }, 0) / bid.length, avgRw = bid.reduce(function (a, id) { return a + self.osds[id].reweight; }, 0) / bid.length;
+      var want = function (id) { return mean * self.osds[id].reweight / avgRw; };
+      if (this.balancer.active && this.balancer.mode !== 'none' && this.spread() > 0.3 && !this.misplacedHigh()) {
+        bid.forEach(function (id) { self.bias[id] = (self.bias[id] || 0) - 0.07 * (self.osdUsed(id) - want(id)); });
+        this.balancer.last = s;
+      } else {   // a lowered reweight moves PGs off that OSD even without the balancer
+        bid.filter(function (id) { return self.osds[id].reweight < 1 && self.osdUsed(id) > want(id); }).forEach(function (id) {
+          var mv = 0.06 * (self.osdUsed(id) - want(id)), rest = bid.filter(function (x) { return x !== id; });
+          self.bias[id] -= mv; rest.forEach(function (x) { self.bias[x] = (self.bias[x] || 0) + mv / rest.length; });
+        });
+      }
     }
+    var up = this.upgrade;
+    if (up && !up.paused && up.target && s % 2 === 0) {   // cephadm upgrades one daemon every two seconds: mgr, mon, crash, osd, the rest
+      var order = ['mgr', 'mon', 'crash', 'osd', 'mds', 'rgw', 'rbd-mirror'], next = this.daemons.filter(function (d) { return self.ver(d) !== up.target; })
+        .sort(function (x, y) { return order.indexOf(x.type) - order.indexOf(y.type) || (x.name < y.name ? -1 : 1); })[0];
+      if (next) { next.ver = up.target; next.since = s; up.done++; this.addCadm(s, 'INF', 'Upgrade: Updating ' + next.name); }
+      else { this.version = up.target; this.upgrade = null; this.addCadm(s, 'INF', 'Upgrade: Complete!'); }
+    }
+    this.buckets.forEach(function (b) {   // dynamic resharding splits an index that went past its objects-per-shard limit
+      if (!b.shards || b.resharding) return;
+      if (b.objects / b.shards > self.cfgNum('rgw_max_objs_per_shard', 'client.rgw') && self.cfg('rgw_dynamic_resharding', 'client.rgw') === 'true') {
+        b.resharding = true; self.at(30, function () { b.shards = Math.max(b.shards, Math.ceil(b.objects / 50000)); b.resharding = false; });
+      }
+    });
+    if (this.mdsCache && this.mdsCache.usage < this.mdsCache.full) this.mdsCache.usage = Math.min(this.mdsCache.full, this.mdsCache.usage + 12 * 1048576);
     // clocks: chrony slews a skewed clock back towards zero
     this.hosts.forEach(function (h) {
       if (h.chrony === 'active' && Math.abs(h.skew) > 0.0005) h.skew = h.skew > 0 ? Math.max(0.0003, h.skew - 0.004) : Math.min(-0.0003, h.skew + 0.004);
@@ -551,7 +641,7 @@
     if (up === 0) return 'stale+undersized+degraded+peered';
     if (up >= pg.pool.min) st.push('active'); else st.push('undersized', 'degraded', 'peered');
     if (up < size && up >= pg.pool.min) st.push('undersized', 'degraded');
-    if (remapped) st.push('remapped', this.canBackfill(pg) ? 'backfilling' : 'backfill_wait');
+    if (remapped) st.push('remapped', this.canBackfill(pg) ? 'backfilling' : this.tooFull(pg) ? 'backfill_toofull' : 'backfill_wait');
     if (up === size && pg.missing > 0) st.push(this.flags.norecover ? 'recovery_wait' : 'recovering', 'degraded');
     if (up === size && !pg.missing && !remapped) st.push('clean');
     if (pg.scrubbing) st.push('scrubbing' + (pg.scrubbing.deep ? '+deep' : ''));
@@ -595,7 +685,7 @@
   };
   Cluster.prototype.quorum = function () {
     var self = this;
-    return this.monmap.filter(function (h) { var d = self.daemon('mon.' + h); return d && d.state === 'running'; });
+    return this.monmap.filter(function (h) { var d = self.daemon('mon.' + h), x = self.host(h); return d && d.state === 'running' && (!x || x.net); });
   };
   Cluster.prototype.monSkew = function (h) {   // a mon's clock offset against the leader's
     var q = this.quorum(), lead = this.host(q[0] || this.monmap[0]);
@@ -627,7 +717,7 @@
     var skewed = this.quorum().filter(function (h) { return Math.abs(self.monSkew(h)) > allowed; });
     if (skewed.length) add('MON_CLOCK_SKEW', 'WRN', 'clock skew detected on ' + skewed.map(function (h) { return 'mon.' + h; }).join(', '),
       skewed.map(function (h) { return 'mon.' + h + ' clock skew ' + Math.abs(self.monSkew(h)).toFixed(4).replace(/0+$/, '').replace(/\.$/, '') + 's > max ' + String(allowed) + 's (latency 0.00127s)'; }));
-    var monsDown = this.monmap.filter(function (h) { var d = self.daemon('mon.' + h); return !d || d.state !== 'running'; });
+    var monsDown = this.monmap.filter(function (h) { var d = self.daemon('mon.' + h), x = self.host(h); return !d || d.state !== 'running' || (x && x.net === false); });
     if (monsDown.length) add('MON_DOWN', 'WRN', monsDown.length + '/' + this.monmap.length + ' mons down, quorum ' + this.quorum().join(','),
       monsDown.map(function (h) { return 'mon.' + h + ' (rank ' + self.monmap.indexOf(h) + ') addr ' + self.monAddr(h) + ' is down (out of quorum)'; }));
     var dwarn = this.cfgNum('mon_data_avail_warn', 'mon'), dcrit = this.cfgNum('mon_data_avail_crit', 'mon');
@@ -661,6 +751,30 @@
     var hdown = this.hosts.filter(function (h) { return h.osds.length && h.osds.every(function (id) { return !self.osds[id].up && self.osds[id].inn; }); });
     if (hdown.length) add('OSD_HOST_DOWN', 'WRN', hdown.length + ' host' + (hdown.length > 1 ? 's' : '') + ' (' + hdown.reduce(function (a, h) { return a + h.osds.length; }, 0) + ' osds) down',
       hdown.map(function (h) { return 'host ' + h.name + ' (root=default) (' + h.osds.length + ' osds) is down'; }));
+    var off = this.hosts.filter(function (x) { return !x.net; });
+    if (off.length) add('CEPHADM_HOST_CHECK_FAILED', 'WRN', off.length + ' hosts fail cephadm check', off.map(function (x) { return 'host ' + x.name + ' (' + x.addr + ') failed check: Can\'t communicate with remote host `' + x.addr + '`, possibly because the host is not reachable or python3 is not installed on the host. [Errno 113] Connect call failed (\'' + x.addr + '\', 22)'; }));
+    if (this.upgrade && this.upgrade.failed) add('UPGRADE_FAILED_PULL', 'WRN', 'Upgrade: failed to pull target image', ['host ' + this.hosts[0].name + ' `cephadm pull` failed: cephadm exited with an error code: 1, stderr: Pulling container image ' + this.upgrade.image + '...',
+      'Error: initializing source docker://' + this.upgrade.image + ': reading manifest ' + this.upgrade.image.split(':').pop() + ' in ' + this.upgrade.image.split(':')[0] + ': manifest unknown']);
+    var osdVers = this.daemons.filter(function (d) { return d.type === 'osd' && d.state === 'running'; }).map(function (d) { return release(self.ver(d)); });
+    if (osdVers.length && osdVers.every(function (r) { return r === 'tentacle'; }) && this.requireRelease !== 'tentacle')
+      add('OSD_UPGRADE_FINISHED', 'WRN', 'all OSDs are running tentacle or later but require_osd_release < tentacle', ['all OSDs are running tentacle or later but require_osd_release < tentacle']);
+    if (!this.upgrade) {
+      var newest = this.daemons.map(function (d) { return self.ver(d); }).sort().pop(), olds = this.daemons.filter(function (d) { return d.state === 'running' && self.ver(d) !== newest; });
+      if (olds.length) add('DAEMON_OLD_VERSION', 'WRN', olds.length === 1 ? 'There is a daemon running an older version of ceph' : 'There are daemons running an older version of ceph', olds.map(function (d) { return d.name + ' is running an older version of ceph: ' + self.ver(d); }));
+    }
+    var tf = this.pgs.filter(function (pg) { return self.tooFull(pg); });
+    if (tf.length) add('PG_BACKFILL_FULL', 'WRN', "Low space hindering backfill (add storage if this doesn't resolve itself): " + tf.length + ' pgs backfill_toofull', tf.map(function (pg) { return 'pg ' + pg.id + ' is ' + self.pgState(pg) + ', acting [' + pg.acting.join(',') + ']'; }));
+    var omaps = this.buckets.filter(function (b) { return b.omap; });
+    if (omaps.length) add('LARGE_OMAP_OBJECTS', 'WRN', omaps.length + ' large omap objects', [omaps.length + " large objects found in pool 'default.rgw.buckets.index'", "Search the cluster log for 'Large omap object found' for more details."]);
+    if (this.mdsCache) {
+      var mc = this.mdsCache, lim = this.cfgNum('mds_cache_memory_limit', 'mds'), mact = this.daemons.filter(function (x) { return x.type === 'mds' && x.state === 'running' && x.mds === 'active'; })[0];
+      var gb = function (b) { return b >= GIB ? Math.round(b / GIB) + 'GB' : Math.round(b / 1048576) + 'MB'; };
+      if (mact && mc.usage > lim * this.cfgNum('mds_health_cache_threshold', 'mds')) {
+        add('MDS_CACHE_OVERSIZED', 'WRN', '1 MDSs report oversized cache', ['mds.' + mact.name.slice(4) + '(mds.0): MDS cache is too large (' + gb(mc.usage) + '/' + gb(lim) + '); 0 inodes in use by clients, 0 stray files']);
+        var rc = this.sessions.filter(function (x) { return !x.stuck; });
+        if (rc.length) add('MDS_CLIENT_RECALL', 'WRN', rc.length + ' clients failing to respond to cache pressure', rc.map(function (x) { return 'mds.' + mact.name.slice(4) + '(mds.0): Client ' + x.host + ' failing to respond to cache pressure client_id: ' + x.id; }));
+      }
+    }
     var late = this.sessions.filter(function (x) { return x.stuck; }), mdsOf = function (fsn) { var d = self.daemons.filter(function (x) { return x.type === 'mds' && x.fsName === fsn && x.state === 'running' && x.mds === 'active' && !(x.rank > 0); })[0]; return d ? 'mds.' + d.name.slice(4) + '(mds.0)' : null; };
     late = late.filter(function (x) { return mdsOf(x.fs); });
     if (late.length) {
@@ -683,7 +797,8 @@
     if (lvl.nearfull.length) add('OSD_NEARFULL', 'WRN', lvl.nearfull.length + ' nearfull osd(s)', lvl.nearfull.map(function (id) { return 'osd.' + id + ' is near full'; }));
     var hot = lvl.full.concat(lvl.backfillfull, lvl.nearfull);
     var npools = this.pools.filter(function (p) { return self.pgs.some(function (pg) { return pg.pool === p && pg.acting.some(function (id) { return hot.indexOf(id) >= 0; }); }); });
-    if (npools.length) add('POOL_NEARFULL', 'WRN', npools.length + ' pool(s) nearfull', npools.map(function (p) { return "pool '" + p.name + "' is nearfull"; }));
+    var bfull = lvl.full.length + lvl.backfillfull.length > 0;
+    if (npools.length) add(bfull ? 'POOL_BACKFILLFULL' : 'POOL_NEARFULL', 'WRN', npools.length + ' pool(s) ' + (bfull ? 'backfillfull' : 'nearfull'), npools.map(function (p) { return "pool '" + p.name + "' is " + (bfull ? 'backfillfull' : 'nearfull'); }));
     if (this.cfgNum('mon_osd_down_out_interval', 'mon') === 0) add('OSD_NO_DOWN_OUT_INTERVAL', 'WRN', 'mon_osd_down_out_interval is 0', ["this has the same effect as the 'noout' flag"]);
     var s = this.stats(), pgDetail = function (pred, word) {
       return self.pgs.filter(pred).map(function (pg) {
@@ -724,6 +839,13 @@
     var self = this, p;
     switch (f.type) {
       case 'pool_app_missing': return this.pool(f.pool).app === (f.app || 'rbd');
+      case 'osd_backfillfull': return this.osdPct(f.osd) < this.ratios.nearfull * 100 && this.ratios.backfillfull <= 0.9 + 1e-9 && this.ratiosOk() && this.osds[f.osd].inn;
+      case 'pg_backfill_toofull': return !this.pgs.some(function (pg) { return self.tooFull(pg); });
+      case 'host_nic_down': return this.host(f.host).net;
+      case 'upgrade_failed_pull': return !this.upgrade && this.daemons.every(function (d) { return self.ver(d) === (f.want || '20.2.5'); });
+      case 'require_osd_release_old': return this.requireRelease === (f.target || 'tentacle') && this.daemons.every(function (d) { return d.type !== 'osd' || release(self.ver(d)) === (f.target || 'tentacle'); });
+      case 'rgw_large_omap': var ob = this.bucket(f.bucket); return !!ob && ob.objects / ob.shards <= this.cfgNum('rgw_max_objs_per_shard', 'client.rgw') && !ob.omap;
+      case 'mds_cache_oversized': return this.mdsCache.usage <= this.cfgNum('mds_cache_memory_limit', 'mds');
       case 'recovery_slow': return /^(balanced|high_recovery_ops)$/.test(this.cfg('osd_mclock_profile', 'osd'));
       case 'crush_host_moved': return this.host(f.host).root === 'default' && this.pools.every(function (q) { return self.rule(q.rule).type === 'host'; });
       case 'admin_keyring_missing': return this.host(f.host).keyring && /_admin/.test(this.host(f.host).labels) && this.hosts.filter(function (x) { return x.keyring; }).length >= 2;
@@ -741,7 +863,7 @@
       case 'orch_paused': return !this.orchPaused && this.cephadm;
       case 'host_maintenance': return this.host(f.host).status === '' && !this.osdFlags['host ' + f.host];
       case 'osd_flag': return !this.osdFlags['osd.' + f.osd] || !OSD_FLAGS.some(function (x) { return self.osdFlags['osd.' + f.osd][x]; });
-      case 'config_set': return parseFloat(this.cfg(f.key, f.who)) === parseFloat(f.want !== undefined ? f.want : DEFAULTS[f.key][2]);
+      case 'config_set': var cw = f.want !== undefined ? f.want : DEFAULTS[f.key][2], cv = this.cfg(f.key, f.who); return isNaN(parseFloat(cw)) ? String(cv).toLowerCase() === String(cw).toLowerCase() : parseFloat(cv) === parseFloat(cw);
       case 'clock_skew': return this.monmap.every(function (h) { return Math.abs(self.host(h).skew) < 0.05; }) && this.host(f.host).chrony === 'active' && this.cfgNum('mon_clock_drift_allowed', 'mon') <= 0.05;
       case 'pool_quota_full': return !this.poolFull(this.pool(f.pool));
       case 'pool_size_ok': return true;
@@ -820,7 +942,7 @@
   Cluster.prototype.osdBoot = function (id) {
     var o = this.osds[id], d = this.daemon('osd.' + id);
     if (!d || d.state !== 'running' || o.up) return;
-    if (this.flags.noup) return;
+    if (this.flags.noup || !this.host(o.host).net) return;
     o.up = true; o.since = this.t; this.epoch++;
     this.addLog(this.t, this.leaderLog, 'INF', 'osd.' + id + ' [v2:' + this.hostAddr(o.host) + ':6802/' + (1000 + id * 37) + '] boot');
     this.pgs.forEach(function (pg) { if (pg.acting.indexOf(id) >= 0) pg.missing += pg.objects; });
@@ -1006,7 +1128,7 @@
         var cid = ('00000000' + hash(self.fsid, d.name).toString(16)).slice(-8) + ('0000' + hash(d.name, 'c').toString(16)).slice(-4);
         rows.push([d.name, d.host, d.type === 'mgr' ? '*:9283,8765' : d.type === 'rgw' && s ? '*:' + s.port : '', self.dstatus(d),
           age(d.state === 'stopped' || d.state === 'error' ? 140 : Math.max(5, 40 - (self.t % 40))) + ' ago', d.since > -DAY ? age(Math.max(1, self.t - d.since)) : '3d', run ? d.mem : '-', d.type === 'osd' ? '4096M' : d.type === 'mon' ? '2048M' : '-',
-          run ? '20.2.5' : '<unknown>', run ? 'aa16d5e1c17b' : '<unknown>', run ? cid : '<unknown>']);
+          run ? self.ver(d) : '<unknown>', run ? ('aa16d5e1c17b' + hash(self.ver(d)).toString(16)).slice(self.ver(d) === '20.2.5' ? 0 : 12, self.ver(d) === '20.2.5' ? 12 : 24).padEnd(12, '0') : '<unknown>', run ? cid : '<unknown>']);
       });
     if (rows.length === 1) return 'No daemons reported';
     return table(rows, [false, false, false, false, true, true, true, true]);
@@ -1124,7 +1246,7 @@
     var self = this, flags = FLAGS.filter(function (f) { return self.flags[f]; }).concat(['sortbitwise', 'recovery_deletes', 'purged_snapdirs', 'pglog_hardlimit']);
     var out = ['epoch ' + this.epoch, 'fsid ' + this.fsid, 'created ' + this.iso(-3 * DAY - 4200, 441289), 'modified ' + this.iso(this.t - 30, 118204), 'flags ' + flags.join(','),
       'crush_version ' + (17 + this.hosts.length), 'full_ratio ' + this.ratios.full, 'backfillfull_ratio ' + this.ratios.backfillfull, 'nearfull_ratio ' + this.ratios.nearfull, 'require_min_compat_client luminous', 'min_compat_client jewel',
-      'require_osd_release tentacle', 'stretch_mode_enabled false'];
+      'require_osd_release ' + this.requireRelease, 'stretch_mode_enabled false'];
     this.pools.forEach(function (p) { out.push(self.poolLine(p)); });
     var ids = Object.keys(this.osds).map(Number).sort(function (a, b) { return a - b; });
     out.push('max_osd ' + (ids[ids.length - 1] + 1));
@@ -1245,7 +1367,7 @@
   C.allResolved = function () { var self = this; return (this.level.faults || []).every(function (f) { return self.resolved(f); }); };
   C.configRows = function () {
     var rank = function (w) { var t = w.split('.')[0]; return ['global', 'mon', 'mgr', 'osd', 'mds', 'client'].indexOf(t) * 10 + (w.indexOf('.') > 0 ? 1 : 0); };
-    var rows = [['global', 'basic', 'container_image', 'quay.io/ceph/ceph:v20.2.5', '*'], ['mon', 'advanced', 'auth_allow_insecure_global_id_reclaim', 'false', ''],
+    var rows = [['global', 'basic', 'container_image', 'quay.io/ceph/ceph:v' + this.version, '*'], ['mon', 'advanced', 'auth_allow_insecure_global_id_reclaim', 'false', ''],
       ['mon', 'advanced', 'public_network', '10.0.0.0/24', '*'], ['mgr', 'advanced', 'mgr/cephadm/container_init', 'True', '*'], ['mgr', 'advanced', 'mgr/cephadm/migration_current', '7', '*'],
       ['mgr', 'advanced', 'mgr/dashboard/ssl_server_port', '8443', '*'], ['mgr', 'advanced', 'mgr/orchestrator/orchestrator', 'cephadm', ''], ['osd', 'advanced', 'osd_memory_target_autotune', 'true', '']];
     this.services.forEach(function (s) { if (s.type === 'rgw') rows.push(['client.' + s.name, 'basic', 'rgw_frontends', 'beast port=' + s.port, '*']); });
@@ -1258,13 +1380,13 @@
   var CEPH_CMDS = ['status', 'health', 'health detail', 'versions', 'osd tree', 'osd tree down', 'osd stat', 'osd df', 'osd df tree', 'osd dump', 'osd ls', 'osd in', 'osd out', 'osd down',
     'osd set', 'osd unset', 'osd pause', 'osd unpause', 'osd add-noin', 'osd rm-noin', 'osd add-noout', 'osd rm-noout', 'osd set-group', 'osd unset-group', 'osd reweight',
     'osd pool ls', 'osd pool ls detail', 'osd pool get', 'osd pool set', 'osd pool get-quota', 'osd pool set-quota', 'osd pool application enable', 'osd pool application get',
-    'osd crush tree', 'osd crush remove', 'osd crush reweight', 'osd crush move', 'osd crush rule create-replicated', 'pg dump_stuck', 'tell', 'mds fail', 'osd crush class ls', 'osd crush class ls-osd', 'osd crush rule ls', 'osd crush rule dump', 'osd crush rm-device-class', 'osd crush set-device-class', 'osd set-nearfull-ratio', 'osd set-backfillfull-ratio', 'osd set-full-ratio', 'balancer status', 'balancer mode', 'balancer on', 'balancer off', 'balancer eval', 'osd create', 'osd blocked-by', 'osd blocklist ls', 'osd blocklist add', 'osd blocklist rm', 'auth ls', 'auth get', 'auth caps', 'auth del', 'mgr services', 'osd purge', 'osd rm', 'pg stat', 'pg ls', 'pg dump', 'pg repair', 'pg scrub', 'pg deep-scrub', 'df', 'df detail', 'mon stat', 'mon dump', 'mon enable-msgr2', 'mon remove',
+    'osd crush tree', 'osd crush remove', 'osd crush reweight', 'osd crush move', 'osd crush rule create-replicated', 'pg dump_stuck', 'tell', 'mds fail', 'osd require-osd-release', 'orch upgrade status', 'orch upgrade check', 'orch upgrade start', 'orch upgrade stop', 'orch upgrade pause', 'orch upgrade resume', 'orch daemon redeploy', 'osd crush class ls', 'osd crush class ls-osd', 'osd crush rule ls', 'osd crush rule dump', 'osd crush rm-device-class', 'osd crush set-device-class', 'osd set-nearfull-ratio', 'osd set-backfillfull-ratio', 'osd set-full-ratio', 'balancer status', 'balancer mode', 'balancer on', 'balancer off', 'balancer eval', 'osd create', 'osd blocked-by', 'osd blocklist ls', 'osd blocklist add', 'osd blocklist rm', 'auth ls', 'auth get', 'auth caps', 'auth del', 'mgr services', 'osd purge', 'osd rm', 'pg stat', 'pg ls', 'pg dump', 'pg repair', 'pg scrub', 'pg deep-scrub', 'df', 'df detail', 'mon stat', 'mon dump', 'mon enable-msgr2', 'mon remove',
     'mgr fail', 'mgr module ls', 'mgr module enable', 'mgr module disable', 'crash ls', 'crash ls-new', 'crash info', 'crash archive', 'crash archive-all', 'crash rm', 'crash prune', 'crash stat',
     'fs status', 'fs ls', 'fs get', 'fs fail', 'fs set', 'fs reset', 'mds stat', 'config get', 'config set', 'config rm', 'config dump', 'config show', 'time-sync-status', 'log last',
     'orch ps', 'orch ls', 'orch host ls', 'orch host maintenance enter', 'orch host maintenance exit', 'orch status', 'orch pause', 'orch resume', 'orch restart', 'orch apply',
     'orch rm', 'orch osd rm', 'orch daemon start', 'orch daemon stop', 'orch daemon restart'];
   var COMPLETE = ['ceph -s', 'ceph status', 'ceph health', 'ceph health detail', 'ceph versions', 'ceph osd tree', 'ceph osd tree down', 'ceph osd stat', 'ceph osd df', 'ceph osd df tree', 'ceph osd dump',
-    'ceph osd ls', 'ceph osd crush tree', 'ceph osd crush remove ', 'ceph osd crush reweight ', 'ceph osd crush move ', 'ceph pg dump_stuck ', 'ceph tell mds.', 'ceph orch host label add ', 'rbd mirror pool status', 'rbd mirror pool info', 'rbd mirror image status ', 'ls /etc/ceph', 'ceph osd crush class ls', 'ceph osd crush rule ls', 'ceph osd crush rule dump ', 'ceph osd crush rm-device-class ', 'ceph osd crush set-device-class ', 'ceph balancer status', 'ceph balancer mode ', 'ceph balancer on', 'ceph balancer eval', 'ceph log last cephadm', 'ceph osd in ', 'ceph osd out ', 'ceph osd set ', 'ceph osd unset ', 'ceph osd unpause', 'ceph osd rm-noin ', 'ceph osd add-noin ', 'ceph osd unset-group ',
+    'ceph osd ls', 'ceph osd crush tree', 'ceph osd crush remove ', 'ceph osd crush reweight ', 'ceph osd crush move ', 'ceph pg dump_stuck ', 'ceph tell mds.', 'ceph orch host label add ', 'ceph orch upgrade status', 'ceph orch upgrade check --image ', 'ceph orch upgrade start --image ', 'ceph orch upgrade stop', 'ceph osd require-osd-release ', 'radosgw-admin bucket limit check', 'radosgw-admin bucket reshard --bucket=', 'rbd mirror pool status', 'rbd mirror pool info', 'rbd mirror image status ', 'ls /etc/ceph', 'ceph osd crush class ls', 'ceph osd crush rule ls', 'ceph osd crush rule dump ', 'ceph osd crush rm-device-class ', 'ceph osd crush set-device-class ', 'ceph balancer status', 'ceph balancer mode ', 'ceph balancer on', 'ceph balancer eval', 'ceph log last cephadm', 'ceph osd in ', 'ceph osd out ', 'ceph osd set ', 'ceph osd unset ', 'ceph osd unpause', 'ceph osd rm-noin ', 'ceph osd add-noin ', 'ceph osd unset-group ',
     'ceph osd pool ls', 'ceph osd pool ls detail', 'ceph osd pool get ', 'ceph osd pool set ', 'ceph osd pool get-quota ', 'ceph osd pool set-quota ', 'ceph osd pool application enable ', 'ceph osd pool application get ',
     'ceph pg stat', 'ceph pg ls', 'ceph pg ls degraded', 'ceph pg ls remapped', 'ceph pg dump pgs', 'ceph df', 'ceph df detail', 'ceph mon stat', 'ceph mon dump', 'ceph mon enable-msgr2',
     'ceph mgr fail', 'ceph mgr module ls', 'ceph mgr services', 'ceph mgr module enable ', 'ceph mgr module disable ', 'ceph auth ls', 'ceph auth get ', 'ceph auth caps ', 'ceph osd blocked-by', 'ceph osd blocklist ls', 'ceph osd blocklist add ', 'ceph crash ls', 'ceph crash ls-new', 'ceph crash info ', 'ceph crash archive ', 'ceph crash archive-all', 'ceph crash stat',
@@ -1341,14 +1463,17 @@
       if (j === '-w') st += '\n\n' + this.logText(6);
       return { out: st, cls: 'read' };
     }
-    if (j === '-v' || j === '--version' || j === 'version') return { out: 'ceph version 20.2.5 tentacle (stable)', cls: 'read' };
+    if (j === '-v' || j === '--version' || j === 'version') return { out: this.vtag(this.version), cls: 'read' };
     if (j === 'versions') {
-      var v = {}, all = 0, tag = 'ceph version 20.2.5 tentacle (stable)';
-      ['mon', 'mgr', 'osd', 'mds', 'rgw'].forEach(function (t) {
-        var n = self.daemons.filter(function (d) { return d.type === t && d.state === 'running'; }).length;
-        if (n || t === 'mon' || t === 'mgr' || t === 'osd') { v[t] = {}; if (n) v[t][tag] = n; all += n; }
+      var v = { overall: {} };
+      ['mon', 'mgr', 'osd', 'mds', 'rgw', 'rbd-mirror'].forEach(function (t) {
+        var ds = self.daemons.filter(function (d) { return d.type === t && d.state === 'running'; });
+        if (ds.length || t === 'mon' || t === 'mgr' || t === 'osd') {
+          v[t] = {};
+          ds.forEach(function (d) { var tg = self.vtag(self.ver(d)); v[t][tg] = (v[t][tg] || 0) + 1; v.overall[tg] = (v.overall[tg] || 0) + 1; });
+        }
       });
-      v.overall = {}; v.overall[tag] = all;
+      var ov = v.overall; delete v.overall; v.overall = ov;
       return { out: json(v), cls: 'read' };
     }
     if (a[0] === 'health') {
@@ -1499,6 +1624,12 @@
           client_metadata: { client_features: { feature_bits: '0x000000000003ffff' }, entity_id: 'admin', hostname: x.host, kernel_version: '6.8.0-49-generic', root: '/' } };
       })), cls: 'read' };
     }
+    if (j === 'cache status') return { out: json({ pool: { items: Math.round((this.mdsCache ? this.mdsCache.usage : 180 * 1048576) / 3400), bytes: Math.round(this.mdsCache ? this.mdsCache.usage : 180 * 1048576) } }), cls: 'read' };
+    if (rest[0] === 'cache' && rest[1] === 'drop') {
+      var mc = this.mdsCache, was = mc ? mc.usage : 0; if (mc) mc.usage = Math.min(mc.usage, 300 * 1048576);
+      return { out: json({ client_recall: { return_code: 0, message: 'Success' }, flush_journal: { return_code: 0, message: '' }, trim_cache: { trimmed: Math.round((was - (mc ? mc.usage : 0)) / 3400) },
+        cache: { pool: { items: Math.round((mc ? mc.usage : 0) / 3400), bytes: Math.round(mc ? mc.usage : 0) } }, duration: 1.204 }), cls: mc ? 'wrong' : 'noop', mut: true };
+    }
     if ((rest[0] === 'client' || rest[0] === 'session') && (rest[1] === 'evict' || rest[1] === 'kill')) {
       var filt = rest.slice(2), idm = /^(?:id=|client_id=)?(\d+)$/.exec(filt[0] || '');
       if (filt.length && !idm) return err("Error EINVAL: invalid filter '" + filt[0] + "'");
@@ -1516,6 +1647,9 @@
     return err('Error EINVAL: unrecognized command! [' + j + ']');
   };
 
+  // the balancer will not plan while too much data is already misplaced (target_max_misplaced_ratio)
+  C.misplacedRatio = function () { var s = this.stats(); return s.total ? s.misplaced / s.total : 0; };
+  C.misplacedHigh = function () { return this.misplacedRatio() > this.cfgNum('target_max_misplaced_ratio', 'mgr'); };
   C.balancerCmd = function (a) {
     var b = this.balancer, f0 = this.fault('balancer_off'), r0 = f0 ? this.resolved(f0) : true, self = this;
     var stamp = function (t) {   // Sat Dec  5 16:45:37 2026
@@ -1525,9 +1659,9 @@
     };
     var after = function () { return f0 && !r0 && self.resolved(f0) ? 'fix' : 'noop'; };
     if (a[0] === 'status' && a.length === 1) {
-      var busy = b.active && b.mode !== 'none' && this.biasOn && this.spread() > 0.3;
+      var busy = b.active && b.mode !== 'none' && this.biasOn && this.spread() > 0.3, mh = busy && this.misplacedHigh();
       return { out: json({ active: b.active, last_optimize_duration: b.active ? '0:00:00.00' + (210 + hash(this.seed) % 700) : '', last_optimize_started: b.active ? stamp(b.last) : '',
-        mode: b.mode, no_optimization_needed: b.active && !busy, optimize_result: !b.active ? '' : busy ? 'Optimization plan created successfully' : 'Unable to find further optimization, or pool(s) pg_num is decreasing, or distribution is already perfect', plans: [] }), cls: 'read' };
+        mode: b.mode, no_optimization_needed: b.active && !busy, optimize_result: !b.active ? '' : mh ? 'Too many objects (' + this.misplacedRatio().toFixed(6) + ' > ' + this.cfgNum('target_max_misplaced_ratio', 'mgr').toFixed(6) + ') are misplaced; try again later' : busy ? 'Optimization plan created successfully' : 'Unable to find further optimization, or pool(s) pg_num is decreasing, or distribution is already perfect', plans: [] }), cls: 'read' };
     }
     if (a[0] === 'mode' && a.length === 2) {
       if (!/^(none|crush-compat|upmap|read|upmap-read)$/.test(a[1])) return err("Error EINVAL: invalid choice '" + a[1] + "'; valid modes: none, crush-compat, upmap, read, upmap-read");
@@ -1715,8 +1849,18 @@
       var id = osdId(a[2]), w = parseFloat(a[3]);
       if (id === null || !this.osds[id]) return err('Error ENOENT: osd.' + a[2] + ' does not exist');
       if (!(w >= 0 && w <= 1)) return err('Error EINVAL: weight must be in the range [0..1]');
-      this.osds[id].reweight = w; this.epoch++;
-      return { out: 'reweighted osd.' + id + ' to ' + w + ' (' + Math.round(w * 65536).toString(16) + ')', cls: 'wrong', mut: true };
+      var hot = this.osdPct(id) >= this.ratios.nearfull * 100, rw0 = this.osds[id].reweight;
+      this.osds[id].reweight = w; this.epoch++; this.remap();
+      return { out: 'reweighted osd.' + id + ' to ' + w + ' (' + Math.round(w * 65536).toString(16) + ')', cls: hot && w >= 0.5 && w < rw0 ? 'fix' : 'wrong', mut: true };
+    }
+    if (a[1] === 'require-osd-release' && (a.length === 3 || (a.length === 4 && a[3] === '--yes-i-really-mean-it'))) {
+      var rels = ['reef', 'squid', 'tentacle'], want = rels.indexOf(a[2]);
+      if (want < 0) return err("Error EINVAL: unknown release '" + a[2] + "'");
+      if (want < rels.indexOf(this.requireRelease)) return err('Error EPERM: require_osd_release cannot be lowered once it has been set');
+      var lag = this.daemons.filter(function (d) { return d.type === 'osd' && d.state === 'running' && self.osds[+d.name.split('.')[1]] && self.osds[+d.name.split('.')[1]].up && rels.indexOf(release(self.ver(d))) < want; });
+      if (lag.length) return err('Error EPERM: not all up OSDs have CEPH_FEATURE_SERVER_' + a[2].toUpperCase() + ' feature');
+      var wasR = this.requireRelease, b7 = this.allResolved(); this.requireRelease = a[2]; this.epoch++;
+      return { out: '', cls: wasR === a[2] ? 'noop' : !b7 && this.allResolved() ? 'fix' : 'noop', mut: true };
     }
     if (/^set-(full|nearfull|backfillfull)-ratio$/.test(a[1] || '') && a.length === 3) {
       var r = parseFloat(a[2]);
@@ -2060,7 +2204,7 @@
       return { out: this.orchPs(host, type, svc), cls: 'read', tag: 'orch ps' };
     }
     if (j === 'host ls' || j === 'host ls --detail') {
-      return { out: table([['HOST', 'ADDR', 'LABELS', 'STATUS']].concat(this.hosts.map(function (x) { return [x.name, x.addr, x.labels, x.status === 'maintenance' ? 'Maintenance' : '']; }))) + '\n' + this.hosts.length + ' hosts in cluster', cls: 'read' };
+      return { out: table([['HOST', 'ADDR', 'LABELS', 'STATUS']].concat(this.hosts.map(function (x) { return [x.name, x.addr, x.labels, x.status === 'maintenance' ? 'Maintenance' : !x.net ? 'Offline' : '']; }))) + '\n' + this.hosts.length + ' hosts in cluster', cls: 'read' };
     }
     if (j === 'status' || j === 'status --detail') return { out: 'Backend: cephadm\nAvailable: Yes\nPaused: ' + (this.orchPaused ? 'Yes' : 'No'), cls: 'read' };
     if (a[0] === 'ls') {
@@ -2078,6 +2222,13 @@
     if (j === 'resume') {
       var was = this.orchPaused; this.orchPaused = false; this.reconcile();
       return { out: '', cls: was && this.fault('orch_paused') ? 'fix' : 'noop', mut: true };
+    }
+    if (a[0] === 'upgrade') return this.orchUpgrade(a.slice(1));
+    if (a[0] === 'host' && a[1] === 'rm' && a[2] && a.indexOf('--offline') > 0 && a.indexOf('--force') > 0) {
+      h = this.host(a[2]);
+      if (!h) return err('Error EINVAL: host ' + a[2] + ' does not exist');
+      this.lost = 'host_removed';
+      return { out: 'Removed offline host \'' + h.name + '\'', cls: 'wrong', mut: true };
     }
     if (a[0] === 'host' && a[1] === 'label' && (a[2] === 'add' || a[2] === 'rm') && a.length === 5) {
       h = this.host(a[3]);
@@ -2173,11 +2324,11 @@
       return { out: 'Removed ' + d.name + ' from host \'' + dh + '\'', cls: 'wrong', mut: true };
     }
     if (a[0] === 'daemon' && /^(start|stop|restart|redeploy)$/.test(a[1] || '')) {
-      if (a.length !== 3) return err('Invalid command: missing required parameter name(<string>)\norch daemon start|stop|restart|reconfig|rotate-key|redeploy <name> [<image>] :  Start, stop, restart, redeploy, reconfig, or rotate-key for a specific daemon\nError EINVAL: invalid command');
+      if (a.length !== 3 && !(a.length === 4 && a[1] === 'redeploy')) return err('Invalid command: missing required parameter name(<string>)\norch daemon start|stop|restart|reconfig|rotate-key|redeploy <name> [<image>] :  Start, stop, restart, redeploy, reconfig, or rotate-key for a specific daemon\nError EINVAL: invalid command');
       d = this.daemon(a[2]);
       if (!d) return err('Error EINVAL: Unable to find daemon(s) [\'' + a[2] + '\']');
       if (this.host(d.host).status === 'maintenance') return err('Error EINVAL: Host ' + d.host + ' is in maintenance mode; daemon actions are not possible until it exits maintenance');
-      return this.daemonAction(d, a[1]);
+      return this.daemonAction(d, a[1], a[3]);
     }
     if (a[0] === 'osd' && a[1] === 'rm') {
       if (a[2] === 'status') {
@@ -2216,7 +2367,58 @@
     return invalid(['orch'].concat(a));
   };
 
-  C.daemonAction = function (d, verb) {
+  C.orchUpgrade = function (a) {
+    var self = this, u = this.upgrade, o = opts(a), b0 = this.allResolved();
+    if (a[0] === 'check') {   // pulls the image on one host and lists what would change; read-only
+      var ci = o.image || (o['ceph-version'] ? 'quay.io/ceph/ceph:v' + o['ceph-version'] : null);
+      if (!ci || ci === true) return err('Error EINVAL: Must specify either --image or --ceph-version');
+      var cv = this.goodImage(ci);
+      if (!cv) return { out: 'Error EINVAL: host ' + this.hosts[0].name + ' `cephadm pull` failed: cephadm exited with an error code: 1, stderr: Pulling container image ' + ci + '...\nError: initializing source docker://' + ci + ': reading manifest ' + ci.split(':').pop() + ' in ' + ci.split(':')[0] + ': manifest unknown', cls: 'read' };
+      var need = {}, ok = [];
+      this.daemons.forEach(function (d) { if (self.ver(d) === cv) ok.push(d.name); else need[d.name] = { current_name: 'quay.io/ceph/ceph:v' + self.ver(d), current_id: hash(self.seed, 'img', self.ver(d)).toString(16) + 'c1e0a7', current_version: self.ver(d) }; });
+      return { out: json({ needs_update: need, non_ceph_image_daemons: [], target_digest: ci.replace(/:.*/, '') + '@sha256:' + (hash(ci) .toString(16) + hash(ci, 2).toString(16)).slice(0, 16) + 'e5c2a9b07d3f61', target_id: hash(ci, 'id').toString(16) + 'a3f1', target_name: ci, target_version: 'ceph version ' + cv + ' ' + release(cv) + ' (stable)', up_to_date: ok }), cls: 'read' };
+    }
+    if (a[0] === 'status') {
+      if (!u) return { out: json({ target_image: null, in_progress: false, which: '<unknown>', services_complete: [], progress: null, message: '', is_paused: false }), cls: 'read' };
+      var tot = this.daemons.length;
+      return { out: json({ target_image: u.image, in_progress: true, which: 'Upgrading all daemon types on all hosts', services_complete: [], progress: (u.target ? this.daemons.filter(function (d) { return self.ver(d) === u.target; }).length : 0) + '/' + tot + ' daemons upgraded',
+        message: u.failed ? 'Error: UPGRADE_FAILED_PULL: Upgrade: failed to pull target image' : u.paused ? 'Upgrade paused' : 'Currently upgrading ' + (this.daemons.filter(function (d) { return self.ver(d) !== u.target; })[0] || { type: 'mgr' }).type + ' daemons', is_paused: u.paused }), cls: 'read' };
+    }
+    if (a[0] === 'start') {
+      var img = o.image || (o['ceph-version'] ? 'quay.io/ceph/ceph:v' + o['ceph-version'] : null);
+      if (!img || img === true) return err('Error EINVAL: Must specify either --image or --ceph-version');
+      if (u) return err('Error EINVAL: Upgrade to ' + u.image + ' already in progress' + (u.paused ? ' (paused)' : '') + "; stop it first with 'ceph orch upgrade stop'");
+      var tv = this.goodImage(img);
+      this.upgrade = { image: img, target: tv, paused: !tv, failed: !tv, done: 0, at: this.t };
+      this.addCadm(this.t, 'INF', 'Upgrade: Started with target ' + img);
+      if (!tv) { this.addCadm(this.t + 5, 'ERR', 'Upgrade: Paused due to UPGRADE_FAILED_PULL: Upgrade: failed to pull target image'); return { out: 'Initiating upgrade to ' + img, cls: 'wrong', mut: true }; }
+      var older = this.daemons.some(function (d) { return self.ver(d) > tv; });
+      return { out: 'Initiating upgrade to ' + img, cls: older ? 'wrong' : this.fault('upgrade_failed_pull') ? 'fix' : 'noop', mut: true };
+    }
+    if (a[0] === 'stop') { if (!u) return { out: 'No upgrade in progress', cls: 'noop' }; this.upgrade = null; return { out: 'Stopped upgrade to ' + u.image, cls: 'noop', mut: true }; }
+    if (a[0] === 'pause') { if (!u) return err('Error EINVAL: No upgrade in progress'); u.paused = true; return { out: 'Paused upgrade to ' + u.image, cls: 'noop', mut: true }; }
+    if (a[0] === 'resume') {
+      if (!u) return err('Error EINVAL: No upgrade in progress');
+      u.paused = false;
+      if (u.failed) { u.paused = true; this.addCadm(this.t + 4, 'ERR', 'Upgrade: Paused due to UPGRADE_FAILED_PULL: Upgrade: failed to pull target image'); return { out: 'Resumed upgrade to ' + u.image, cls: 'wrong', mut: true }; }
+      return { out: 'Resumed upgrade to ' + u.image, cls: 'noop', mut: true };
+    }
+    if (a[0] === 'ls') return { out: json({ image: 'quay.io/ceph/ceph', registry: 'quay.io', bare_image: 'ceph/ceph', versions: ['20.2.5', '20.2.4', '20.2.3', '19.2.3'] }), cls: 'read' };
+    return invalid(['orch', 'upgrade'].concat(a));
+  };
+  C.daemonAction = function (d, verb, image) {
+    if (verb === 'redeploy' && image) {   // redeploy on another image: the daemon restarts on what that image holds
+      var self = this, iv = this.goodImage(image), b8 = this.allResolved(), msg8 = 'Scheduled to redeploy ' + d.name + ' on host \'' + d.host + '\'';
+      if (!iv) {
+        this.at(3, function () { d.state = 'error'; d.since = self.t; if (d.type === 'osd') { self.osds[+d.name.split('.')[1]].up = false; self.osds[+d.name.split('.')[1]].since = self.t; }
+          if (d.name === self.activeMgr) { var sb = self.daemons.filter(function (x) { return x.type === 'mgr' && x !== d && x.state === 'running'; })[0]; if (sb) { self.activeMgr = sb.name; self.reloadModules(); } }
+          self.addCadm(self.t, 'ERR', 'cephadm exited with an error code: 1, stderr: Pulling container image ' + image + '... Error: initializing source docker://' + image + ': manifest unknown'); });
+        return { out: msg8, cls: 'wrong', mut: true };
+      }
+      var old = this.ver(d); d.ver = iv;
+      if (d.state === 'running') { this.stopDaemon(d); this.startDaemon(d); } else this.startDaemon(d);
+      return { out: msg8, cls: iv < old ? 'wrong' : !b8 && this.allResolved() ? 'fix' : 'noop', mut: true };
+    }
     var self = this, act = verb === 'redeploy' ? 'restart' : verb, msg = 'Scheduled to ' + verb + ' ' + d.name + ' on host \'' + d.host + '\'';
     var broken = d.state === 'stopped' || d.state === 'error';
     var faulty = (this.level.faults || []).some(function (f) { return /^daemon_/.test(f.type) && f.daemon === d.name; });
@@ -2401,12 +2603,37 @@
     if (j === 'bucket list' || j === 'buckets list') return { out: json(this.buckets.filter(function (b) { return !o.uid || b.owner === o.uid; }).map(function (b) { return b.name; })), cls: 'read' };
     if (j === 'user list') return { out: json(this.users.map(function (u) { return u.uid; })), cls: 'read' };
     var qj = function (q) { return { enabled: q.enabled, check_on_raw: false, max_size: q.maxSizeKb ? q.maxSizeKb * 1024 : -1, max_size_kb: q.maxSizeKb, max_objects: q.maxObjects }; };
+    if (j === 'bucket limit check') {
+      var maxPer = this.cfgNum('rgw_max_objs_per_shard', 'client.rgw'), byUser = {};
+      this.buckets.forEach(function (b) { (byUser[b.owner] = byUser[b.owner] || []).push(b); });
+      return { out: json(Object.keys(byUser).map(function (u) { return { user_id: u, buckets: byUser[u].map(function (b) {
+        var sh = b.shards || 11, per = Math.floor(b.objects / sh), pct = 100 * per / maxPer;
+        return { bucket: b.name, tenant: '', num_objects: b.objects, num_shards: sh, objects_per_shard: per, fill_status: pct > 100 ? 'OVER ' + pct.toFixed(2) + '%' : pct >= 90 ? 'WARN ' + pct.toFixed(2) + '%' : 'OK' };
+      }) }; })), cls: 'read' };
+    }
+    if (j === 'bucket reshard') {
+      var rb = this.bucket(o.bucket), ns = +o['num-shards'];
+      if (!rb) return err('ERROR: could not init bucket: (2) No such file or directory');
+      if (!(ns >= 1 && ns <= 65521)) return err('ERROR: --num-shards not specified or invalid');
+      var b9 = this.allResolved(), osh = rb.shards || 11, mk = 'a1c0e9d4-5b6f-4e3a-8d2c-1f0b9e8d7c6a.' + (14000 + hash(rb.name) % 999);
+      rb.shards = ns;
+      var steps = []; for (var q = 1000; q < rb.objects && steps.length < 4; q *= 10) steps.push(q);
+      return { out: 'tenant: \nbucket name: ' + rb.name + '\nold bucket instance id: ' + mk + '.1\nnew bucket instance id: ' + mk + '.' + (2 + hash(ns) % 7) + '\ntotal entries: ' + steps.join(' ') + ' ... ' + rb.objects + '\n' + this.iso(this.t + 40, 512031) + ' 7f2a61dfc5c0  1 execute INFO: reshard of bucket "' + rb.name + '" completed successfully',
+        cls: ns < osh ? 'wrong' : rb.objects / ns <= this.cfgNum('rgw_max_objs_per_shard', 'client.rgw') && this.fault('rgw_large_omap', function (f) { return f.bucket === rb.name; }) ? 'fix' : 'noop', mut: true };
+    }
+    if (j === 'bucket rm') {
+      var xb = this.bucket(o.bucket);
+      if (!xb) return err('ERROR: could not init bucket: (2) No such file or directory');
+      if (xb.objects && !o['purge-objects']) return err('ERROR: could not remove non-empty bucket ' + xb.name + '\nERROR: bucket remove failed: (39) Directory not empty');
+      this.buckets.splice(this.buckets.indexOf(xb), 1); this.lost = 'bucket_removed';
+      return { out: '', cls: 'wrong', mut: true };
+    }
     if (j === 'bucket stats') {
       var bs = o.bucket ? [this.bucket(o.bucket)] : this.buckets;
       if (o.bucket && !bs[0]) return err('failure: (2) No such file or directory: \nERROR: could not get bucket info for bucket=' + o.bucket);
       var st = bs.map(function (b) {
         var mk = 'a1c0e9d4-5b6f-4e3a-8d2c-1f0b9e8d7c6a.' + (14000 + hash(b.name) % 999) + '.1';
-        return { bucket: b.name, num_shards: 11, tenant: '', versioning: 'off', zonegroup: zg, placement_rule: 'default-placement',
+        return { bucket: b.name, num_shards: b.shards || 11, tenant: '', versioning: 'off', zonegroup: zg, placement_rule: 'default-placement',
           explicit_placement: { data_pool: '', data_extra_pool: '', index_pool: '' }, id: mk, marker: mk, index_type: 'Normal', versioned: false, versioning_enabled: false,
           object_lock_enabled: false, mfa_enabled: false, owner: b.owner, ver: '0#' + (b.objects + 1) + ',1#' + (b.objects + 3), master_ver: '0#0,1#0',
           mtime: self.iso(-40 * DAY, 112233, 'Z'), creation_time: self.iso(-40 * DAY, 101112, 'Z'), max_marker: '0#,1#',
@@ -2510,6 +2737,8 @@
     '  ceph osd crush move <host> root=<root> | rule create-replicated <name> <root> <type>   ceph pg dump_stuck [state]',
     '  ceph tell mds.<fs>:<rank> session ls | client evict id=<id>   ceph mds fail <fs>:<rank>   ceph orch host label add|rm <host> <label>',
     '  rbd mirror pool status [--verbose] | pool info | image status <image>   ls /etc/ceph',
+    '  ceph orch upgrade status|check --image I|start --image I|stop|pause|resume   ceph orch daemon redeploy <name> [<image>]   ceph osd require-osd-release <rel>',
+    '  radosgw-admin bucket limit check | bucket reshard --bucket=B --num-shards=N   ceph tell mds.<fs>:0 cache status',
     '  ceph osd add-<flag>|rm-<flag> <id> ceph osd set-group|unset-group <flag> <host>',
     '  ceph osd pool ls [detail] | get <pool> <var> | set <pool> <var> <val> | get-quota | set-quota',
     '  ceph osd pool application enable|get <pool> [<app>]',
@@ -2527,7 +2756,7 @@
     '  radosgw-admin key create|rm --uid=U --key-type=s3 --access-key=K',
     '  radosgw-admin ratelimit get|set|enable|disable --ratelimit-scope=user|bucket --uid=U|--bucket=B',
     '  rbd --id <client> ...   rbd status <image> | rm <image>     ssh <client> rbd showmapped | unmap <device>',
-    '  ssh <host> <command>   (timedatectl, systemctl, chronyc, df, du, journalctl, ss, getent hosts, date, uptime)',
+    '  ssh <host> <command>   (timedatectl, systemctl, chronyc, df, du, journalctl [-k], dmesg, ip, ss, getent hosts, date, uptime)',
     '  clear  history  hostname  whoami  date      a pipe into grep [-v -i -A N], head, tail or wc -l works'].join('\n');
 
   // one line typed at the prompt
@@ -2585,9 +2814,11 @@
       case 'ssh': {
         var w = rest.filter(function (x, i) { return !(x[0] === '-' && i === 0); });
         while (w.length && w[0][0] === '-') w.shift();
-        var target = (w[0] || '').replace(/^root@/, ''), host = this.hosts.filter(function (x) { return x.name === target || x.addr === target; })[0] || this.client(target);
+        var target = (w[0] || '').replace(/^root@/, ''), viaMgmt = false, host = this.hosts.filter(function (x) { return x.name === target || x.addr === target; })[0] || this.client(target);
+        if (!host) { host = this.hosts.filter(function (x) { return x.mgmt && (x.name + '-mgmt' === target || x.mgmt === target); })[0]; viaMgmt = !!host; }
         if (!target) return err('usage: ssh [-46AaCfGgKkMNnqsTtVvXxYy] destination [command [argument ...]]');
         if (!host) return err('ssh: Could not resolve hostname ' + target + ': Name or service not known');
+        if (host.net === false && !viaMgmt) return { out: 'ssh: connect to host ' + target + ' port 22: No route to host', cls: 'shell' };
         if (w.length === 1) return { out: 'ssh: this drill runs one command per line on another host, for example: ssh ' + host.name + ' timedatectl', cls: 'shell' };
         var sub = w.slice(1);
         if (sub[0] === 'sudo') sub.shift();
@@ -2648,8 +2879,10 @@
       case 'cat':
         if (rest[0] === '/etc/hosts') return { out: '127.0.0.1   localhost localhost.localdomain\n' + this.hosts.concat(this.clients).map(function (x) { return pad(x.addr, 12) + x.name; }).join('\n'), cls: 'read' };
         return err('cat: ' + (rest[0] || '') + ': No such file or directory');
+      case 'ip': return this.ipCmd(host, rest);
+      case 'dmesg': return { out: this.kernelLog(host, true), cls: 'read' };
       case 'du': return this.duHost(host, rest);
-      case 'journalctl': return this.journalctl(host, rest);
+      case 'journalctl': if (rest.indexOf('-k') >= 0 || rest.indexOf('--dmesg') >= 0) return { out: this.kernelLog(host, false), cls: 'read' }; return this.journalctl(host, rest);
       default: return err('bash: ' + cmd + ': command not found');
     }
   };
@@ -2692,6 +2925,43 @@
       out.push((hum ? human(b) : String(Math.round(b / 1024))) + '\t' + p);
     }
     return { out: out.join('\n'), cls: 'read' };
+  };
+  C.nics = function (host) {
+    var r = [{ n: 'lo', st: 'UNKNOWN', mac: '00:00:00:00:00:00', addr: '127.0.0.1/8', fl: '<LOOPBACK,UP,LOWER_UP>' },
+      { n: host.nic || 'ens18', st: host.net ? 'UP' : 'DOWN', mac: host.mac, addr: host.addr + '/24', fl: host.net ? '<BROADCAST,MULTICAST,UP,LOWER_UP>' : '<BROADCAST,MULTICAST>' }];
+    if (host.mgmt) r.push({ n: 'ens19', st: 'UP', mac: host.mac.replace(/:(\w\w)$/, function (m, x) { return ':' + (1 + parseInt(x, 16) % 250).toString(16); }), addr: host.mgmt + '/24', fl: '<BROADCAST,MULTICAST,UP,LOWER_UP>' });
+    return r;
+  };
+  C.ipCmd = function (host, a) {
+    var self = this, br = a[0] === '-br' || a[0] === '-brief', w = a.filter(function (x) { return x[0] !== '-'; }), ns = this.nics(host);
+    if ((w[0] === 'link' || w[0] === 'l') && w[1] === 'set' && w[2]) {
+      var nic = ns.filter(function (x) { return x.n === w[2]; })[0], to = w[3];
+      if (!nic) return err('Cannot find device "' + w[2] + '"');
+      if (to !== 'up' && to !== 'down') return err('Error: either "dev" is duplicate, or "' + (to || '') + '" is a garbage.');
+      if (nic.n !== (host.nic || 'ens18')) return { out: '', cls: to === 'down' ? 'wrong' : 'noop', mut: true };
+      var was = host.net; host.net = to === 'up';
+      if (host.net && !was) {
+        host.upAt = this.t;
+        host.osds.forEach(function (id, k) { self.at(3 + k, function () { self.osdBoot(id); }); });
+        return { out: '', cls: this.fault('host_nic_down', function (f) { return f.host === host.name; }) ? 'fix' : 'noop', mut: true };
+      }
+      if (!host.net && was) { host.osds.forEach(function (id) { var o = self.osds[id]; if (o.up) { o.up = false; o.since = self.t + 20; } }); return { out: '', cls: 'wrong', mut: true }; }
+      return { out: '', cls: 'noop', mut: true };
+    }
+    if (w[0] === 'link' || w[0] === 'l') return { out: ns.map(function (x, i) { return br ? pad(x.n, 16) + pad(x.st, 14) + pad(x.mac, 18) + x.fl : (i + 1) + ': ' + x.n + ': ' + x.fl + ' mtu ' + (x.n === 'lo' ? 65536 : 1500) + ' state ' + x.st + '\n    link/' + (x.n === 'lo' ? 'loopback' : 'ether') + ' ' + x.mac; }).join('\n'), cls: 'read' };
+    if (w[0] === 'addr' || w[0] === 'a' || w[0] === 'address' || !w.length) return { out: ns.map(function (x, i) { return br ? pad(x.n, 16) + pad(x.st, 14) + x.addr : (i + 1) + ': ' + x.n + ': ' + x.fl + ' state ' + x.st + '\n    inet ' + x.addr; }).join('\n'), cls: 'read' };
+    if (w[0] === 'route' || w[0] === 'r') return { out: (host.net ? 'default via 10.0.0.1 dev ' + (host.nic || 'ens18') + ' proto static\n' + host.addr.replace(/\.\d+$/, '.0') + '/24 dev ' + (host.nic || 'ens18') + ' proto kernel scope link src ' + host.addr + '\n' : '') + (host.mgmt ? host.mgmt.replace(/\.\d+$/, '.0') + '/24 dev ens19 proto kernel scope link src ' + host.mgmt : ''), cls: 'read' };
+    return err('Object "' + (w[0] || '') + '" is unknown, try "ip help".');
+  };
+  C.kernelLog = function (host, dmesg) {
+    var self = this, nic = host.nic || 'ens18', lines = [[-3 * DAY + 4, 'virtio_net virtio1 ' + nic + ': renamed from eth0'], [-3 * DAY + 9, 'IPv6: ADDRCONF(NETDEV_CHANGE): ' + nic + ': link becomes ready']];
+    if (host.downAt !== undefined) lines.push([host.downAt, nic + ': Link is Down'], [host.downAt + 1, 'IPv6: ADDRCONF(NETDEV_CHANGE): ' + nic + ': link is not ready']);
+    if (host.upAt !== undefined) lines.push([host.upAt, nic + ': Link is Up - 10Gbps/Full'], [host.upAt + 1, 'IPv6: ADDRCONF(NETDEV_CHANGE): ' + nic + ': link becomes ready']);
+    return lines.map(function (l) {
+      if (dmesg) return '[' + lpad((259200 + l[0]).toFixed(6), 13) + '] ' + l[1];
+      var d = self.local(l[0]);
+      return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + two(d.getDate()) + ' ' + self.hms(d) + ' ' + host.name + ' kernel: ' + l[1];
+    }).join('\n');
   };
   C.journalctl = function (host, a) {
     var o = opts(a), v = host.vfs, mid = [1, 2, 3, 4].map(function (k) { return ('0000000' + hash(host.name, 'machine-id', k).toString(16)).slice(-8); }).join('');
@@ -2949,7 +3219,7 @@
       var names = c.hosts.map(function (h) { return h.name; }), k = 1 + (n - 1) % Math.max(1, names.length - 1), map = {};
       if (names.length < 2) return null;
       names.forEach(function (nm, i) { map[nm] = names[(i + k) % names.length]; });
-      c.hosts.forEach(function (h, i) { var to = c.hosts[(i + k) % names.length]; if (h.addr && to.addr) map[h.addr] = to.addr; });
+      c.hosts.forEach(function (h, i) { var to = c.hosts[(i + k) % names.length]; if (h.addr && to.addr) map[h.addr] = to.addr; if (h.mgmt && to.mgmt) { map[h.mgmt] = to.mgmt; map[h.name + '-mgmt'] = to.name + '-mgmt'; } });
       var keys = Object.keys(map).sort(function (a, b) { return b.length - a.length; });
       var re = new RegExp('(^|[^\\w-])(' + keys.map(function (x) { return x.replace(/\./g, '\\.'); }).join('|') + ')(?![\\w-]|\\.\\d)', 'g');
       str = function (t) { return t.replace(re, function (a, pre, x) { return pre + map[x]; }); };
