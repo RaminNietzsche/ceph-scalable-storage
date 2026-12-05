@@ -19,6 +19,7 @@ html.drill-app .app-drill { margin: 0; padding: 0; }
 .dr-name { font-weight: 800; font-size: 1rem; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .dr-rank { display: inline-flex; align-items: center; gap: .4rem; font-size: .88rem; color: var(--fg-soft); margin-inline-start: auto; }
 .dr-rank .dr-ins { width: 26px; height: 26px; }
+.dr-rank-nx { font-size: .8rem; color: var(--fg-mute); white-space: nowrap; }
 .dr-lang { display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; color: var(--fg-mute); }
 .dr-lang button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--fg-soft); border-radius: 999px; padding: .1rem .75rem; cursor: pointer; }
 .dr-lang button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }

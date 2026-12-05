@@ -5843,8 +5843,21 @@
     return { mode: 'away' };
   }
 
+  // the rank ladder: the earned rank (every built scenario of it and of every rank below solved) and the progress
+  // toward the next one, for the header; solved(id) says whether a scenario is solved
+  function rankStatus(levels, nRanks, solved) {
+    var rk = function (l) { return l.rank || l.id; }, earned = 0, n;
+    for (n = 1; n <= nRanks; n++) {
+      var ls = levels.filter(function (l) { return rk(l) === n; });
+      if (!ls.length || !ls.every(function (l) { return solved(l.id); })) break;
+      earned = n;
+    }
+    var nx = earned < nRanks ? levels.filter(function (l) { return rk(l) === earned + 1; }) : [];
+    return { earned: earned, next: nx.length ? earned + 1 : 0, done: nx.filter(function (l) { return solved(l.id); }).length, total: nx.length };
+  }
+
   var Core = { Cluster: Cluster, Run: Run, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceKey: practiceKey, practiceTypes: practiceTypes, practiceLevel: practiceLevel,
-    sanitizeProgress: sanitizeProgress, mergeProgress: mergeProgress, authMode: authMode };
+    sanitizeProgress: sanitizeProgress, mergeProgress: mergeProgress, authMode: authMode, rankStatus: rankStatus };
   if (typeof module === 'object' && module.exports) { module.exports = Core; return; }
   root.DrillCore = Core;
 })(typeof window !== 'undefined' ? window : this);
@@ -5879,15 +5892,7 @@
   function playable(l) { return l.id === 1 || isSolved(l.id) || isSolved(l.id - 1); }
   function lvRank(l) { return l.rank || l.id; }
   // a rank is earned when every built scenario of it (and of every rank below) is solved
-  function earnedRank() {
-    var r = 0;
-    for (var n = 1; n <= D.ranks.length; n++) {
-      var ls = D.levels.filter(function (l) { return lvRank(l) === n; });
-      if (!ls.length || !ls.every(function (l) { return isSolved(l.id); })) break;
-      r = n;
-    }
-    return r;
-  }
+  function earnedRank() { return Core.rankStatus(D.levels, D.ranks.length, isSolved).earned; }
   function pickLevel() {
     var cur = byId(P.cur);
     if (cur && playable(cur)) return cur;
@@ -6424,9 +6429,12 @@
     var b = e.target.closest('[data-pick]');
     if (b) choose(+b.dataset.pick);
   });
+  // the header: the earned rank and, while there is a next rank, how many of its scenarios are solved
   function rank() {
-    var r = P.rank ? D.ranks[P.rank - 1][lang] : S('rank_none');
-    $('dr-rank').innerHTML = (P.rank ? insignia(P.rank) : '') + '<span>' + esc(S('rank')) + ': <b>' + esc(r) + '</b></span>';
+    P.rank = Math.max(P.rank || 0, earnedRank());
+    var r = P.rank ? D.ranks[P.rank - 1][lang] : S('rank_none'), st = Core.rankStatus(D.levels, D.ranks.length, isSolved);
+    var nx = st.next && st.next > P.rank ? '<small class="dr-rank-nx">' + esc(S('rank_next', { a: digits(st.done), b: digits(st.total), r: D.ranks[st.next - 1][lang] })) + '</small>' : '';
+    $('dr-rank').innerHTML = (P.rank ? insignia(P.rank) : '') + '<span>' + esc(S('rank')) + ': <b>' + esc(r) + '</b>' + (nx ? ' · ' + nx : '') + '</span>';
   }
   // ---- sign-in gate, account menu and server sync (login is required; infra/drill-lab/worker.js, docs/DRILL.md)
   var PROV_NAME = { github: 'GitHub', google: 'Google' };
