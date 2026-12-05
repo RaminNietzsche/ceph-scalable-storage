@@ -454,6 +454,7 @@ RANK_FINALS = {
     10: (60, ['radosgw-admin sync status', 'ceph orch ps --daemon-type rgw', 'ceph orch start rgw.zone-b'], 'sync'),
     11: (66, ['ceph fs subvolume info cephfs projects', 'ceph df', 'ceph fs subvolume resize cephfs projects 4398046511104'], 'quota'),
     12: (72, ['ceph mon dump', 'ceph orch host set-addr node3 10.0.0.23', 'ceph orch daemon rm mon.node3 --force'], 'monaddr'),
+    13: (78, ['ceph health detail', 'ceph pg repair 7.3', 'ceph mds repaired cephfs:0'], 'damaged'),
 }
 
 
