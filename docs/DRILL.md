@@ -1,7 +1,9 @@
 # The Ceph incident drill
 
 `drill.html` in both editions («شبیه‌ساز حادثه‌ی Ceph» / "Ceph incident drill") is a troubleshooting
-game on a simulated cluster. It runs entirely in the browser: no real cluster, no server, no network.
+game on a simulated cluster. The cluster, the shell and the scoring run entirely in the browser (no real
+cluster). Playing needs sign-in (GitHub, later Google) so that progress is saved to the player's account;
+see [Sign-in and saved progress](#sign-in-and-saved-progress).
 
 ## Files
 
@@ -12,6 +14,12 @@ game on a simulated cluster. It runs entirely in the browser: no real cluster, n
 | `templates/site/drill.css` | the monitor, terminal, HUD, hint and message boxes, medals, rank ladder |
 | `tools/build_site.py` | checks `drill.yaml`, writes `<lang>/drill-data.js`, emits `drill.html` |
 | `tests/sims/test_drill.js` | `make check-sims`: data shape, the rules of level 1, every level's start, fix and traps (also on three replay variants of each), the command review and free practice |
+| `infra/drill-lab/worker.js`, `drill-api.js` | the drill Worker (entry point; the code): sign-in, sessions, saved progress, newsletter opt-in, delete-my-data; static assets otherwise |
+| `infra/drill-lab/wrangler.jsonc` | Worker config: assets, `run_worker_first` for `/auth/*` and `/api/*`, D1 bindings `DB` and `NL_DB` |
+| `infra/drill-lab/migrations/0001_init.sql` | D1 `ceph-drill` schema (the Worker also creates it on first use) |
+| `infra/book-feedback/migrations/0001_subscriber_source.sql` | adds `source` (`book` / `drill`) to the book's newsletter list |
+| `templates/site/privacy.yaml` | the privacy page (`<lang>/privacy.html`), linked from the sign-in gate |
+| `tests/drill/test_worker.mjs` | `make check-sims`: the Worker with a mocked D1 (node:sqlite) and providers, the merge, the schema, the sign-in modes |
 | `tools/shoot_site.py --drill-only` | headless run of the page in fa and en (level 1, then scenarios 7, 17, 19, 20, 22, 24 and 30, the promotions after 24 and 30 and the scenario list; then the command review, a replay with changed details and free practice), with screenshots |
 
 ## How a level plays
@@ -71,10 +79,11 @@ fewest commands (`par`), root cause, book reader (a book link opened from the st
 back to back (the previous scenario solved in time just before, from level 2 on), perfect score and
 time record (`record`).
 
-Progress is kept in `localStorage` under `ceph-drill` (format `v: 1`, unchanged), apart from the
-book's `book-progress` record, so the 12 levels and 52 badges of the reading game are not affected.
-A save from the one-level version keeps its level 1 record and its rank; the current scenario is
-stored as `cur`.
+Progress is saved to the player's account (see below) with a copy in `localStorage` under `ceph-drill`
+(format `v: 1`; `uid` is the account the copy belongs to, `epoch` the server's reset count, `ts` the
+time of the last save), apart from the book's `book-progress` record, so the 12 levels and 52 badges of
+the reading game are not affected. A save from the one-level version keeps its level 1 record and its
+rank; the current scenario is stored as `cur`.
 
 ## Review, replays and free practice
 
@@ -279,3 +288,75 @@ The `lab-simulator` branch is published at https://drill.ceph-s3.ir by
 `.github/workflows/drill-subdomain.yml` (see `docs/PUBLISHING.md`). It is separate from the
 production site at https://book.ceph-s3.ir, which is deployed from `main` only.
 
+## Sign-in and saved progress
+
+Login is required: until the player is signed in, a gate covers the page (the drill behind it is
+`inert`). There is no sign-up form; the first sign-in creates the account.
+
+- **Providers.** GitHub now; Google is a configuration addition. The Worker offers a provider only when
+  both of its secrets exist (`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`),
+  and the gate shows a button for each provider `/api/me` returns, so the Google button appears once its
+  secrets are set. Scopes: GitHub `read:user user:email`, Google `openid email profile`.
+- **Flow.** `GET /auth/<p>/start?return=/fa/drill.html` sets a 10-minute signed cookie
+  (`__Host-drill_oauth`: provider, state, PKCE verifier, return path) and redirects to the provider;
+  `GET /auth/<p>/callback` checks the state, exchanges the code on the server, reads the profile and
+  requires a **verified** email (GitHub: the primary verified address from `/user/emails`). Errors come
+  back as `?auth_error=denied|state|token|email|provider|busy` and the gate explains them.
+- **Accounts.** D1 `ceph-drill`: `users` (email, name, newsletter flag, consent time and text version),
+  `identities` (provider + provider id), `sessions`, `progress`, `rate_limits`. Only the account id,
+  the verified email and the display name are kept; no avatar, no access token. A second provider with
+  the same verified email links to the same account.
+- **Session.** `__Host-drill_sid`: random, HttpOnly, Secure, SameSite=Lax, 30 days, renewed when less
+  than 15 days are left; D1 keeps only its SHA-256. Every state-changing request (PUT, POST, DELETE)
+  must come from the drill's own origin.
+- **Sync.** After sign-in the page sends its copy (`PUT /api/progress`); the server merges it with the
+  saved record and returns the result. Merge rule (`mergeProgress`, the same in `drill-api.js` and
+  `DrillCore`): per scenario `plays`, `solves` and `best` take the maximum, `bestTime` the minimum,
+  medals are joined; `rank` never drops; `lang`, `cur` and `last` come from the newer save (`ts`).
+  Progress from before sign-in (a copy without `uid`) is merged into the account on the first sign-in
+  and the welcome card says so; a copy that belongs to another account is dropped. Later saves are sent
+  1.5 s after a change and when the tab is hidden; offline, the copy is sent again later.
+- **Reset.** "Reset progress" calls `DELETE /api/progress`, which empties the record and bumps `epoch`;
+  a browser whose copy has an older epoch cannot bring the old progress back.
+- **Newsletter.** The first sign-in shows an unticked box; the account menu toggles it later.
+  `POST /api/newsletter {opt_in}` writes the book's list (`NL_DB` = D1 `book-feedback`, table
+  `subscribers`): an opt-in is stored as `confirmed = 1` with `source = 'drill'` (the provider has
+  verified the address; the drill keeps the consent time and `CONSENT_VERSION`), an opt-out sets
+  `unsubscribed = 1`. A row that already exists from the book form keeps `source = 'book'`. The status
+  shown is read from `subscribers`, so an unsubscribe link in an email shows up in the drill.
+- **Account menu.** Name, email and providers, the newsletter toggle, the privacy page, *Sign out*
+  (`POST /auth/logout`; the copy in this browser is removed) and *Delete my data* (`DELETE /api/me`:
+  the user, identities, sessions, progress and a `source = 'drill'` subscription; a subscription from
+  the book form stays).
+- **Where sign-in works.** `DrillCore.authMode`: on the hosts in `drill.yaml` `auth.hosts`
+  (`drill.ceph-s3.ir`) and on `http://localhost:8787` (`wrangler dev`) the page uses the Worker. Anywhere
+  else (for example a build on `book.ceph-s3.ir`) the gate links to the drill host.
+- **Local test copy.** On `file://` or `localhost` only, the localStorage key `ceph-drill-test-auth`
+  (`{"providers": ["github"], "user": {...} | null}`) stands in for the Worker, with a pretend account and
+  no requests. `tools/shoot_site.py` sets it; on a real host it is ignored (`tests/drill` checks this),
+  and the Worker never trusts the client anyway. To play a local build, set it in the browser console:
+  `localStorage.setItem('ceph-drill-test-auth', '{"user":{"id":1,"email":"me@example.com","asked":true}}')`.
+
+### Deploying sign-in
+
+Order matters: the Worker writes `subscribers.source`, so the book-feedback migration comes first.
+
+1. Create the D1 database `ceph-drill` (Cloudflare dashboard or `npx wrangler d1 create ceph-drill`) and
+   put its id in `infra/drill-lab/wrangler.jsonc` (`database_id` of `DB`; the deploy workflow refuses
+   the all-zero placeholder). Apply `infra/drill-lab/migrations/0001_init.sql`
+   (`npx wrangler d1 migrations apply ceph-drill --remote --config infra/drill-lab/wrangler.jsonc`), or
+   let the Worker create the tables on first use.
+2. Run `infra/book-feedback/migrations/0001_subscriber_source.sql` once on D1 `book-feedback`
+   (`npx wrangler d1 execute book-feedback --remote --file infra/book-feedback/migrations/0001_subscriber_source.sql`).
+3. GitHub OAuth app (Settings, Developer settings, OAuth Apps): homepage `https://drill.ceph-s3.ir`,
+   callback `https://drill.ceph-s3.ir/auth/github/callback`.
+4. Worker secrets on `ceph-drill` (`npx wrangler secret put NAME --config infra/drill-lab/wrangler.jsonc`):
+   `SESSION_SECRET` (at least 32 random characters, e.g. `openssl rand -base64 48`), `GITHUB_CLIENT_ID`,
+   `GITHUB_CLIENT_SECRET`. Secrets survive later deploys.
+5. Deploy (push to `lab-simulator`, or `npx wrangler@4 deploy --config infra/drill-lab/wrangler.jsonc`
+   after `make site`). The CI token needs **Workers Scripts: Edit**; the D1 bindings by id need nothing
+   more. Running migrations from CI would also need **D1: Edit**.
+6. Google later: OAuth consent screen (External; app name, support email, home page, privacy link
+   `https://drill.ceph-s3.ir/en/privacy.html`, authorized domain `ceph-s3.ir`; scopes openid, email,
+   profile), a Web client with redirect URI `https://drill.ceph-s3.ir/auth/google/callback`, then the
+   secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. No code change.
