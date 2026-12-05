@@ -444,6 +444,24 @@ practice:
   cephfs_quota_full:
     fa: {n: "سهمیه‌ی پر", d: "یک subvolume به سهمیه‌اش رسیده و نوشتن خطای quota می‌دهد."}
     en: {n: "Quota full", d: "A subvolume reached its quota and writes fail with a quota error."}
+  rbd_stale_lock:
+    fa: {n: "قفل بی‌صاحب", d: "میزبانی مرده و قفل exclusive تصویرهایش هنوز به نام اوست."}
+    en: {n: "Orphaned lock", d: "A host died and its images' exclusive locks still carry its name."}
+  mon_store_big:
+    fa: {n: "انبار چاق MON", d: "MONها نقشه‌های قدیمی را نگه می‌دارند و دیسکشان پر می‌شود."}
+    en: {n: "Fat MON store", d: "The MONs keep old maps and their disks fill up."}
+  osd_out:
+    fa: {n: "OSD بیرون‌مانده", d: "OSDهای سالم بیرون مانده‌اند و بقیه زیر بار پر شده‌اند."}
+    en: {n: "OSDs left out", d: "Healthy OSDs are still out and the others fill up."}
+  pool_rule_wrong:
+    fa: {n: "قانون اشتباه pool", d: "pool فراداده روی دیسک‌های کند است و MDS از ژورنالش عقب می‌افتد."}
+    en: {n: "Wrong pool rule", d: "The metadata pool sits on slow disks and the MDS falls behind its journal."}
+  multisite_key_mismatch:
+    fa: {n: "کلید چرخیده", d: "کلید کاربر همگام‌سازی فقط روی یک zone عوض شده است."}
+    en: {n: "Rotated key", d: "The sync user key was changed on one zone only."}
+  mon_addr_changed:
+    fa: {n: "MON با نشانی تازه", d: "نشانی میزبان عوض شده و monmap هنوز نشانی قدیم را دارد."}
+    en: {n: "MON with a new address", d: "The host has a new address and the monmap still has the old one."}
 
 levels:
   - id: 1
@@ -4247,3 +4265,369 @@ levels:
     debrief:
       fa: "سهمیه‌ی CephFS در کلاینت اجرا می‌شود و برای هر پوشه است. افزایش باید دقیقاً همان مقدار تأییدشده باشد، نه برداشتن کامل."
       en: "CephFS quotas are enforced by clients and set per directory. An increase should be exactly what was approved, not a removal."
+
+  - id: 67
+    rank: 12
+    time: 840
+    record: 250
+    par: 3
+    host: node1
+    clock: "08:40"
+    cluster:
+      fsid: 9e41c7b3-5d02-4a86-b1f9-3c8e7a0d2f64
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: vms, pgs: 32, size: 3, min_size: 2, objects: 41200, app: rbd, stored_gib: 160}
+        - {id: 4, name: images, pgs: 8, size: 3, min_size: 2, objects: 2210, app: rbd}
+        - {id: 5, name: backups, pgs: 8, size: 3, min_size: 2, objects: 980, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 353
+      down_for: 1500
+      clients:
+        - {name: hv5, addr: "10.0.2.15"}
+      auth:
+        - {entity: client.nova, mon: "allow r", osd: "allow rwx pool=vms, allow rwx pool=images, allow rx pool=backups"}
+    faults:
+      - {type: rbd_stale_lock, pool: vms, images: 14, dead_host: hv2, dead_addr: 10.0.2.12, new_host: hv5, new_addr: 10.0.2.15}
+      - {type: client_caps, client: client.nova, missing: blocklist, keep_pools: [vms, images, backups]}
+    diagnose: ["rbd lock ls vms/vm-0042_disk", "rbd status vms/vm-0042_disk"]
+    root_cause: ["ceph auth get client.nova", "ssh hv5 cat /var/log/libvirt/qemu/vm-0042.log"]
+    fix: ["ceph auth caps client.nova mon 'profile rbd' osd 'profile rbd pool=vms, profile rbd pool=images, profile rbd-read-only pool=backups'"]
+    traps:
+      - {cmd: "rbd lock rm vms/vm-0042_disk 'auto 140211830716416' client.61207", fa: "قفل را بی blocklist برمی‌داری؛ اگر hv2 برگردد، دو میزبان هم‌زمان روی یک دیسک می‌نویسند. و باید ۱۴ بار تکرارش کنی.", en: "You drop the lock without a blocklist; if hv2 comes back, two hosts write the same disk. And you would repeat it 14 times."}
+      - {cmd: "rbd feature disable vms/vm-0042_disk exclusive-lock", fa: "محافظ نوشتن هم‌زمان را برمی‌دارد.", en: "Removes the guard against concurrent writers."}
+    title:
+      fa: "قفلی که کسی نمی‌شکند"
+      en: "A lock nobody can break"
+    story:
+      fa: "ساعت ۰۸:۴۰ است، ستوان یکم. میزبان مجازی‌سازی `hv2` شب از کار افتاد و ماشین‌هایش روی `hv5` راه‌اندازی شدند، ولی همه در بوت گیر کرده‌اند."
+      en: "It's 08:40, First Lieutenant. Hypervisor `hv2` died overnight and its VMs were started on `hv5`, but all hang at boot."
+    story_ref: {ref: "02-block-device-rbd#sec-02-7-3", fa: "فصل ۲ · exclusive lock و ManagedLock", en: "Chapter 2 · Exclusive lock and ManagedLock"}
+    complaints:
+      - {who: "cloud", fa: "ابر: ۱۴ ماشین مشتری در بوت گیر کرده‌اند.", en: "Cloud: 14 customer VMs are stuck at boot."}
+      - {who: "customer", fa: "مشتری: SLA ما ۹۹٫۹ است!", en: "Customer: our SLA is 99.9!"}
+    hints:
+      - fa: "لاگ qemu می‌گوید چرا قفل شکسته نمی‌شود."
+        en: "The qemu log says why the lock cannot be broken."
+        ref: "02-block-device-rbd#sec-02-7-3"
+        ref_t: {fa: "فصل ۲ · exclusive lock و ManagedLock", en: "Chapter 2 · Exclusive lock and ManagedLock"}
+      - fa: "شکستن قفل یعنی blocklist کردن صاحب قبلی، که اجازه‌ی mon لازم دارد."
+        en: "Breaking a lock means blocklisting the old owner, which needs a mon permission."
+        ref: "38-spec-librbd-io-lock-cache#sec-38-4"
+        ref_t: {fa: "فصل ۳۸ · exclusive-lock", en: "Chapter 38 · exclusive-lock"}
+      - fa: "قابلیت‌ها را به `profile rbd` تبدیل کن و ماشین‌ها را دوباره راه بینداز."
+        en: "Switch the caps to `profile rbd` and restart the VMs."
+        ref: "03-openstack#sec-03-4"
+        ref_t: {fa: "فصل ۳ · پیکربندی OpenStack به‌عنوان کلاینت Ceph", en: "Chapter 3 · Configuring OpenStack as a Ceph client"}
+    debrief:
+      fa: "`profile rbd` دقیقاً اجازه‌ی blocklist را برای همین موقعیت می‌دهد. قابلیت‌های دستی قدیمی، روز اولی که یک میزبان می‌میرد، خرابی‌شان را نشان می‌دهند."
+      en: "`profile rbd` grants blocklisting for exactly this situation. Hand-written old caps show their flaw on the first day a hypervisor dies."
+
+  - id: 68
+    rank: 12
+    time: 840
+    record: 250
+    par: 6
+    host: node1
+    clock: "12:20"
+    cluster:
+      fsid: 47b0e2d9-8c13-4f6a-9e75-a1d3c6b8f029
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: legacy, pgs: 16, size: 3, min_size: 2, objects: 3100, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 359
+      down_for: 3600
+    faults:
+      - {type: mon_store_big, size_gib: 18}
+      - {type: pool_size, pool: legacy, size: 4, min_size: 2, max_size: 3, want_size: 3}
+    diagnose: ["ceph health detail", "ceph osd pool ls detail"]
+    root_cause: ["ceph report"]
+    fix: ["ceph osd pool set legacy size 3"]
+    traps:
+      - {cmd: "ceph tell mon.* compact", by_model: true, fa: "تا PGها تمیز نشوند MONها نقشه‌ی قدیمی را دور نمی‌ریزند؛ فشرده‌سازی حالا تقریباً چیزی آزاد نمی‌کند.", en: "The MONs keep the old maps until the PGs are clean; compacting now frees next to nothing."}
+      - {cmd: "ceph config set mon mon_data_size_warn 68719476736", fa: "هشدار را پنهان می‌کند؛ دیسک MON همچنان پر می‌شود.", en: "Hides the warning; the MON disk keeps filling."}
+    title:
+      fa: "MONهایی که چاق شدند"
+      en: "MONs that grew fat"
+    story:
+      fa: "ساعت ۱۲:۲۰ است. پایگاه داده‌ی MONها هر هفته بزرگ‌تر می‌شود و حالا هشدار داده. فشرده‌سازی دستی هفته‌ی پیش هم فقط کمی کمک کرد."
+      en: "It's 12:20. The MON databases grow every week and now warn. Last week's manual compaction helped only a little."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "monitoring", fa: "پایش: دیسک MONها هر هفته ۲ گیگ بیشتر.", en: "Monitoring: MON disks grow 2 GiB a week."}
+      - {who: "on-call", fa: "مدیر شیفت: این pool legacy اصلاً مال کیست؟", en: "Shift lead: who even owns this legacy pool?"}
+    hints:
+      - fa: "دو هشدار به هم ربط دارند: PGی که هفته‌هاست clean نشده."
+        en: "The two warnings are linked: a PG not clean for weeks."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "MON نقشه‌های OSD را فقط وقتی دور می‌ریزد که همه‌ی PGها clean باشند."
+        en: "The MON trims OSD maps only when every PG is clean."
+        ref: "08-under-the-hood#sec-08-5-1"
+        ref_t: {fa: "فصل ۸ · نقشه‌ها", en: "Chapter 8 · The maps"}
+      - fa: "size را با شمار میزبان‌ها جور کن و سپس MONها را compact کن."
+        en: "Match size to the number of hosts, then compact the MONs."
+        ref: "07-cluster-operations#sec-07-8-1"
+        ref_t: {fa: "فصل ۷ · نقش Paxos در Ceph", en: "Chapter 7 · The role of Paxos in Ceph"}
+    debrief:
+      fa: "یک PG ناسالمِ فراموش‌شده، کل کلاستر را سنگین می‌کند. هشدار کوچکی که هفته‌ها می‌ماند معمولاً علت هشدار بزرگ بعدی است."
+      en: "One forgotten unhealthy PG weighs down the whole cluster. A small warning that stays for weeks is usually the cause of the next big one."
+
+  - id: 69
+    rank: 12
+    time: 840
+    record: 250
+    par: 3
+    host: node1
+    clock: "07:30"
+    cluster:
+      fsid: d2c86a14-7e3b-4f90-a5d1-6b0e9c47f3a8
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 4600, app: rbd, stored_gib: 176}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 367
+    faults:
+      - {type: osd_out, osd: 6, by: client.admin}
+      - {type: osd_out, osd: 7, by: client.admin}
+      - {type: osd_backfillfull, osd: 2, pct: 91, avg: 88}
+    diagnose: ["ceph -s", "ceph osd tree", "ceph osd df tree"]
+    root_cause: ["ceph log last 100"]
+    fix: ["ceph osd in 6 7"]
+    traps:
+      - {cmd: "ceph osd set-backfillfull-ratio 0.94", fa: "دیسک‌های پر را پرتر می‌کند در حالی که جای خالی (node4) آماده است.", en: "Fills the full disks further while empty space (node4) is waiting."}
+      - {cmd: "ceph osd purge 6 --yes-i-really-mean-it", fa: "OSD سالم و تعمیرشده را دور می‌اندازد.", en: "Throws away a healthy, repaired OSD."}
+    title:
+      fa: "برگشتند ولی بیرون ماندند"
+      en: "Back, but left outside"
+    story:
+      fa: "ساعت ۰۷:۳۰ است. دیشب `node4` خراب شد و همکار شب OSDهایش را دستی out کرد تا بازسازی زودتر شروع شود. صبح `node4` تعمیر شد، ولی کلاستر هنوز پر و ناآرام است."
+      en: "It's 07:30. Last night `node4` failed and the night colleague marked its OSDs out by hand to start the rebuild sooner. This morning `node4` was fixed, yet the cluster is still full and restless."
+    story_ref: {ref: "07-cluster-operations#sec-07-9-3", fa: "فصل ۷ · از down تا out", en: "Chapter 7 · From down to out"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: سه میزبان به ۹۰٪ رسیده‌اند!", en: "Capacity: three hosts are at 90%!"}
+      - {who: "night", fa: "همکار شب: فکر کردم out کردن کمک می‌کند.", en: "Night colleague: I thought marking out would help."}
+    hints:
+      - fa: "۸ up ولی ۶ in. کدام دو OSD بیرون مانده‌اند؟"
+        en: "8 up but 6 in. Which two OSDs stayed out?"
+        ref: "07-cluster-operations#sec-07-9-3"
+        ref_t: {fa: "فصل ۷ · از down تا out", en: "Chapter 7 · From down to out"}
+      - fa: "OSDی که MON خودکار out کرده با بالا آمدن in می‌شود؛ out دستی نه."
+        en: "An OSD the MON marked out comes in when it is up again; a manual out does not."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+      - fa: "`ceph osd in 6 7`."
+        en: "`ceph osd in 6 7`."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    debrief:
+      fa: "out دستی یک تصمیم ماندگار است. وقتی میزبان زود برمی‌گردد، صبر برای out خودکار (یا `noout` کوتاه) جابه‌جایی را نصف می‌کند."
+      en: "A manual out is a sticky decision. When a host comes back soon, waiting for the automatic out (or a short `noout`) halves the movement."
+
+  - id: 70
+    rank: 12
+    time: 840
+    record: 250
+    par: 3
+    host: node1
+    clock: "13:50"
+    cluster:
+      fsid: 5f9a3c70-1b84-4e2d-8c63-e07d4a9b1f25
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 6], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3, 7]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5, 8]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 480, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 1210400, app: cephfs, stored_gib: 90}
+      rules:
+        - {name: replicated_ssd, class: ssd}
+      osd_class: {6: ssd, 7: ssd, 8: ssd}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: qkvbzt}
+        - {fs: cephfs, host: node2, id: hwlmra, standby: true}
+      seed: 373
+    faults:
+      - {type: pool_rule_wrong, pool: cephfs.cephfs.meta, rule: replicated_rule, want: replicated_ssd}
+      - {type: mds_trim_behind, segments: 612}
+    diagnose: ["ceph health detail", "ceph osd pool ls detail", "ceph osd crush rule ls"]
+    root_cause: ["ceph osd perf"]
+    fix: ["ceph osd pool set cephfs.cephfs.meta crush_rule replicated_ssd"]
+    traps:
+      - {cmd: "ceph config set mds mds_log_max_segments 2048", fa: "عقب‌افتادگی را پنهان می‌کند و replay بعدی را طولانی‌تر.", en: "Hides the lag and makes the next replay longer."}
+      - {cmd: "ceph mds fail cephfs:0", fa: "MDS تازه باید ۶۱۲ بخش را replay کند؛ قطعی طولانی.", en: "The new MDS must replay 612 segments; a long outage."}
+    title:
+      fa: "MDSی که از دفترش عقب افتاد"
+      en: "An MDS behind on its journal"
+    story:
+      fa: "ساعت ۱۳:۵۰ است. پس از مهاجرت یک برنامه‌ی پرفایل به CephFS، عملیات متادیتا کند شده و MDS می‌گوید در پاک‌سازی journal عقب افتاده."
+      en: "It's 13:50. After moving a many-file application onto CephFS, metadata operations slowed and the MDS says it is behind on trimming its journal."
+    story_ref: {ref: "06-cephfs#sec-06-5-2", fa: "فصل ۶ · journal، segment و dirfrag", en: "Chapter 6 · Journal, segments and dirfrags"}
+    complaints:
+      - {who: "app", fa: "برنامه: `stat` روی هر فایل ۲۰۰ میلی‌ثانیه طول می‌کشد.", en: "App: each `stat` takes 200 ms."}
+      - {who: "on-call", fa: "مدیر شیفت: SSDها را برای همین خریدیم، نه؟", en: "Shift lead: we bought SSDs for exactly this, didn't we?"}
+    hints:
+      - fa: "MDS متادیتا را در journal روی pool متادیتا می‌نویسد؛ آن pool روی چه دیسکی است؟"
+        en: "The MDS writes metadata to a journal in the metadata pool; what disks hold that pool?"
+        ref: "06-cephfs#sec-06-5-2"
+        ref_t: {fa: "فصل ۶ · journal، segment و dirfrag", en: "Chapter 6 · Journal, segments and dirfrags"}
+      - fa: "قاعده‌ی CRUSH هر pool را ببین."
+        en: "Check each pool's CRUSH rule."
+        ref: "08-under-the-hood#sec-08-3-5"
+        ref_t: {fa: "فصل ۸ · کلاس دستگاه و shadow tree", en: "Chapter 8 · Device classes and the shadow tree"}
+      - fa: "`ceph osd pool set cephfs.cephfs.meta crush_rule replicated_ssd`."
+        en: "`ceph osd pool set cephfs.cephfs.meta crush_rule replicated_ssd`."
+        ref: "06-cephfs#sec-06-2-3"
+        ref_t: {fa: "فصل ۶ · ساختن فایل‌سیستم", en: "Chapter 6 · Creating a file system"}
+    debrief:
+      fa: "pool متادیتای CephFS کوچک ولی حساس به تأخیر است و باید روی SSD باشد. تغییر قاعده داده را آنلاین جابه‌جا می‌کند؛ نیازی به توقف فایل‌سیستم نیست."
+      en: "The CephFS metadata pool is small but latency-sensitive and belongs on SSDs. Changing its rule moves data online; the file system does not stop."
+
+  - id: 71
+    rank: 12
+    time: 840
+    record: 250
+    par: 5
+    host: node1
+    clock: "09:20"
+    cluster:
+      fsid: b6e1f08d-3a27-4c59-9d84-27c5f0a1e3b6
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      rgw: {service: zone-b, port: 80, placement: [node1, node2], daemons: [{host: node1, id: vtqpxe}, {host: node2, id: nzrkwd}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      multisite: {realm: gold, zonegroup: iran, zone: zone-b, master: zone-a, sync_user: sync-user, key_old: 4XQ2N7BK9DZL0PWE3MRA, secret_old: "u7Hc2Rk9Lq4Wm1Zt6Yp3Xv8Bn5Df0Gs2Ja7Ke4Qo", key_new: P8VJ3TY1CQX6MW0HNL2R, secret_new: "e3Nt8Vb5Kx1Rm7Qa2Wz9Lp4Hc6Jy0Fu3Dg8So5Bk"}
+      clients:
+        - {name: rgw-a1, addr: "10.1.0.21", zone_master: true}
+      seed: 379
+      down_for: 7200
+    faults:
+      - {type: multisite_key_mismatch, zone: zone-b, user: sync-user, shards: 23, meta_shards: 11}
+    diagnose: ["radosgw-admin sync status", "radosgw-admin zone get --rgw-zone=zone-b"]
+    root_cause: ["ssh rgw-a1 radosgw-admin user info --uid=sync-user"]
+    fix: ["radosgw-admin zone modify --rgw-zone=zone-b --access-key=P8VJ3TY1CQX6MW0HNL2R --secret=e3Nt8Vb5Kx1Rm7Qa2Wz9Lp4Hc6Jy0Fu3Dg8So5Bk", "radosgw-admin period update --commit", "ceph orch restart rgw.zone-b"]
+    traps:
+      - {cmd: "radosgw-admin user create --uid=sync-user --system", fa: "رد می‌شود: کاربر روی zone فرعی ساخته نمی‌شود؛ با --yes-i-really-mean-it فراداده‌ی دو zone از هم جدا می‌شود.", en: "Refused: users are not created on the secondary zone; forcing it splits the metadata of the two zones."}
+      - {cmd: "radosgw-admin zone modify --rgw-zone=zone-b --master", fa: "secondary را master می‌کند؛ دو master!", en: "Makes the secondary a master; two masters!"}
+    title:
+      fa: "کلید چرخید، همگام‌سازی ایستاد"
+      en: "The key rotated, sync stopped"
+    story:
+      fa: "ساعت ۰۹:۲۰ است. دیروز تیم امنیت طبق سیاست سه‌ماهه، کلیدهای کاربر سیستمی همگام‌سازی را در zone-a عوض کرد. از آن موقع zone-b هیچ تغییری نگرفته."
+      en: "It's 09:20. Yesterday security rotated the sync system user's keys on zone-a, per the quarterly policy. Since then zone-b has received no change."
+    story_ref: {ref: "05-rgw-multisite#sec-05-3-2", fa: "فصل ۵ · کاربر system و endpointها", en: "Chapter 5 · The system user and endpoints"}
+    complaints:
+      - {who: "site-b", fa: "سایت دوم: از دیروز هیچ فایل تازه‌ای نیامده.", en: "Site B: no new file since yesterday."}
+      - {who: "security", fa: "امنیت: کلید قدیمی را باطل کرده‌ایم و برنمی‌گردانیم.", en: "Security: the old key is revoked and stays revoked."}
+    hints:
+      - fa: "`Permission denied` در همگام‌سازی یعنی کلید سیستمی دو طرف یکی نیست."
+        en: "`Permission denied` in sync means the two sides' system keys differ."
+        ref: "05-rgw-multisite#sec-05-3-2"
+        ref_t: {fa: "فصل ۵ · کاربر system و endpointها", en: "Chapter 5 · The system user and endpoints"}
+      - fa: "کلید در پیکربندی zone ذخیره می‌شود و با period پخش می‌شود."
+        en: "The key lives in the zone config and travels with the period."
+        ref: "05-rgw-multisite#sec-05-4-4"
+        ref_t: {fa: "فصل ۵ · گام ۴: کلاستر ثانوی", en: "Chapter 5 · Step 4: the secondary cluster"}
+      - fa: "`zone modify` با کلید تازه، `period update --commit`، و ری‌استارت RGWهای zone-b."
+        en: "`zone modify` with the new key, `period update --commit`, and restart the zone-b RGWs."
+        ref: "05-rgw-multisite#sec-05-6-2"
+        ref_t: {fa: "فصل ۵ · دستورهای تکمیلی", en: "Chapter 5 · Additional commands"}
+    debrief:
+      fa: "چرخش کلید کاربر سیستمی بخشی از runbook multisite است: کلید در هر دو zone و یک commit period. سیاست امنیتی درست بود؛ اجرای نیمه‌کاره مشکل ساخت."
+      en: "Rotating the system user's key is part of the multisite runbook: the key in both zones and a period commit. The security policy was right; the half-done rollout broke it."
+
+  - id: 72
+    rank: 12
+    time: 840
+    record: 250
+    par: 4
+    host: node1
+    clock: "18:40"
+    cluster:
+      fsid: 0c7d5b92-e6a1-4f38-b40e-9a2f6c1d8e57
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.23", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 383
+      down_for: 2400
+    faults:
+      - {type: mon_addr_changed, mon: node3, old: 10.0.0.13, new: 10.0.0.23}
+      - {type: host_addr_changed, host: node3, old: 10.0.0.13, new: 10.0.0.23}
+    diagnose: ["ceph health detail", "ceph mon dump", "ceph orch host ls"]
+    root_cause: ["ssh node3 ip -br addr"]
+    fix: ["ceph orch host set-addr node3 10.0.0.23", "ceph orch daemon rm mon.node3 --force"]
+    traps:
+      - {cmd: "ceph orch daemon restart mon.node3", fa: "MON با نشانی تازه همچنان با monmap نمی‌خواند.", en: "The MON's new address still does not match the monmap."}
+      - {cmd: "ceph mon remove node1", fa: "MON سالم را حذف می‌کنی؛ quorum با یک MON!", en: "Removes a healthy MON; quorum on one MON!"}
+    title:
+      fa: "MONی که نشانی‌اش عوض شد"
+      en: "A MON whose address changed"
+    story:
+      fa: "ساعت ۱۸:۴۰ است. نشانی `node3` در جابه‌جایی شبکه عوض شد. OSDهایش برگشتند، ولی MON آن هنوز بیرون از quorum است."
+      en: "It's 18:40. `node3`'s address changed during a network move. Its OSDs came back, but its MON is still out of quorum."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: دو MON از سه؛ امشب نباید بخوابیم؟", en: "Shift lead: two MONs of three; do we stay up tonight?"}
+      - {who: "network", fa: "شبکه: نشانی‌ها طبق برنامه عوض شدند.", en: "Network: the addresses changed as planned."}
+    hints:
+      - fa: "`ceph mon dump` را با `ip addr` روی node3 مقایسه کن."
+        en: "Compare `ceph mon dump` with `ip addr` on node3."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "نشانی MON بخشی از هویت آن است؛ MON را باید با نشانی تازه دوباره ساخت."
+        en: "A MON's address is part of its identity; it must be redeployed with the new one."
+        ref: "07-cluster-operations#sec-07-4-3"
+        ref_t: {fa: "فصل ۷ · افزودن MON و MGR", en: "Chapter 7 · Adding MONs and MGRs"}
+      - fa: "اول نشانی میزبان را در cephadm درست کن، بعد MON را حذف کن تا cephadm دوباره بسازدش."
+        en: "Fix the host address in cephadm first, then remove the MON so cephadm rebuilds it."
+        ref: "08-under-the-hood#sec-08-5-2"
+        ref_t: {fa: "فصل ۸ · دسترس‌پذیری MONها", en: "Chapter 8 · MON availability"}
+    debrief:
+      fa: "OSDها نشانی را با هر بار شروع اعلام می‌کنند ولی MONها نه. جابه‌جایی نشانی MONها را یکی‌یکی انجام بده تا quorum هیچ‌وقت در خطر نیفتد."
+      en: "OSDs announce their address at every start but MONs do not. Move MON addresses one at a time so quorum is never at risk."
