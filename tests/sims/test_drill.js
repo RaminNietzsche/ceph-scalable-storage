@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 90, 'ninety levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 96, 'ninety-six levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -734,6 +734,45 @@ ok(!r.done && /undersized/.test(r.exec('ceph health detail').out), 'level 89: SS
 r = play(LV(90));
 ok(/Input\/output error/.test(r.exec('ssh render1 ls /mnt/shared').out) && /10\.0\.2\.41:0\/3829471102/.test(r.exec('ceph osd blocklist ls').out) && /reconnect denied/.test(r.exec('ssh render1 dmesg').out), 'level 90: the render client is blocklisted and its mount is dead');
 ok(/target is busy/.test(r.exec('ssh render1 sudo umount /mnt/shared').out) && r.wrong === 0, 'level 90: a plain umount is busy');
+
+// scenarios 91-96 (rank 16)
+r = play(LV(91));
+ok(/OSD\(s\) 6,7 are safe to destroy/.test(r.exec('ceph osd safe-to-destroy 6 7').out) && /node4 +10\.0\.0\.14 +Offline/.test(r.exec('ceph orch host ls').out), 'level 91: node4 is offline and its OSDs are safe to destroy');
+ok(/Not allowed to remove node4/.test(r.exec('ceph orch host rm node4').out) && /ENOTEMPTY/.test(r.exec('ceph osd crush rm node4').out) && r.wrong === 2, 'level 91: host rm without --offline and crush rm of a full bucket are refused');
+r = play(LV(91)); r.exec('ceph orch host rm node4 --offline --force');
+ok(!r.cluster.osds[6] && !r.cluster.osds[7] && !/node4/.test(r.exec('ceph orch host ls').out) && /host node4/.test(r.exec('ceph osd tree').out) && !r.done, 'level 91: removing the offline host purges its OSDs, the CRUSH bucket stays');
+r.exec('ceph osd crush rm node4'); until(r, 0, 5);
+ok(r.done && r.wrong === 0, 'level 91: removing the empty bucket finishes it');
+r = play(LV(91)); r.exec('ceph osd purge 2 --yes-i-really-mean-it');
+ok(/EBUSY/.test(r.exec('ceph osd purge 2 --yes-i-really-mean-it').out), 'level 91: a live OSD cannot be purged');
+r = play(LV(92));
+ok(/crush_rule: fast-osd/.test(r.exec('ceph osd pool get vms crush_rule').out) && /inactive/.test(r.exec('ceph health').out), 'level 92: a rule with failure domain osd leaves PGs inactive while node2 reboots');
+until(r, 0, 200);
+ok(!r.done && /noout/.test(r.exec('ceph health').out), 'level 92: node2 back is not enough, the rule and noout remain');
+r = play(LV(92));
+ok(/EBUSY/.test(r.exec('ceph osd crush rule rm fast-osd').out) && r.wrong === 1, 'level 92: a rule in use cannot be removed');
+r = play(LV(93));
+ok(/ec_hash_error/.test(r.exec('rados list-inconsistent-obj 9.2a --format=json-pretty').out) && /"shard": 5/.test(r.exec('rados list-inconsistent-obj 9.2a --format=json-pretty').out) && /Current_Pending_Sector .* 312/.test(r.exec('ssh node6 smartctl -a /dev/sdc').out) && /Pending_Sector .* 0$/m.test(r.exec('ssh node6 smartctl -a /dev/sdb').out), 'level 93: one EC shard with a bad hash on a failing disk');
+r.exec('ceph pg repair 9.2a'); until(r, 0, 60);
+ok(!r.done && !/inconsistent/.test(r.exec('ceph health').out), 'level 93: the repair alone leaves the failing disk');
+r = play(LV(94));
+ok(/100% packet loss/.test(r.exec('ssh node2 ping -c 3 10.1.0.11').out) && / 0% packet loss/.test(r.exec('ssh node2 ping -c 3 10.0.0.11').out) && /-A INPUT -s 10\.1\.0\.0\/24 -j DROP/.test(r.exec('ssh node2 iptables -S').out), 'level 94: the back network is dropped on node2, the public one works');
+ok(/Bad rule/.test(r.exec('ssh node2 sudo iptables -D INPUT -s 10.0.0.0/24 -j DROP').out), 'level 94: deleting a rule that is not there fails');
+r = play(LV(94)); r.exec('ceph osd set nodown'); until(r, 0, 200);
+ok(!r.done && r.wrong === 0, 'level 94: nodown alone only hides the flapping');
+r = play(LV(95));
+ok(/AUTH_INSECURE_GLOBAL_ID_RECLAIM:/.test(r.exec('ceph health detail').out) && /AUTH_INSECURE_GLOBAL_ID_RECLAIM_ALLOWED/.test(r.exec('ceph health detail').out) && /librados2-16\.2\.0/.test(r.exec('ssh legacy1 rpm -q librados2').out), 'level 95: an old client and mons allowing insecure reclaim');
+r.exec('ceph config set mon auth_allow_insecure_global_id_reclaim false');
+ok(r.wrong === 1 && /failed/.test(r.exec('ssh legacy1 systemctl status ceph-backup').out), 'level 95: closing the door first cuts off the backup job');
+r = play(LV(95)); r.exec('ssh legacy1 sudo dnf upgrade -y librados2 python3-rados'); until(r, 0, 10);
+ok(/AUTH_INSECURE_GLOBAL_ID_RECLAIM:/.test(r.exec('ceph health detail').out), 'level 95: the running job keeps the old library until restarted');
+r.exec('ssh legacy1 sudo systemctl restart ceph-backup'); until(r, 10, 20);
+ok(!/AUTH_INSECURE_GLOBAL_ID_RECLAIM:/.test(r.exec('ceph health detail').out) && !r.done, 'level 95: after the restart only the mon setting remains');
+r = play(LV(96));
+ok(/12 unknown/.test(r.exec('rbd mirror pool status vms').out) && /timed out/.test(r.exec('rbd --cluster site-a mirror pool status vms').out) && /remote image is not primary/.test(r.exec('rbd mirror image status vms/db01').out), 'level 96: site-a is unreachable, the images here are not primary');
+ok(/Device or resource busy/.test(r.exec('rbd mirror pool promote vms').out) && r.wrong === 1, 'level 96: a promote without --force is refused');
+r = play(LV(96)); r.exec('rbd mirror image promote --force vms/db01'); until(r, 0, 5);
+ok(!r.done && /1 stopped/.test(r.exec('rbd mirror pool status vms').out), 'level 96: one image promoted is not the whole failover');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
