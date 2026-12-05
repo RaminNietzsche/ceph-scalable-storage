@@ -57,8 +57,8 @@ Read-only commands never count against the reader.
 ## Ranks and medals
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
-(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم and 31-36 to گروهبان دوم (Staff Sergeant), so the first six ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; گروهبان دوم needs scenarios 1-36. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم and 37-42 to گروهبان یکم (Sergeant First Class), so the first seven ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; گروهبان یکم needs scenarios 1-42. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -113,7 +113,7 @@ file system has `max_mds` ranks; standby MDS daemons take the free ranks, and `c
 deploys new MDS daemons as standbys. A PG has an `up` set (where it
 should live) and an `acting` set (where its data is); when they differ it is remapped and backfills
 at 8 objects/s, held by `nobackfill`, and by `norebalance` while it is not degraded. Recovery of
-missing copies runs at 3.5 objects/s and is held by `norecover`. Scrubs run four PGs at a time once
+missing copies runs at 3.5 objects/s (six times that with `osd_mclock_profile high_recovery_ops`, a small share with `high_client_ops`) and is held by `norecover`. Scrubs run four PGs at a time once
 due and only inside the `osd_scrub_begin_hour` - `osd_scrub_end_hour` window (equal hours mean any hour), held by `noscrub` and `nodeep-scrub`; `PG_NOT_SCRUBBED` and `PG_NOT_DEEP_SCRUBBED` follow the
 intervals in the config database. Health checks are sorted by code, as `ceph health detail` prints them.
 
@@ -126,7 +126,7 @@ Fault types (`faults` in a level):
 | `pool_app_missing` | `pool`, `app` | no application on the pool; `app` is the right one |
 | `recent_crash` | `daemon`, `uuid`, `ago` | a new crash report (`RECENT_CRASH`); its id is the time of the crash plus `uuid` |
 | `scrub_overdue` | `days`, `pgs` | the PGs were last scrubbed that many days ago; with `pgs`, only that many PGs (picked by a hash) are behind, a third of them on shallow scrubs too |
-| `pool_size` | `pool`, `size`, `min_size`, `want_size`, `want_min` | a pool with too few copies |
+| `pool_size` | `pool`, `size`, `min_size`, `want_size`, `want_min`, `max_min` | a pool with too few copies, or with `min_size` above `max_min` (so one failure blocks I/O) |
 | `mon_msgr2_disabled` | | the MONs bind only v1 |
 | `orch_paused` | | `ceph orch pause` is in effect; RGW/MDS specs without daemons wait for it |
 | `host_maintenance` | `host` | the host is in cephadm maintenance (daemons stopped, group `noout`) |
@@ -152,6 +152,10 @@ Fault types (`faults` in a level):
 | `device_class_wrong` | `osds`, `actual`, `reported`, `pool`, `rule` | the OSDs carry the `reported` class, so the pool's class rule (from `cluster.rules`) finds no OSD and its PGs stay `unknown` (`PG_AVAILABILITY`); fixed when the OSDs have the `actual` class and the pool still uses its rule. `set-device-class` over a bound class is refused (EBUSY); moving the pool to another rule is wrong |
 | `crush_weight_zero` | `osds` | the OSDs are up and in with CRUSH weight 0 and get no PGs (health stays OK; `osd_crush_initial_weight 0` in `cluster.config` explains it); fixed when each weight is within 20% of the disk size in TiB. A weight far above the size is wrong, and `ceph osd reweight` does not touch the CRUSH weight |
 | `host_port_taken` | `host`, `port`, `by`, `desc` | a host unit (`by`) holds the RGW port, so an RGW there fails to bind and goes to error (logged on the `cephadm` channel, `ceph log last cephadm`); fixed when no unit holds the port. Restarting or redeploying the RGW while the port is taken is wrong, and so is dropping the host from the RGW placement |
+| `recovery_slow` | `profile`, `host` | the host's OSDs came back and every PG they hold misses a copy, while `osd_mclock_profile` is `profile` (recovery at a small share of its speed; `high_recovery_ops` gives it six times the share). Fixed when the profile is `balanced` or `high_recovery_ops`; `osd_max_backfills` and `osd_recovery_max_active` do nothing under mClock |
+| `crush_host_moved` | `host`, `root` | the host sits under another CRUSH root, so `replicated_rule` (root `default`) finds two hosts and the PGs are undersized; fixed when the host is back under `default` and every pool uses a rule with failure domain host. `ceph osd crush rule create-replicated ... osd` is wrong |
+| `admin_keyring_missing` | `host` | the host lost its `_admin` label and `/etc/ceph/ceph.client.admin.keyring`; `ceph`, `rados`, `rbd` and `radosgw-admin` there fail to connect (health stays OK). Another `_admin` host still runs them over ssh. Fixed when the label is back (cephadm writes the keyring a few seconds later) and two hosts have the keyring; removing the last other `_admin` label is wrong |
+| `mds_client_late_release` | `client_id`, `host`, `addr`, `fs` | a CephFS session (from `cluster.fs_clients`, or added) holds caps and does not answer (`MDS_CLIENT_LATE_RELEASE`, `MDS_SLOW_REQUEST`); fixed when the session is evicted (`ceph tell mds.<fs>:0 client evict id=N`, which blocklists it). Evicting healthy sessions is wrong (they reconnect); `ceph mds fail` is wrong and the client stays stuck |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
 and a test in `Cluster.prototype.resolved` that says whether it is really fixed.
