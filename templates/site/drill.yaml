@@ -145,6 +145,9 @@ strings:
     lost_host_removed: "میزبان همراه با MON و OSDهایش از کلاستر حذف شد."
     lost_bucket_removed: "سطل همراه با همه‌ی اشیائش پاک شد."
     lost_object_deleted: "شیء برای همیشه پاک شد؛ ماشین مجازی یک بلوک خالی می‌بیند."
+    lost_pg_recreated: "PG خالی از نو ساخته شد؛ داده‌ای که روی OSD بود دیگر به آن برنمی‌گردد."
+    lost_only_copy_lost: "تنها نسخه‌ی داده از دست‌رفته اعلام شد."
+    lost_writes_lost: "نوشته‌هایی که فقط آن OSD داشت برای همیشه کنار گذاشته شد."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -240,6 +243,9 @@ strings:
     lost_host_removed: "The host was removed from the cluster with its MON and OSDs."
     lost_bucket_removed: "The bucket was deleted with every object in it."
     lost_object_deleted: "The object was deleted for good; the VM now reads an empty block."
+    lost_pg_recreated: "The PG was recreated empty; the data that was on the OSD will never come back to it."
+    lost_only_copy_lost: "The only copy of the data was declared lost."
+    lost_writes_lost: "Writes that only that OSD held were thrown away for good."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -405,6 +411,21 @@ practice:
   rbd_mirror_no_schedule:
     fa: {n: "آینه‌ی بی‌برنامه", d: "آینه‌سازی snapshot برنامه‌ای برای ساخت snapshot ندارد."}
     en: {n: "Mirror without schedule", d: "Snapshot mirroring has no schedule to take snapshots."}
+  osd_full:
+    fa: {n: "OSD پر", d: "یک OSD به نسبت full رسیده و کلاستر نوشتن را متوقف کرده است."}
+    en: {n: "Full OSD", d: "An OSD reached the full ratio and the cluster stopped writes."}
+  pg_down_peering_blocked:
+    fa: {n: "PG منتظر یک OSD", d: "peering یک PG متوقف است چون تنها OSDی که آخرین نوشته‌ها را دارد خاموش است."}
+    en: {n: "PG waiting for an OSD", d: "A PG cannot peer because the only OSD with its last writes is down."}
+  mon_quorum_lost:
+    fa: {n: "بی‌کوئوروم", d: "بیشتر MONها بالا نیامده‌اند و هیچ دستور ceph جواب نمی‌دهد."}
+    en: {n: "No quorum", d: "Most MONs did not come back and no ceph command answers."}
+  public_network_mismatch:
+    fa: {n: "زیرشبکه‌ی ناشناخته", d: "OSDهای یک میزبان در public_network آدرسی پیدا نمی‌کنند."}
+    en: {n: "Unknown subnet", d: "A host's OSDs find no address inside public_network."}
+  multisite_lag:
+    fa: {n: "عقب‌ماندن زون دوم", d: "همگام‌سازی چندسایتی RGW متوقف شده و زون دوم عقب افتاده است."}
+    en: {n: "Second zone behind", d: "RGW multisite sync stopped and the second zone fell behind."}
 
 levels:
   - id: 1
@@ -3505,3 +3526,362 @@ levels:
     debrief:
       fa: "RPO در حالت snapshot برابر فاصله‌ی برنامه است. تغییر حالت آینه یک تغییر طراحی است و چک‌لیست خودش را لازم دارد."
       en: "In snapshot mode, the RPO equals the schedule interval. Switching mirror mode is a design change and needs its own checklist."
+
+  - id: 55
+    rank: 10
+    time: 720
+    record: 220
+    par: 5
+    host: node1
+    clock: "19:30"
+    cluster:
+      fsid: 4c0e2b7d-6a1f-4d38-9b52-71e0c3a9d814
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 277
+      down_for: 900
+    faults:
+      - {type: osd_full, osd: 4, pct: 95.1}
+      - {type: rbd_old_snaps, image: vm-disk-02, count: 40}
+    diagnose: ["ceph health detail", "ceph osd df", "ceph df", "rbd du -p rbd"]
+    root_cause: ["rbd snap ls rbd/vm-disk-02"]
+    fix: ["ceph osd set-full-ratio 0.96", "rbd snap purge rbd/vm-disk-02", "ceph osd set-full-ratio 0.95"]
+    traps:
+      - {cmd: "ceph osd set-full-ratio 0.99", fa: "BlueStore ممکن است کاملاً پر شود و OSD دیگر بالا نیاید.", en: "BlueStore may fill completely and the OSD may never start again."}
+      - {cmd: "ceph osd pool set rbd size 2", fa: "با برداشتن یک نسخه جا باز می‌کنی؛ امنیت داده را می‌فروشی.", en: "Frees space by dropping a copy; sells off data safety."}
+      - {cmd: "ceph osd out 4", fa: "داده‌ی دیسک پر را روی دیسک‌های تقریباً پر دیگر می‌ریزد.", en: "Pours the full disk's data onto disks that are nearly full too."}
+    title:
+      fa: "کلاستری که دیگر نمی‌نویسد"
+      en: "A cluster that no longer writes"
+    story:
+      fa: "ساعت ۱۹:۳۰ است، ستوان سوم. یک OSD به مرز full رسیده و کلاستر نوشتن را در poolهای آن متوقف کرده. ماشین‌ها یکی‌یکی read-only می‌شوند."
+      en: "It's 19:30, Third Lieutenant. One OSD hit the full ratio and the cluster stopped writes to its pools. VMs are going read-only one by one."
+    story_ref: {ref: "07-cluster-operations#sec-07-7-1", fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    complaints:
+      - {who: "web-app", fa: "وب: سرورها با خطای I/O read-only شده‌اند.", en: "Web: servers went read-only with I/O errors."}
+      - {who: "dba", fa: "DBA: پایگاه داده نمی‌تواند WAL بنویسد!", en: "DBA: the database cannot write its WAL!"}
+      - {who: "ceo", fa: "مدیرعامل: سایت از کار افتاده. چه زمانی برمی‌گردد؟", en: "CEO: the site is down. When is it back?"}
+    hints:
+      - fa: "کلاستر برای حفاظت از خودش نوشتن را متوقف کرده؛ پرترین OSD را پیدا کن."
+        en: "The cluster stopped writes to protect itself; find the fullest OSD."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+      - fa: "چه چیزی فضا را گرفته؟ `rbd du` و snapshotها را ببین."
+        en: "What takes the space? Look at `rbd du` and the snapshots."
+        ref: "02-block-device-rbd#sec-02-8-3"
+        ref_t: {fa: "فصل ۲ · rbd du: کل شیء یا extent دقیق؟", en: "Chapter 2 · rbd du: whole objects or exact extents?"}
+      - fa: "نسبت full را کمی و موقت بالا ببر، snapshotها را پاک کن و نسبت را برگردان."
+        en: "Raise the full ratio slightly and briefly, purge the snapshots, then restore the ratio."
+        ref: "02-block-device-rbd#sec-02-5-1"
+        ref_t: {fa: "فصل ۲ · snapshot: تصویر لحظه‌ای فقط‌خواندنی", en: "Chapter 2 · Snapshot: a read-only point-in-time image"}
+    debrief:
+      fa: "full یک ترمز اضطراری است؛ بالا بردن کوتاه نسبت فقط برای آزاد کردن فضاست، نه برای ادامه‌ی کار. هشدار nearfull دیروز آمده بود و کسی ندید."
+      en: "Full is an emergency brake; briefly raising the ratio is only to free space, not to carry on. The nearfull warning came yesterday and nobody acted."
+
+  - id: 56
+    rank: 10
+    time: 720
+    record: 220
+    par: 5
+    host: node1
+    clock: "03:45"
+    cluster:
+      fsid: 9a51f0c3-2e7b-4c64-8d19-b3f6a0e2c457
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+        - {id: 3, name: images, pgs: 8, size: 3, min_size: 2, objects: 40, app: rbd}
+        - {id: 4, name: scratch, pgs: 16, size: 3, min_size: 2, objects: 400, app: analytics}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 281
+      down_for: 612
+    faults:
+      - {type: daemon_stopped, daemon: osd.1, reason: oom}
+      - {type: pool_size, pool: scratch, size: 1, min_size: 1}
+    diagnose: ["ceph health detail", "ceph pg dump_stuck stale", "ceph orch ps", "ssh node1 dmesg"]
+    root_cause: ["ceph osd pool ls detail"]
+    fix: ["ceph orch daemon start osd.1", "ceph osd pool set scratch size 3", "ceph osd pool set scratch min_size 2"]
+    traps:
+      - {cmd: "ceph osd force-create-pg 4.3 --yes-i-really-mean-it", fa: "PG را خالی از نو می‌سازد؛ داده‌ی روی osd.1 دور ریخته می‌شود.", en: "Recreates the PG empty; the data on osd.1 is thrown away."}
+      - {cmd: "ceph osd lost 1 --yes-i-really-mean-it", fa: "تنها نسخه‌ی داده را از دست رفته اعلام می‌کند.", en: "Declares the only copy of the data lost."}
+    title:
+      fa: "PGهای کهنه"
+      en: "Stale PGs"
+    story:
+      fa: "ساعت ۰۳:۴۵ بامداد است. کارهای تحلیل داده که روی pool `scratch` می‌نویسند همه گیر کرده‌اند. کلاستر از PGهای stale حرف می‌زند."
+      en: "It's 03:45 AM. The analytics jobs that write to pool `scratch` are all stuck. The cluster talks about stale PGs."
+    story_ref: {ref: "17-troubleshooting#sec-17-5", fa: "فصل ۱۷ · وضعیت‌های PG", en: "Chapter 17 · PG states"}
+    complaints:
+      - {who: "analytics", fa: "تحلیل داده: همه‌ی jobها روی نوشتن گیر کرده‌اند.", en: "Analytics: every job is stuck on writes."}
+      - {who: "on-call", fa: "مدیر شیفت: stale یعنی داده رفت؟", en: "Shift lead: does stale mean the data is gone?"}
+    hints:
+      - fa: "stale یعنی primary آن PG مدتی است به MON گزارش نداده."
+        en: "Stale means the PG's primary has not reported to the MON for a while."
+        ref: "17-troubleshooting#sec-17-5"
+        ref_t: {fa: "فصل ۱۷ · وضعیت‌های PG", en: "Chapter 17 · PG states"}
+      - fa: "`last acting [1]`: فقط یک OSD! آن OSD کجاست؟"
+        en: "`last acting [1]`: only one OSD! Where is that OSD?"
+        ref: "08-under-the-hood#sec-08-9-2"
+        ref_t: {fa: "فصل ۸ · حالت‌های PG", en: "Chapter 8 · PG states"}
+      - fa: "`osd.1` را راه بینداز و بعد `size 3` و `min_size 2` بگذار."
+        en: "Start `osd.1`, then set `size 3` and `min_size 2`."
+        ref: "08-under-the-hood#sec-08-9-3"
+        ref_t: {fa: "فصل ۸ · min_size و size", en: "Chapter 8 · min_size and size"}
+    debrief:
+      fa: "PG تک‌نسخه‌ای با هر توقف OSD، stale می‌شود. stale یعنی «خبری نیست»، نه «داده رفته»؛ پیش از هر ابزار خطرناک، OSD را برگردان."
+      en: "A single-copy PG goes stale whenever its OSD stops. Stale means 'no news', not 'data gone'; bring the OSD back before any dangerous tool."
+
+  - id: 57
+    rank: 10
+    time: 720
+    record: 220
+    par: 3
+    host: node1
+    clock: "05:10"
+    cluster:
+      fsid: d27b6e14-80c9-4f3a-a5d2-6c1e9b0f3a78
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 283
+      down_for: 1500
+    faults:
+      - {type: pg_down_peering_blocked, pg: "2.a", osd: 4}
+      - {type: daemon_stopped, daemon: osd.4}
+    diagnose: ["ceph health detail", "ceph pg 2.a query", "ceph osd tree"]
+    root_cause: ["ceph orch ps"]
+    fix: ["ceph orch daemon start osd.4"]
+    traps:
+      - {cmd: "ceph osd lost 4 --yes-i-really-mean-it", fa: "نوشتن‌های تأییدشده‌ای را که فقط روی osd.4 هستند دور می‌ریزد.", en: "Throws away acknowledged writes that only osd.4 has."}
+      - {cmd: "ceph osd pool set rbd min_size 1", fa: "مشکل min_size نیست؛ peering گیر کرده.", en: "min_size is not the issue; peering is blocked."}
+    title:
+      fa: "PGی که منتظر یک غایب است"
+      en: "A PG waiting for an absentee"
+    story:
+      fa: "ساعت ۰۵:۱۰ صبح است. شب پرماجرایی بود: ری‌استارت پشت ری‌استارت. حالا یک PG «down» است و یک ماشین مجازی کامل قفل شده."
+      en: "It's 05:10 AM. It was an eventful night: restart after restart. Now one PG is 'down' and one VM is completely frozen."
+    story_ref: {ref: "17-troubleshooting#sec-17-6-2", fa: "فصل ۱۷ · prior set و up_thru: چرا PG «down» می‌شود", en: "Chapter 17 · The prior set and up_thru: why a PG goes \"down\""}
+    complaints:
+      - {who: "erp", fa: "ERP: سرور حسابداری کامل قفل است.", en: "ERP: the accounting server is fully frozen."}
+      - {who: "on-call", fa: "مدیر شیفت: این PG چرا down است وقتی دو OSD آن بالاست؟", en: "Shift lead: why is this PG down when two of its OSDs are up?"}
+    hints:
+      - fa: "`ceph pg 2.a query` و بخش `recovery_state` را بخوان."
+        en: "Read `ceph pg 2.a query`, the `recovery_state` part."
+        ref: "17-troubleshooting#sec-17-6-2"
+        ref_t: {fa: "فصل ۱۷ · prior set و up_thru: چرا PG «down» می‌شود", en: "Chapter 17 · The prior set and up_thru: why a PG goes \"down\""}
+      - fa: "PG باید از همه‌ی OSDهای بازه‌های گذشته که ممکن است نوشته باشند خبر بگیرد."
+        en: "The PG must hear from every OSD of past intervals that might have written."
+        ref: "17-troubleshooting#sec-17-6-3"
+        ref_t: {fa: "فصل ۱۷ · find_best_info: کدام log معتبر است؟", en: "Chapter 17 · find_best_info: which log is authoritative?"}
+      - fa: "پیام می‌گوید: «starting ... this osd». `osd.4` را راه بینداز."
+        en: "The message says 'starting ... this osd'. Start `osd.4`."
+        ref: "17-troubleshooting#sec-17-8-1"
+        ref_t: {fa: "فصل ۱۷ · خط زمانی حالت PGها", en: "Chapter 17 · Timeline of PG states"}
+    debrief:
+      fa: "down بودن PG با وجود OSDهای up، یعنی تاریخچه مهم است. `ceph osd lost` آخرین چاره است و فقط وقتی که OSD واقعاً قابل برگشت نیست."
+      en: "A PG down while its OSDs are up means history matters. `ceph osd lost` is the last resort, only when the OSD truly cannot come back."
+
+  - id: 58
+    rank: 10
+    time: 720
+    record: 220
+    par: 6
+    host: node1
+    clock: "06:20"
+    cluster:
+      fsid: 5f3c2a7e-91d4-4b6a-8e0f-2c7d9b1a4e63
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 293
+      down_for: 1200
+    faults:
+      - {type: mon_quorum_lost, down: [node2, node3]}
+      - {type: mon_disk_low, host: node2, avail_pct: 4}
+    diagnose: ["ceph -s --connect-timeout 15", "ssh node2 cephadm ls", "ssh node2 df -h /var"]
+    root_cause: ["ssh node3 cephadm ls", "ssh node2 cephadm logs --name mon.node2"]
+    fix: ["ssh node3 sudo cephadm unit --name mon.node3 start", "ceph -s", "ssh node2 sudo journalctl --vacuum-size=1G", "ssh node2 sudo cephadm unit --name mon.node2 start"]
+    traps:
+      - {cmd: "ceph orch daemon start mon.node2", fa: "orch به MGR و quorum نیاز دارد؛ هیچ پاسخی نمی‌آید.", en: "orch needs the MGR and quorum; nothing answers."}
+      - {cmd: "ssh node1 monmaptool --rm node2 --rm node3 /tmp/monmap", fa: "جراحی monmap وقتی MONها سالم‌اند و فقط خاموش؛ خطرناک و بی‌دلیل.", en: "Monmap surgery while the MONs are healthy, just stopped; dangerous and needless."}
+    title:
+      fa: "بی‌quorum"
+      en: "No quorum"
+    story:
+      fa: "ساعت ۰۶:۲۰ صبح است. یک نوسان برق همه‌ی میزبان‌ها را ری‌استارت کرده. حالا هیچ دستور `ceph` جواب نمی‌دهد و `ceph orch` هم کار نمی‌کند."
+      en: "It's 06:20 AM. A power blip rebooted every host. Now no `ceph` command answers and `ceph orch` does not work either."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "everyone", fa: "همه: هیچ‌چیز کار نمی‌کند!", en: "Everyone: nothing works!"}
+      - {who: "on-call", fa: "مدیر شیفت: داشبورد هم بالا نمی‌آید.", en: "Shift lead: even the dashboard will not load."}
+      - {who: "ceo", fa: "مدیرعامل: چند دقیقه دیگر؟", en: "CEO: how many more minutes?"}
+    hints:
+      - fa: "وقتی `ceph` جواب نمی‌دهد، از میزبان‌ها شروع کن؛ `cephadm ls` روی هر میزبان کار می‌کند."
+        en: "When `ceph` does not answer, start from the hosts; `cephadm ls` works on each host."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "با دو MON از سه، quorum برمی‌گردد؛ ساده‌ترین را اول درست کن."
+        en: "Two MONs of three restore quorum; fix the easy one first."
+        ref: "07-cluster-operations#sec-07-8-4"
+        ref_t: {fa: "فصل ۷ · انتخابات", en: "Chapter 7 · Elections"}
+      - fa: "`cephadm unit --name mon.node3 start`، سپس فضای node2 را آزاد کن و آن را هم راه بینداز."
+        en: "`cephadm unit --name mon.node3 start`, then free space on node2 and start it too."
+        ref: "07-cluster-operations#sec-07-2-3"
+        ref_t: {fa: "فصل ۷ · systemd در پشت صحنه", en: "Chapter 7 · systemd behind the scenes"}
+    debrief:
+      fa: "بدون quorum، MGR و orch هم بی‌فایده‌اند و ابزار تو systemd و cephadm روی خود میزبان است. اول quorum را با کمترین کار برگردان، بعد بقیه را."
+      en: "Without quorum, MGR and orch are useless too and your tools are systemd and cephadm on the host itself. Restore quorum with the least work first, then the rest."
+
+  - id: 59
+    rank: 10
+    time: 720
+    record: 220
+    par: 5
+    host: node1
+    clock: "16:30"
+    vary: subnet
+    cluster:
+      fsid: 1e8d4a60-3b2c-4f95-b7e1-0a9c5d2f6b13
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.1.14", osds: [6, 7]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 307
+      down_for: 1200
+      config:
+        - {who: global, key: public_network, value: "10.0.0.0/24"}
+    faults:
+      - {type: public_network_mismatch, host: node4, subnet: 10.0.1.0/24}
+      - {type: daemon_failed, daemon: osd.6}
+      - {type: daemon_failed, daemon: osd.7}
+    diagnose: ["ceph orch ps node4", "ceph config get mon public_network"]
+    root_cause: ["ssh node4 ip -br addr", "ssh node4 journalctl -u ceph-1e8d4a60-3b2c-4f95-b7e1-0a9c5d2f6b13@osd.6"]
+    fix: ["ceph config set global public_network 10.0.0.0/24,10.0.1.0/24", "ceph orch daemon restart osd.6", "ceph orch daemon restart osd.7"]
+    traps:
+      - {cmd: "ceph config set global public_network 10.0.1.0/24", fa: "زیرشبکه‌ی قدیمی را حذف می‌کند؛ با ری‌استارت بعدی، بقیه‌ی daemonها هم بالا نمی‌آیند.", en: "Drops the old subnet; at the next restart every other daemon fails too."}
+      - {cmd: "ceph orch host rm node4", fa: "میزبان تازه را بیرون می‌اندازد به جای اصلاح پیکربندی.", en: "Throws the new host out instead of fixing the config."}
+    title:
+      fa: "میزبانی از زیرشبکه‌ی دیگر"
+      en: "A host from another subnet"
+    story:
+      fa: "ساعت ۱۶:۳۰ است. `node4` در رک تازه با زیرشبکه‌ی `10.0.1.0/24` اضافه شد. cephadm میزبان را پذیرفته، ولی OSDهای آن دائم ری‌استارت می‌شوند."
+      en: "It's 16:30. `node4` was added in a new rack with subnet `10.0.1.0/24`. cephadm accepted the host, but its OSDs keep restarting."
+    story_ref: {ref: "01-introduction-and-first-cluster#sec-01-5-3", fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: node4 قرار بود امروز بار بگیرد.", en: "Capacity: node4 was supposed to take load today."}
+      - {who: "network", fa: "شبکه: مسیریابی بین دو رک کار می‌کند، خودتان ببینید.", en: "Network: routing between the racks works, see for yourself."}
+    hints:
+      - fa: "لاگ OSD می‌گوید در کدام شبکه دنبال نشانی می‌گردد."
+        en: "The OSD log says which network it searches for an address."
+        ref: "01-introduction-and-first-cluster#sec-01-5-3"
+        ref_t: {fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+      - fa: "`public_network` می‌تواند چند زیرشبکه با کاما بگیرد."
+        en: "`public_network` can hold several subnets, comma separated."
+        ref: "07-cluster-operations#sec-07-3-1"
+        ref_t: {fa: "فصل ۷ · پایگاه پیکربندی متمرکز", en: "Chapter 7 · The centralised configuration database"}
+      - fa: "هر دو زیرشبکه را بنویس و OSDهای node4 را ری‌استارت کن."
+        en: "List both subnets and restart the node4 OSDs."
+        ref: "07-cluster-operations#sec-07-4-2"
+        ref_t: {fa: "فصل ۷ · افزودن گره و OSD", en: "Chapter 7 · Adding a node and OSDs"}
+    debrief:
+      fa: "وقتی کلاستر چند زیرشبکه‌ی مسیریابی‌شده دارد، `public_network` باید همه را فهرست کند. پیش از افزودن رک تازه، پیکربندی شبکه‌ی Ceph را هم به‌روز کن."
+      en: "When the cluster spans routed subnets, `public_network` must list all of them. Before adding a new rack, update Ceph's network config too."
+
+  - id: 60
+    rank: 10
+    time: 720
+    record: 220
+    par: 3
+    host: node1
+    clock: "10:00"
+    cluster:
+      fsid: 7b2e9d41-c5a8-4e06-913f-8d4c2a6e0b95
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      rgw: {service: zone-b, port: 80, placement: [node1, node2], daemons: [{host: node1, id: mzkqlx}, {host: node2, id: yrbtwn}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      seed: 311
+      down_for: 10800
+      multisite: {realm: gold, zonegroup: iran, zone: zone-b, master: zone-a}
+    faults:
+      - {type: multisite_lag, shards: 41, meta_shards: 7}
+      - {type: daemon_stopped, daemon: rgw.zone-b.node1.mzkqlx}
+      - {type: daemon_stopped, daemon: rgw.zone-b.node2.yrbtwn}
+    diagnose: ["radosgw-admin sync status", "ceph orch ps --daemon-type rgw"]
+    root_cause: ["radosgw-admin sync error list"]
+    fix: ["ceph orch start rgw.zone-b"]
+    traps:
+      - {cmd: "radosgw-admin data sync init --source-zone=zone-a", fa: "همگام‌سازی کامل از صفر؛ ساعت‌ها بار اضافه بی‌دلیل.", en: "A full sync from scratch; hours of needless load."}
+      - {cmd: "radosgw-admin period update --commit", fa: "تغییر period برای مشکلی که از پیکربندی نیست.", en: "A period change for a problem that is not configuration."}
+    title:
+      fa: "منطقه‌ی دوم عقب افتاد"
+      en: "The second zone fell behind"
+    story:
+      fa: "ساعت ۱۰:۰۰ است. کاربران سایت دوم می‌گویند فایل‌هایی که صبح در سایت اول بارگذاری شده، آنجا دیده نمی‌شود."
+      en: "It's 10:00. Users at the second site say files uploaded this morning at the first site do not show up there."
+    story_ref: {ref: "05-rgw-multisite#sec-05-6-1", fa: "فصل ۵ · sync status", en: "Chapter 5 · sync status"}
+    complaints:
+      - {who: "site-b", fa: "سایت دوم: فایل‌های امروز را نمی‌بینیم.", en: "Site B: we cannot see today's files."}
+      - {who: "dr", fa: "DR: اگر سایت اول بیفتد، داده‌ی امروز را نداریم.", en: "DR: if site A fails, we do not have today's data."}
+    hints:
+      - fa: "`radosgw-admin sync status` روی zone-b را بخوان؛ چند shard عقب است؟"
+        en: "Read `radosgw-admin sync status` on zone-b; how many shards are behind?"
+        ref: "05-rgw-multisite#sec-05-6-1"
+        ref_t: {fa: "فصل ۵ · sync status", en: "Chapter 5 · sync status"}
+      - fa: "چه کسی همگام‌سازی را انجام می‌دهد؟ آیا زنده است؟"
+        en: "Who does the syncing? Is it alive?"
+        ref: "05-rgw-multisite#sec-05-2-2"
+        ref_t: {fa: "فصل ۵ · چه چیزی و چطور تکثیر می‌شود؟", en: "Chapter 5 · What is replicated, and how?"}
+      - fa: "`ceph orch start rgw.zone-b` در کلاستر zone-b."
+        en: "`ceph orch start rgw.zone-b` on the zone-b cluster."
+        ref: "05-rgw-multisite#sec-05-6-2"
+        ref_t: {fa: "فصل ۵ · دستورهای تکمیلی", en: "Chapter 5 · Additional commands"}
+    debrief:
+      fa: "همگام‌سازی multisite یک daemon جدا نیست؛ کار RGWهای منطقه‌ی مقصد است. وقتی RGWها بالا آمدند، از log‌ها ادامه می‌دهند و نیازی به همگام‌سازی کامل نیست."
+      en: "Multisite sync is not a separate daemon; the destination zone's RGWs do it. Once they are up they resume from the logs, with no full sync needed."
