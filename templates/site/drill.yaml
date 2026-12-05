@@ -517,6 +517,18 @@ practice:
   client_blocklisted:
     fa: {n: "کلاینت در لیست سیاه", d: "MDS یک کلاینت هسته را بیرون کرد و نشانی‌اش را در blocklist گذاشت."}
     en: {n: "Blocklisted client", d: "The MDS evicted a kernel client and blocklisted its address."}
+  host_lost:
+    fa: {n: "میزبانی که برنمی‌گردد", d: "یک میزبان برای همیشه از دست رفته و OSDها و ثبتش هنوز در نقشه‌ها و cephadm مانده‌اند."}
+    en: {n: "A host that is gone", d: "A host is lost for good and its OSDs and entries are still in the maps and in cephadm."}
+  iptables_drop:
+    fa: {n: "شبکه‌ی پشتی بسته", d: "یک قاعده‌ی iptables ترافیک شبکه‌ی کلاستر را روی یک میزبان دور می‌ریزد و OSDها بالا و پایین می‌روند."}
+    en: {n: "Back network dropped", d: "An iptables rule drops cluster-network traffic on one host and its OSDs flap."}
+  auth_insecure_reclaim:
+    fa: {n: "در نیمه‌باز امنیتی", d: "یک کلاینت قدیمی هنوز global_id را ناامن پس می‌گیرد و MONها آن را مجاز می‌دانند."}
+    en: {n: "Half-open security door", d: "An old client still reclaims its global_id insecurely and the MONs allow it."}
+  site_unreachable:
+    fa: {n: "جابه‌جایی اجباری", d: "سایت اصلی در دسترس نیست و تصویرهای آینه روی سایت دوم non-primary مانده‌اند."}
+    en: {n: "Forced failover", d: "The primary site is unreachable and the mirrored images on the second site are still non-primary."}
 
 levels:
   - id: 1
@@ -5740,3 +5752,347 @@ levels:
     debrief:
       fa: "بیرون کردن کلاینت از داده محافظت می‌کند؛ نوشته‌های بافرشده‌ی آن کلاینت از دست می‌روند. `recover_session=clean` این را می‌پذیرد و جلسه را از نو می‌سازد."
       en: "Evicting a client protects data; that client's buffered writes are lost. `recover_session=clean` accepts this and builds a new session."
+
+  - id: 91
+    rank: 16
+    time: 1080
+    record: 320
+    par: 6
+    host: node1
+    clock: "08:20"
+    cluster:
+      fsid: 9b4e1c73-5d28-4f6a-a0e9-2c7d3b8f1a56
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 4182, app: rbd, stored_gib: 14}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 503
+      down_for: 259200
+    faults:
+      - {type: host_lost, host: node4, osds: [6, 7]}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph pg stat", "ceph orch host ls"]
+    root_cause: ["ceph osd safe-to-destroy 6 7"]
+    fix: ["ceph osd purge 6 --yes-i-really-mean-it", "ceph osd purge 7 --yes-i-really-mean-it", "ceph orch host rm node4 --offline --force", "ceph osd crush rm node4"]
+    traps:
+      - {cmd: "ceph orch host rm node4", by_model: true, fa: "بدون `--offline` منتظر تخلیه‌ی میزبانی می‌ماند که پاسخ نمی‌دهد.", en: "Without `--offline` it waits to drain a host that never answers."}
+      - {cmd: "ceph osd crush rm node4", by_model: true, fa: "سطل CRUSH میزبان هنوز OSD دارد و حذف نمی‌شود؛ اول OSDها را purge کن.", en: "The host bucket still holds OSDs and is not removed; purge the OSDs first."}
+    title:
+      fa: "میزبانی که دیگر برنمی‌گردد"
+      en: "A host that is never coming back"
+    story:
+      fa: "ساعت ۰۸:۲۰ است. مادربرد `node4` سوخته و فروشنده می‌گوید قطعه تا دو ماه نمی‌رسد. داده‌ها بازسازی شده‌اند ولی کلاستر هنوز زرد است."
+      en: "It's 08:20. `node4`'s motherboard is dead and the vendor says the part won't arrive for two months. Data has been rebuilt, but the cluster is still yellow."
+    story_ref: {ref: "07-cluster-operations#sec-07-4-4", fa: "فصل ۷ · حذف OSD", en: "Chapter 7 · Removing an OSD"}
+    complaints:
+      - {who: "noc", fa: "NOC: هشدار زرد سه روز است باز مانده.", en: "NOC: the yellow alert has been open for three days."}
+      - {who: "capacity", fa: "ظرفیت: آیا آن دو OSD در ظرفیت حساب می‌شوند؟", en: "Capacity: are those two OSDs counted in capacity?"}
+    hints:
+      - fa: "اول ثابت کن داده امن است: `ceph pg stat` و `safe-to-destroy`."
+        en: "First prove the data is safe: `ceph pg stat` and `safe-to-destroy`."
+        ref: "07-cluster-operations#sec-07-4-4"
+        ref_t: {fa: "فصل ۷ · حذف OSD", en: "Chapter 7 · Removing an OSD"}
+      - fa: "`ceph osd purge` OSD را از CRUSH، auth و osdmap حذف می‌کند."
+        en: "`ceph osd purge` removes the OSD from CRUSH, auth and the osdmap."
+        ref: "07-cluster-operations#sec-07-4-4"
+        ref_t: {fa: "فصل ۷ · حذف OSD", en: "Chapter 7 · Removing an OSD"}
+      - fa: "میزبان مرده را با `--offline --force` حذف کن و سطل خالی CRUSH را پاک کن."
+        en: "Remove the dead host with `--offline --force` and delete the empty CRUSH bucket."
+        ref: "19-operations-maintenance#sec-19-4"
+        ref_t: {fa: "فصل ۱۹ · نگه‌داری و حذف میزبان", en: "Chapter 19 · Host maintenance and removal"}
+    debrief:
+      fa: "ترتیب مهم است: اول اثبات ایمنی داده، بعد پاک کردن OSD، بعد میزبان. فرمان‌های `--force` فقط وقتی مجازند که دلیل آن را بدانی."
+      en: "Order matters: prove data safety first, then remove the OSDs, then the host. `--force` commands are only OK when you know why."
+
+  - id: 92
+    rank: 16
+    time: 1080
+    record: 320
+    par: 4
+    host: node1
+    clock: "03:00"
+    cluster:
+      fsid: 2d7f0a91-8c36-4e5b-b14d-6a9e3f0c7d25
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      rules:
+        - {name: fast-osd, type: osd}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: vms, pgs: 32, size: 3, min_size: 2, objects: 2400, app: rbd, stored_gib: 9}
+      seed: 509
+      down_for: 300
+    faults:
+      - {type: pool_rule_wrong, pool: vms, rule: fast-osd, want: replicated_rule}
+      - {type: host_down, host: node2, back_at: 90}
+      - {type: flag_set, flag: noout}
+    diagnose: ["ceph health detail", "ceph pg dump_stuck inactive", "ceph osd pool get vms crush_rule"]
+    root_cause: ["ceph osd crush rule dump fast-osd"]
+    fix: ["ceph osd pool set vms crush_rule replicated_rule", "ceph osd unset noout"]
+    traps:
+      - {cmd: "ceph osd pool set vms min_size 1", fa: "PGهای تک‌نسخه‌ای را برای نوشتن باز می‌کند؛ بدترین زمان ممکن.", en: "Opens single-copy PGs for writes at the worst possible time."}
+      - {cmd: "ceph osd crush rule rm fast-osd", fa: "قاعده‌ی در حال استفاده را نمی‌شود حذف کرد؛ اول pool را منتقل کن.", en: "A rule in use can't be removed; move the pool first."}
+    title:
+      fa: "قاعده‌ای که میزبان را نمی‌شناخت"
+      en: "A rule that didn't know about hosts"
+    story:
+      fa: "ساعت ۰۳:۰۰ بامداد است. `node2` فقط برای ری‌استارت پایین رفت، ولی بخشی از دیسک‌های VMها قفل شد. نسخه‌ها مگر سه‌تا نبودند؟"
+      en: "It's 03:00 AM. `node2` only went down for a reboot, yet some VM disks froze. Weren't there three copies?"
+    story_ref: {ref: "08-under-the-hood#sec-08-9-2", fa: "فصل ۸ · حالت‌های PG", en: "Chapter 8 · PG states"}
+    complaints:
+      - {who: "vm", fa: "VMها: یازده ماشین مجازی هنگ کرده‌اند.", en: "VMs: eleven virtual machines are frozen."}
+      - {who: "change", fa: "مدیریت تغییر: این ری‌استارت کم‌خطر ثبت شده بود.", en: "Change management: this reboot was filed as low-risk."}
+    hints:
+      - fa: "`last acting [2]`: چرا فقط یک نسخه باقی مانده؟"
+        en: "`last acting [2]`: why is only one copy left?"
+        ref: "08-under-the-hood#sec-08-9-2"
+        ref_t: {fa: "فصل ۸ · حالت‌های PG", en: "Chapter 8 · PG states"}
+      - fa: "`type osd` در chooseleaf یعنی دو نسخه می‌توانند روی یک میزبان باشند."
+        en: "`type osd` in chooseleaf means two copies can sit on one host."
+        ref: "28-low-crush-bits#sec-28-4"
+        ref_t: {fa: "فصل ۲۸ · crush_do_rule گام‌به‌گام", en: "Chapter 28 · crush_do_rule step by step"}
+      - fa: "pool را به قاعده‌ای با failure domain host ببر."
+        en: "Move the pool to a rule with failure domain host."
+        ref: "08-under-the-hood#sec-08-3-4"
+        ref_t: {fa: "فصل ۸ · قانون‌ها", en: "Chapter 8 · Rules"}
+    debrief:
+      fa: "failure domain قاعده تعیین می‌کند چه چیزی را می‌توان از دست داد. قاعده‌ی سطح OSD روی چند میزبان، تاب‌آوری میزبان را تضمین نمی‌کند."
+      en: "A rule's failure domain sets what you can afford to lose. An OSD-level rule over several hosts doesn't guarantee host resilience."
+
+  - id: 93
+    rank: 16
+    time: 1080
+    record: 320
+    par: 4
+    host: node1
+    clock: "14:15"
+    cluster:
+      fsid: c5a83e17-0f94-4d2b-8e61-7b3d9a2c4f08
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+        - {name: node5, addr: "10.0.0.15", osds: [8, 9]}
+        - {name: node6, addr: "10.0.0.16", osds: [10, 11]}
+      osd_gib: 100
+      rules:
+        - {name: ec42}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 9, name: ec42, pgs: 64, size: 6, min_size: 5, objects: 3840, app: rbd, stored_gib: 15, rule: ec42, ec: {k: 4, m: 2}}
+      seed: 521
+      down_for: 3600
+    faults:
+      - {type: pg_inconsistent, pg: "9.2a", osd: 11, error: ec_hash_error, obj: "rbd_data.7.2f81c94a6d03.00000000000004d7"}
+      - {type: device_failing, osd: 11, repaired: 37}
+    diagnose: ["ceph health detail", "rados list-inconsistent-obj 9.2a --format=json-pretty", "ceph device ls-by-daemon osd.11"]
+    root_cause: ["ssh node6 smartctl -a /dev/sdc"]
+    fix: ["ceph pg repair 9.2a", "ceph orch osd rm 11 --replace"]
+    traps:
+      - {cmd: "ceph orch osd rm 11", by_model: true, fa: "بدون --replace شناسه و جای OSD در CRUSH از دست می‌رود و دیسک تازه شناسه‌ی دیگری می‌گیرد.", en: "Without --replace the OSD id and its CRUSH place are gone and the new disk gets another id."}
+      - {cmd: "ssh node6 sudo cephadm shell --name osd.11 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-11 --pgid 9.2as3 --op remove --force", fa: "پاک کردن shard با ابزار سطح پایین؛ وقتی OSD در حال اجراست رد می‌شود و بعد از توقفش یک نسخه‌ی دیگر را هم کم می‌کند.", en: "Removing a shard with the low-level tool; refused while the OSD runs, and once it is stopped it takes away one more copy."}
+    title:
+      fa: "تکه‌ای که با بقیه نمی‌خواند"
+      en: "A shard that disagrees"
+    story:
+      fa: "ساعت ۱۴:۱۵ است. scrub عمیق شبانه در pool آرشیو EC خطا پیدا کرده. تیم آرشیو می‌پرسد آیا فایل‌ها خراب شده‌اند."
+      en: "It's 14:15. The nightly deep scrub found an error in the EC archive pool. The archive team asks whether files are corrupted."
+    story_ref: {ref: "32-low-scrub-recovery#sec-32-5", fa: "فصل ۳۲ · repair", en: "Chapter 32 · repair"}
+    complaints:
+      - {who: "archive", fa: "آرشیو: آیا فایلی از دست رفته؟", en: "Archive: have we lost any file?"}
+      - {who: "audit", fa: "ممیزی: HEALTH_ERR در گزارش ماهانه ثبت می‌شود.", en: "Audit: HEALTH_ERR goes into the monthly report."}
+    hints:
+      - fa: "`list-inconsistent-obj` می‌گوید کدام shard روی کدام OSD خراب است."
+        en: "`list-inconsistent-obj` says which shard on which OSD is bad."
+        ref: "32-low-scrub-recovery#sec-32-5"
+        ref_t: {fa: "فصل ۳۲ · repair", en: "Chapter 32 · repair"}
+      - fa: "در EC، shard خراب از بقیه بازسازی می‌شود؛ مفهوم «نسخه‌ی درست» مثل replica نیست."
+        en: "In EC a bad shard is rebuilt from the others; there is no 'correct copy' as with replicas."
+        ref: "13-erasure-coding#sec-13-10-6"
+        ref_t: {fa: "فصل ۱۳ · شبه‌کد خواندن تخریب‌شده", en: "Chapter 13 · Pseudocode of a degraded read"}
+      - fa: "`ceph pg repair 9.2a` و سپس به سلامت دیسک osd.11 نگاه کن."
+        en: "`ceph pg repair 9.2a`, then look at osd.11's disk health."
+        ref: "17-troubleshooting#sec-17-10"
+        ref_t: {fa: "فصل ۱۷ · scrub و ناسازگاری", en: "Chapter 17 · Scrub and inconsistency"}
+    debrief:
+      fa: "خطای scrub نشانه است، علت معمولاً دیسک است. repair داده را درست می‌کند؛ تعویض دیسک جلوی تکرار را می‌گیرد."
+      en: "A scrub error is a symptom; the cause is usually the disk. Repair fixes the data; replacing the disk stops it recurring."
+
+  - id: 94
+    rank: 16
+    time: 1080
+    record: 320
+    par: 5
+    host: node1
+    clock: "12:40"
+    cluster:
+      fsid: 6f1d8b24-3a7c-4e90-9d52-e8b0c4a7f316
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, caddr: "10.1.0.11"}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], caddr: "10.1.0.12"}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5], caddr: "10.1.0.13"}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 612, app: rbd, stored_gib: 2}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 523
+      down_for: 900
+    faults:
+      - {type: iptables_drop, host: node2, source: 10.1.0.0/24}
+      - {type: osd_flapping, osds: [2, 3]}
+    diagnose: ["ceph health detail", "ceph log last 50", "ssh node2 ping -c 3 10.1.0.11", "ssh node2 ping -c 3 10.0.0.11"]
+    root_cause: ["ssh node2 iptables -S"]
+    fix: ["ceph osd set nodown", "ssh node2 sudo iptables -D INPUT -s 10.1.0.0/24 -j DROP", "ceph osd unset nodown"]
+    traps:
+      - {cmd: "ceph orch restart osd", fa: "همه‌ی OSDها ری‌استارت می‌شوند و مشکل شبکه سر جایش است.", en: "Every OSD restarts and the network problem is still there."}
+      - {cmd: "ceph config rm global cluster_network", fa: "تغییر شبکه‌ی همه‌ی OSDها وسط حادثه؛ بازگشتی پرخطر.", en: "Changing every OSD's network mid-incident; a risky way back."}
+    title:
+      fa: "شبکه‌ی پشتی که بی‌صدا قطع شد"
+      en: "A back network that silently went dark"
+    story:
+      fa: "ساعت ۱۲:۴۰ است. OSDهای `node2` هر چند دقیقه down و دوباره up می‌شوند. از بیرون به `node2` ping و ssh کار می‌کند. تیم امنیت امروز قاعده‌ای روی آن میزبان اعمال کرده."
+      en: "It's 12:40. The OSDs on `node2` go down and back up every few minutes. Ping and ssh to `node2` work from outside. The security team pushed a rule to that host today."
+    story_ref: {ref: "01-introduction-and-first-cluster#sec-01-5-3", fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+    complaints:
+      - {who: "db", fa: "پایگاه داده: هر چند دقیقه ۲۰ ثانیه وقفه.", en: "Database: a 20-second stall every few minutes."}
+      - {who: "security", fa: "امنیت: قاعده‌ی ما فقط یک شبکه‌ی ناشناخته را بست.", en: "Security: our rule only blocked an unknown network."}
+    hints:
+      - fa: "`on back` یعنی شبکه‌ی cluster. از node2 به نشانی cluster یک همتا ping کن."
+        en: "`on back` means the cluster network. Ping a peer's cluster address from node2."
+        ref: "01-introduction-and-first-cluster#sec-01-5-3"
+        ref_t: {fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+      - fa: "برای توقف flapping در حین رفع، `nodown` موقت مجاز است."
+        en: "To stop the flapping while you fix it, a temporary `nodown` is allowed."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "قاعده‌ی DROP برای 10.1.0.0/24 را روی node2 حذف کن، سپس `nodown` را بردار."
+        en: "Delete the DROP rule for 10.1.0.0/24 on node2, then unset `nodown`."
+        ref: "20-monitoring#sec-20-7-3"
+        ref_t: {fa: "فصل ۲۰ · قاعده‌ی CephOSDFlapping", en: "Chapter 20 · The CephOSDFlapping rule"}
+    debrief:
+      fa: "وقتی شبکه‌ی public سالم است و cluster نه، OSDها هم زنده‌اند و هم مرده. ضربان back و front را جدا ببین. قاعده‌ی دیوار آتش باید شبکه‌ی cluster را بشناسد."
+      en: "When the public network works and the cluster one doesn't, OSDs are both alive and dead. Read back and front heartbeats separately. Firewall rules must know the cluster network."
+
+  - id: 95
+    rank: 16
+    time: 1080
+    record: 320
+    par: 4
+    host: node1
+    clock: "10:10"
+    cluster:
+      fsid: 8a2c5e49-71b3-4d06-bf8e-0d4a6c9e2b71
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 4182, app: rbd, stored_gib: 14}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      clients:
+        - {name: legacy1, addr: "10.0.2.51"}
+      seed: 541
+      down_for: 2592000
+    faults:
+      - {type: auth_insecure_reclaim, client: client.backup, host: legacy1, ver: "16.2.0", unit: ceph-backup}
+      - {type: config_set, who: mon, key: auth_allow_insecure_global_id_reclaim, value: "true"}
+    diagnose: ["ceph health detail", "ceph config get mon auth_allow_insecure_global_id_reclaim"]
+    root_cause: ["ssh legacy1 rpm -q librados2"]
+    fix: ["ssh legacy1 sudo dnf upgrade -y librados2 python3-rados", "ssh legacy1 sudo systemctl restart ceph-backup", "ceph config set mon auth_allow_insecure_global_id_reclaim false"]
+    traps:
+      - {cmd: "ceph config set mon auth_allow_insecure_global_id_reclaim false", by_model: true, fa: "پیش از به‌روزرسانی کلاینت، در را می‌بندی و کار پشتیبان‌گیری قطع می‌شود.", en: "Closing the door before the client is upgraded cuts off the backup job."}
+      - {cmd: "ceph health mute AUTH_INSECURE_GLOBAL_ID_RECLAIM_ALLOWED", fa: "ممیزی را پنهان می‌کنی، آسیب‌پذیری باز است.", en: "You hide the audit finding; the vulnerability stays open."}
+    title:
+      fa: "در امنیتی که نیمه‌باز ماند"
+      en: "A security door left half open"
+    story:
+      fa: "ساعت ۱۰:۱۰ است. ممیزی امنیتی گزارش داده که کلاستر «بازپس‌گیری ناامن global_id» را مجاز می‌داند. پاسخ ساده تنظیم یک گزینه است، ولی آخرین بار که کسی این کار را کرد، پشتیبان‌گیری از کار افتاد."
+      en: "It's 10:10. A security audit reports the cluster allows 'insecure global_id reclaim'. The easy answer is one option, but the last time someone did that, backups broke."
+    story_ref: {ref: "17-troubleshooting#sec-17-2-1", fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+    complaints:
+      - {who: "security", fa: "امنیت: تا پایان هفته باید بسته شود.", en: "Security: this must be closed by the end of the week."}
+      - {who: "backup", fa: "پشتیبان: دفعه‌ی قبل سه شب پشتیبان نداشتیم.", en: "Backup team: last time we had no backups for three nights."}
+    hints:
+      - fa: "هشدار اول یک کلاینت مشخص را نام می‌برد. کدام نسخه است؟"
+        en: "The first warning names a specific client. Which version is it?"
+        ref: "17-troubleshooting#sec-17-2-1"
+        ref_t: {fa: "فصل ۱۷ · هشدارهای پرتکرار", en: "Chapter 17 · Common warnings"}
+      - fa: "ترتیب: اول همه‌ی کلاینت‌ها، بعد MONها."
+        en: "Order: all clients first, then the MONs."
+        ref: "19-operations-maintenance#sec-19-2-1"
+        ref_t: {fa: "فصل ۱۹ · ارتقای مرحله‌ای", en: "Chapter 19 · Staggered upgrades"}
+      - fa: "librados را روی legacy1 ارتقا بده، سپس گزینه را false کن."
+        en: "Upgrade librados on legacy1, then set the option to false."
+        ref: "14-librados#sec-14-3"
+        ref_t: {fa: "فصل ۱۴ · شروع کار", en: "Chapter 14 · Getting started"}
+    debrief:
+      fa: "بستن یک در امنیتی ترتیب دارد: کسی که هنوز از در قدیمی استفاده می‌کند باید اول منتقل شود. هشدار سطح کلاینت دقیقاً فهرست همان‌هاست."
+      en: "Closing a security door has an order: whoever still uses the old door must move first. The client-level warning is exactly that list."
+
+  - id: 96
+    rank: 16
+    time: 1080
+    record: 320
+    par: 3
+    host: node1
+    clock: "21:50"
+    cluster:
+      fsid: 4c9e7a12-6b58-4f3d-a0c1-5e8b2d7f9a64
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: vms, pgs: 64, size: 3, min_size: 2, objects: 31200, app: rbd, stored_gib: 118}
+      rbd_mirror: {host: node3, id: vhcxdm, site: site-b, peer: site-a, pool: vms, images: [db01, db02, web01, web02, web03, web04, app01, app02, app03, mq01, cache01, ci01], mode: snapshot, primary: false, last_snap_days: 0}
+      seed: 547
+      down_for: 360
+    faults:
+      - {type: site_unreachable, cluster: site-a}
+      - {type: rbd_mirror_need_failover, pool: vms, images: 12}
+    diagnose: ["rbd mirror pool status vms", "rbd mirror image status vms/db01", "rbd --cluster site-a mirror pool status vms"]
+    root_cause: ["rbd mirror pool info vms"]
+    fix: ["rbd mirror pool promote --force vms"]
+    traps:
+      - {cmd: "rbd mirror pool promote vms", fa: "بدون دسترسی به سایت A، promote عادی رد می‌شود؛ تصویر هنوز در سایت دیگر primary است.", en: "Without reaching site A a normal promote is refused; the image is still primary on the other site."}
+      - {cmd: "rbd mirror pool disable vms", fa: "رابطه‌ی آینه پاک می‌شود و failback به همگام‌سازی کامل نیاز پیدا می‌کند.", en: "Removes the mirror relation; failback then needs a full resync."}
+    title:
+      fa: "جابه‌جایی اجباری به سایت دوم"
+      en: "A forced failover to the second site"
+    story:
+      fa: "ساعت ۲۱:۵۰ است. فیبر سایت A قطع شده و تعمیرش دست‌کم شش ساعت طول می‌کشد. مدیریت تصمیم گرفته VMها روی سایت B بالا بیایند. RPO مورد قبول ۱۵ دقیقه است."
+      en: "It's 21:50. Site A's fibre is cut and repair takes at least six hours. Management decided to bring the VMs up on site B. The accepted RPO is 15 minutes."
+    story_ref: {ref: "02-block-device-rbd#sec-02-9-1", fa: "فصل ۲ · سه سناریو", en: "Chapter 2 · Three scenarios"}
+    complaints:
+      - {who: "management", fa: "مدیریت: تصمیم گرفته شده؛ VMها کی بالا می‌آیند؟", en: "Management: the decision is made; when are the VMs up?"}
+      - {who: "dba", fa: "DBA: چند دقیقه داده از دست می‌دهیم؟", en: "DBA: how many minutes of data do we lose?"}
+    hints:
+      - fa: "`last_update` نشان می‌دهد چقدر داده عقب هستی. با RPO مقایسه کن."
+        en: "`last_update` shows how far behind you are. Compare with the RPO."
+        ref: "02-block-device-rbd#sec-02-9-1"
+        ref_t: {fa: "فصل ۲ · سه سناریو", en: "Chapter 2 · Three scenarios"}
+      - fa: "وقتی سایت اصلی در دسترس نیست، promote باید اجباری باشد."
+        en: "When the primary site is unreachable, promote must be forced."
+        ref: "02-block-device-rbd#sec-02-9-3"
+        ref_t: {fa: "فصل ۲ · failover اجباری", en: "Chapter 2 · Forced failover"}
+      - fa: "`rbd mirror pool promote --force vms` روی site-b."
+        en: "`rbd mirror pool promote --force vms` on site-b."
+        ref: "18-disaster-recovery#sec-18-4-4"
+        ref_t: {fa: "فصل ۱۸ · failover و failback", en: "Chapter 18 · Failover and failback"}
+    debrief:
+      fa: "failover اجباری تصمیم کسب‌وکار است، نه فنی: شش دقیقه داده در برابر شش ساعت توقف. فنی‌اش یک دستور است؛ بخش سخت، failback بدون split-brain است."
+      en: "A forced failover is a business decision, not a technical one: six minutes of data against six hours of downtime. Technically it's one command; the hard part is failing back without split-brain."
