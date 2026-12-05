@@ -223,7 +223,7 @@ function run(L, cmds, secs) {   // 'wait N' ticks N seconds
   let x = run(L1, ['ceph osd lost 2', 'ceph osd lost 9 --yes-i-really-mean-it', 'ceph osd lost 0 --yes-i-really-mean-it', 'ceph osd lost 9 --yes_i_really_mean_it']);
   ok(/^Error EPERM: are you SURE\?/.test(x.o(0)) && x.o(1) === 'Error ENOENT: osd.9 does not exist' && x.o(2) === 'Error EBUSY: osd.0 is not down' && x.o(3) === x.o(1), 'osd lost: flag first, then exists, then down; --yes_i_really_mean_it works too');
   x = run(L1, ['ceph osd force-create-pg 2.1', 'ceph osd force-create-pg 9.1 --yes-i-really-mean-it', 'ceph osd force-create-pg x']);
-  ok(/willing to accept that the data is permanently destroyed\.  Pass --yes-i-really-mean-it to proceed\.$/.test(x.o(0)) && x.o(1) === "Error ENOENT: pgid '9.1' does not exist" && x.o(2) === "Error EINVAL: invalid pgid 'x'", 'force-create-pg texts');
+  ok(/willing to accept that the data is permanently destroyed\.  Pass --yes-i-really-mean-it to proceed\.$/.test(x.o(0)) && x.o(1) === "Error ENOENT: pgid '9.1' does not exist" && /^Invalid command: pgid has no \.\nosd force-create-pg <pgid> \[--yes-i-really-mean-it\] :  /.test(x.o(2)), `force-create-pg texts: ${x.o(2)}`);
   x = run(L1, ['ceph osd pool delete nope nope --yes-i-really-really-mean-it', 'ceph osd pool delete rbd', 'ceph osd pool delete rbd rbd --yes-i-really-really-mean-it']);
   ok(x.o(0) === "pool 'nope' does not exist" && /^Error EPERM: WARNING: this will \*PERMANENTLY DESTROY\*/.test(x.o(1)) && /^Error EPERM: pool deletion is disabled; you must first set the mon_allow_pool_delete/.test(x.o(2)), 'pool delete: missing pool is fine, then name twice + flag, then mon_allow_pool_delete');
   x = run(L1, ['ceph mon remove mon.node2', 'ceph auth rm client.nobody', 'ceph osd crush rm 1', 'ceph osd destroy 0', 'ceph osd destroy 2 --force']);
@@ -241,6 +241,41 @@ function run(L, cmds, secs) {   // 'wait N' ticks N seconds
   const trim = x.c.health().checks.some((k) => k.code === 'MDS_TRIM');
   ok(!trim || /^Error EPERM: MDS has one of two health warnings/.test(x.o(0)), `fs fail with MDS_TRIM needs the flag (${x.o(0)})`);
   if (trim) { x = run(trimL, ['ceph fs fail cephfs --yes-i-really-mean-it']); ok(/marked not joinable/.test(x.o(0)), 'fs fail --yes-i-really-mean-it goes through'); }
+}
+
+{
+  // t343u: every CLI says what the real one says before the cluster sees the command
+  const L1 = data.levels.find((L) => L.id === 1), fsL = data.levels.find((L) => L.id === 41), rgwL = data.levels.find((L) => L.id === 106);
+  let x = run(L1, ['ceph osd frob', 'ceph osd unset pauserd', 'ceph osd pool get rbd', 'ceph osd tree --format=x', 'ceph osd tree -f', 'ceph tell foo bench', 'ceph tell osd.1', 'ceph mgr frob 1']);
+  ok(/^no valid command found; 10 closest matches:\nosd last-stat-seq <id\|osd\.id>\n/.test(x.o(0)) && /Error EINVAL: invalid command$/.test(x.o(0)), `ceph: an unknown command lists the real closest signatures: ${x.o(0).slice(0, 80)}`);
+  ok(/^Invalid command: pauserd not in full\|pause\|/.test(x.o(1)) && /\nosd unset <key:full\|pause\|.*> :  unset <key>\nError EINVAL: invalid command$/.test(x.o(1)), 'ceph: a choice not in the table');
+  ok(/^Invalid command: missing required parameter var\(size\|min_size\|/.test(x.o(2)), 'ceph: a missing parameter');
+  ok(/^usage: ceph \[-h\]/.test(x.o(3)) && /ceph: error: argument -f\/--format: invalid choice: 'x' \(choose from json, json-pretty, xml, xml-pretty, plain, yaml\)$/.test(x.o(3)), 'ceph.in: a bad --format');
+  ok(/ceph: error: argument -f\/--format: expected one argument$/.test(x.o(4)), 'ceph.in: -f without a value');
+  ok(x.o(5) === 'error handling command target: CephName: no . in foo' && /^"ceph tell" requires additional arguments\./.test(x.o(6)), 'ceph tell: the target is checked first');
+  ok(x.outs.every((q) => q.err && q.cls === 'invalid'), 'ceph: parse errors are errors, not moves');
+  x = run(L1, ['ceph osd tree -f json', 'ceph health detail --format=json-pretty', 'ceph -s -f json', 'ceph osd stat --format json', 'ceph pg stat -f json', 'ceph versions -f json', 'ceph osd tree -f plain', 'ceph mon stat -f json', 'ceph df -f json', 'ceph osd ls -f json']);
+  const js = (i) => { try { return JSON.parse(x.o(i)); } catch (e) { return null; } };
+  ok(js(0) && js(0).nodes[0].type === 'root' && js(0).nodes.some((n) => n.name === 'osd.2' && n.status === 'down' && n.type_id === 0 && n.crush_weight === 0.048828125) && Array.isArray(js(0).stray), 'osd tree -f json: Ceph field names');
+  ok(js(1) && js(1).status === 'HEALTH_WARN' && js(1).checks.OSD_DOWN.severity === 'HEALTH_WARN' && js(1).checks.OSD_DOWN.detail[0].message && /\n    "status"/.test(x.o(1)), 'health detail -f json-pretty');
+  ok(js(2) && js(2).osdmap.num_up_osds === 5 && js(2).pgmap.num_pgs === x.c.pgs.length && js(2).fsid === x.c.fsid, 'status -f json');
+  ok(js(3) && js(3).num_osds === 6 && js(4) && js(4).pg_summary.num_pgs === x.c.pgs.length && js(5) && js(5).overall, 'osd stat / pg stat / versions -f json');
+  ok(/^ID  CLASS/.test(x.o(6)) && js(7) && js(7).num_mons === 3 && js(8) && js(8).pools.length === x.c.pools.length && JSON.stringify(js(9)) === '[0,1,2,3,4,5]', 'plain stays plain; mon stat, df, osd ls -f json');
+  x = run(L1, ['ceph osd tree -f json --id admin', 'ceph --cluster ceph health', 'ceph osd setcrushmap -i /tmp/none', 'ceph -s --status']);
+  ok(js(0) && /^HEALTH_/.test(x.o(1)) && /error reading file '\/tmp\/none'/.test(x.o(2)) && /cluster:/.test(x.o(3)), 'ceph.in options anywhere; -i still reaches setcrushmap');
+  x = run(L1, ['ceph tell osd.1 frob', 'ceph tell osd.1 bench', 'ceph osd blocklist add 10.0.0.53:0/2861103711', 'ceph fs subvolume ls nope']);
+  ok(/^no valid command found; 10 closest matches:\nstatus\n/.test(x.o(0)), 'ceph tell osd: the OSD\'s own command table');
+  ok(/^Error ENOTSUP: `ceph tell osd\.1 bench` is a valid Ceph command, but this drill does not simulate it$/.test(x.o(1)), 'a valid command the drill does not model says so');
+  ok(!/Invalid command/.test(x.o(2)) && !/no valid command/.test(x.o(3)), 'blocklist add <addr> parses (range is optional); manager-module commands reach the drill');
+  x = run(fsL, ['ceph tell mds.cephfs:0 client evict', 'ceph tell mds.cephfs:0 client kill 4305', 'ceph tell mds.cephfs:0 client evict id=4267']);
+  ok(/^Invalid command: saw 0 of filters\(<string>\)\.\.\., expected at least 1\nclient evict <filters>\.\.\. :  Evict client session\(s\) based on a filter\nError EINVAL: invalid command$/.test(x.o(0)), 'client evict needs a filter');
+  ok(/^no valid command found; \d+ closest matches:\nclient ls/.test(x.o(1)) && x.outs[2].cls === 'wrong', 'there is no client kill; evicting a healthy client is a wrong move');
+  x = run(rgwL, ['radosgw-admin reshard stale-instances rm', 'radosgw-admin bucket frob', 'radosgw-admin reshard stale list', 'radosgw-admin zone list']);
+  ok(x.o(0) === "ERROR: Unrecognized argument: 'rm'\nExpected one of the following:\n  delete\n  list", `radosgw-admin: the real command table (${x.o(0)})`);
+  ok(/^ERROR: Unrecognized argument: 'frob'\nExpected one of the following:\n  check\n/.test(x.o(1)) && !x.outs[2].err, 'radosgw-admin: unknown words and its aliases (stale = stale-instances)');
+  x = run(L1, ['rbd frob', 'rados frob', 'rados', 'rbd bench --io-type write vm-disk-01']);
+  ok(/^error: unknown option 'frob'\n\nusage: rbd <command> \.\.\./.test(x.o(0)) && x.o(1) === 'unrecognized command frob; -h or --help for usage' && x.o(2) === 'rados: you must give an action. Try --help', 'rbd and rados: unknown commands as their CLIs print them');
+  ok(/^Error ENOTSUP: `rbd bench/.test(x.o(3)), 'rbd: a real action the drill does not model');
 }
 
 if (fail) console.error(fails.map((f) => '  FAIL ' + f).join('\n'));
