@@ -426,6 +426,24 @@ practice:
   multisite_lag:
     fa: {n: "عقب‌ماندن زون دوم", d: "همگام‌سازی چندسایتی RGW متوقف شده و زون دوم عقب افتاده است."}
     en: {n: "Second zone behind", d: "RGW multisite sync stopped and the second zone fell behind."}
+  device_failing:
+    fa: {n: "دیسک رو به خرابی", d: "پیش‌بینی خرابی و خواندن‌های ترمیم‌شده به یک دیسک اشاره می‌کنند."}
+    en: {n: "Failing disk", d: "Failure prediction and repaired reads point at one disk."}
+  disk_not_clean:
+    fa: {n: "دیسک نو با گذشته", d: "دیسک جایگزین پارتیشن و LVM یک سرور دیگر را دارد."}
+    en: {n: "Disk with a past", d: "The replacement disk carries partitions and LVM from another server."}
+  host_addr_changed:
+    fa: {n: "میزبان جابه‌جاشده", d: "نشانی میزبان عوض شده و cephadm هنوز نشانی قدیم را صدا می‌زند."}
+    en: {n: "Host moved", d: "The host has a new address and cephadm still dials the old one."}
+  upgrade_no_standby_mgr:
+    fa: {n: "ارتقا بی‌جانشین", d: "ارتقا یک MGR آماده‌به‌کار لازم دارد و هیچ‌کدام نیست."}
+    en: {n: "Upgrade without a successor", d: "The upgrade needs a standby MGR and there is none."}
+  crush_tunables_old:
+    fa: {n: "تنظیمات قدیمی CRUSH", d: "نقشه‌ی CRUSH هنوز با تنظیمات سال‌های قدیم کار می‌کند."}
+    en: {n: "Old CRUSH tunables", d: "The CRUSH map still runs tunables from years ago."}
+  cephfs_quota_full:
+    fa: {n: "سهمیه‌ی پر", d: "یک subvolume به سهمیه‌اش رسیده و نوشتن خطای quota می‌دهد."}
+    en: {n: "Quota full", d: "A subvolume reached its quota and writes fail with a quota error."}
 
 levels:
   - id: 1
@@ -3885,3 +3903,347 @@ levels:
     debrief:
       fa: "همگام‌سازی multisite یک daemon جدا نیست؛ کار RGWهای منطقه‌ی مقصد است. وقتی RGWها بالا آمدند، از log‌ها ادامه می‌دهند و نیازی به همگام‌سازی کامل نیست."
       en: "Multisite sync is not a separate daemon; the destination zone's RGWs do it. Once they are up they resume from the logs, with no full sync needed."
+
+  - id: 61
+    rank: 11
+    time: 780
+    record: 230
+    par: 5
+    host: node1
+    clock: "09:30"
+    cluster:
+      fsid: 3b7e0d52-9c14-4a6f-8e21-d5a0f7c3b968
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 313
+      down_for: 3600
+    faults:
+      - {type: device_failing, osd: 5}
+    diagnose: ["ceph health detail", "ceph device ls", "ceph device ls-by-daemon osd.5"]
+    root_cause: ["ceph osd ok-to-stop 5"]
+    fix: ["ceph orch osd rm 5 --replace", "ceph orch osd rm status", "ceph orch device ls"]
+    traps:
+      - {cmd: "ceph osd purge 5 --yes-i-really-mean-it", fa: "OSD را پیش از خالی شدن داده حذف می‌کند و شناسه را هم آزاد می‌کند.", en: "Removes the OSD before its data is drained and frees its id."}
+      - {cmd: "ceph orch device zap node2 /dev/sdc --force", fa: "رد می‌شود: `/dev/sdc` هنوز دیسک osd.4 است؛ هیچ‌وقت دیسکی را که OSD دارد پاک نکن.", en: "Refused: `/dev/sdc` still backs osd.4; never wipe a disk an OSD uses."}
+    title:
+      fa: "پیش از آنکه بمیرد"
+      en: "Before it dies"
+    story:
+      fa: "ساعت ۰۹:۳۰ است، ستوان دوم. پیش‌بینی خرابی دستگاه و شمار بالای خواندن‌های تعمیری روی یک دیسک هشدار داده‌اند. دیسک یدکی هم رسیده. دیسک را بدون ریسک برای داده عوض کن."
+      en: "It's 09:30, Second Lieutenant. Device failure prediction and a high count of repaired reads both point at one disk. A spare has arrived. Replace the disk without putting data at risk."
+    story_ref: {ref: "19-operations-maintenance#sec-19-3", fa: "فصل ۱۹ · جایگزینی دیسک", en: "Chapter 19 · Replacing a disk"}
+    complaints:
+      - {who: "dc", fa: "دیتاسنتر: دیسک یدکی آماده است؛ کی بکشیمش؟", en: "Datacenter: the spare is ready; when do we pull the old one?"}
+      - {who: "on-call", fa: "مدیر شیفت: پیش از خرابی کامل تمامش کن.", en: "Shift lead: finish before it fails completely."}
+    hints:
+      - fa: "خرابی پیش‌بینی‌شده یعنی وقت داری: داده را اول خالی کن."
+        en: "A predicted failure means you have time: drain the data first."
+        ref: "19-operations-maintenance#sec-19-3"
+        ref_t: {fa: "فصل ۱۹ · جایگزینی دیسک", en: "Chapter 19 · Replacing a disk"}
+      - fa: "`ceph orch osd rm --replace` شناسه را برای دیسک تازه نگه می‌دارد."
+        en: "`ceph orch osd rm --replace` keeps the id for the new disk."
+        ref: "07-cluster-operations#sec-07-5"
+        ref_t: {fa: "فصل ۷ · تعویض دیسک خراب", en: "Chapter 7 · Replacing a failed disk"}
+      - fa: "پس از تعویض، دیسک تازه را zap کن تا spec آن را بگیرد."
+        en: "After the swap, zap the new disk so the spec picks it up."
+        ref: "11-deployment#sec-11-4-3"
+        ref_t: {fa: "فصل ۱۱ · فیلترهای دستگاه", en: "Chapter 11 · Device filters"}
+    debrief:
+      fa: "جایگزینی پیشگیرانه ارزان‌ترین بازیابی است: داده با سرعت کنترل‌شده خالی می‌شود و هیچ‌وقت کمتر از سه نسخه نداری. `--replace` شناسه و جای CRUSH را نگه می‌دارد."
+      en: "Proactive replacement is the cheapest recovery: data drains at a controlled pace and you never drop below three copies. `--replace` keeps the id and the CRUSH position."
+
+  - id: 62
+    rank: 11
+    time: 780
+    record: 230
+    par: 3
+    host: node1
+    clock: "14:10"
+    vary: host
+    cluster:
+      fsid: c41a8e93-0d5b-4e27-b6f8-2a9e1c7d5f30
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3, 4]}
+        - {name: node3, addr: "10.0.0.13", osds: [5, 6]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 317
+      down_for: 5400
+    faults:
+      - {type: disk_not_clean, host: node2, dev: /dev/sdd}
+      - {type: osd_destroyed, osd: 4}
+    diagnose: ["ceph orch device ls node2 --wide", "ceph osd tree"]
+    root_cause: ["ssh node2 lsblk"]
+    fix: ["ceph orch device zap node2 /dev/sdd --force"]
+    traps:
+      - {cmd: "ceph orch device zap node2 /dev/sdb --force", fa: "رد می‌شود: `/dev/sdb` دیسک osd.2 است؛ اشتباه در نام دیسک یعنی پاک کردن یک OSD سالم.", en: "Refused: `/dev/sdb` backs osd.2; a wrong disk name would wipe a healthy OSD."}
+      - {cmd: "ceph orch daemon add osd node2:/dev/sdd", fa: "تا پاک نشده رد می‌شود.", en: "Refused until the disk is clean."}
+    title:
+      fa: "دیسک تازه با گذشته‌ی قدیمی"
+      en: "A new disk with an old past"
+    story:
+      fa: "ساعت ۱۴:۱۰ است. دیسک جایگزین `osd.4` نصب شده، ولی cephadm سراغش نمی‌رود. این دیسک از یک سرور بازنشسته آمده."
+      en: "It's 14:10. The replacement disk for `osd.4` is installed, but cephadm ignores it. The disk came from a retired server."
+    story_ref: {ref: "11-deployment#sec-11-7-2", fa: "فصل ۱۱ · spec اوسدی و DriveSelection", en: "Chapter 11 · The OSD spec and DriveSelection"}
+    complaints:
+      - {who: "dc", fa: "دیتاسنتر: دیسک را درست جا انداختیم، چراغش سبز است.", en: "Datacenter: the disk is seated right, its light is green."}
+      - {who: "on-call", fa: "مدیر شیفت: osd.4 از دیروز destroyed است.", en: "Shift lead: osd.4 has been destroyed since yesterday."}
+    hints:
+      - fa: "ستون `REJECT REASONS` می‌گوید چرا دیسک پذیرفته نمی‌شود."
+        en: "The `REJECT REASONS` column says why the disk is refused."
+        ref: "11-deployment#sec-11-7-2"
+        ref_t: {fa: "فصل ۱۱ · spec اوسدی و DriveSelection", en: "Chapter 11 · The OSD spec and DriveSelection"}
+      - fa: "مراقب باش: سه دیسک شبیه‌اند؛ فقط یکی تازه است."
+        en: "Careful: three disks look alike; only one is new."
+        ref: "11-deployment#sec-11-4-3"
+        ref_t: {fa: "فصل ۱۱ · فیلترهای دستگاه", en: "Chapter 11 · Device filters"}
+      - fa: "`ceph orch device zap node2 /dev/sdd --force`."
+        en: "`ceph orch device zap node2 /dev/sdd --force`."
+        ref: "19-operations-maintenance#sec-19-3"
+        ref_t: {fa: "فصل ۱۹ · جایگزینی دیسک", en: "Chapter 19 · Replacing a disk"}
+    debrief:
+      fa: "zap برگشت‌ناپذیر است؛ پیش از زدن، مسیر دیسک را با `lsblk` و شماره‌سریال تطبیق بده. در cephadm، دیسک پاک بقیه‌ی کار را خودکار می‌کند."
+      en: "Zap cannot be undone; match the path with `lsblk` and the serial before running it. With cephadm, a clean disk does the rest automatically."
+
+  - id: 63
+    rank: 11
+    time: 780
+    record: 230
+    par: 3
+    host: node1
+    clock: "11:15"
+    cluster:
+      fsid: 85d2f7a1-6e3c-4b09-a4d7-1f8b0c2e9a46
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.24", osds: [6, 7]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 331
+      down_for: 1500
+    faults:
+      - {type: host_addr_changed, host: node4, old: 10.0.0.14, new: 10.0.0.24}
+    diagnose: ["ceph health detail", "ceph orch host ls"]
+    root_cause: ["ceph osd dump"]
+    fix: ["ceph orch host set-addr node4 10.0.0.24"]
+    traps:
+      - {cmd: "ceph orch host rm node4 --force", fa: "رد می‌شود چون روی آن دیمن اجرا است؛ بیرون کشیدنش با drain یک میزبان سالم با دو OSD را دور می‌اندازد.", en: "Refused while daemons run there; forcing it out with a drain would throw away a healthy host with two OSDs."}
+      - {cmd: "ceph orch host add node4 10.0.0.24", fa: "میزبان از قبل هست؛ خطا می‌دهد یا سردرگمی می‌سازد.", en: "The host already exists; errors or adds confusion."}
+    title:
+      fa: "میزبانی که خانه عوض کرد"
+      en: "A host that moved house"
+    story:
+      fa: "ساعت ۱۱:۱۵ است. تیم شبکه نشانی `node4` را در جابه‌جایی رک عوض کرده. OSDهایش سالم‌اند، ولی cephadm آن را گم کرده."
+      en: "It's 11:15. The network team changed `node4`'s address during a rack move. Its OSDs are fine, yet cephadm has lost it."
+    story_ref: {ref: "01-introduction-and-first-cluster#sec-01-7-4", fa: "فصل ۱ · افزودن میزبان‌ها", en: "Chapter 1 · Adding hosts"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: ارتقای هفته‌ی بعد با میزبان گم‌شده انجام نمی‌شود.", en: "Shift lead: next week's upgrade cannot run with a lost host."}
+      - {who: "network", fa: "شبکه: نشانی تازه را دیروز در تیکت نوشتیم.", en: "Network: we wrote the new address in the ticket yesterday."}
+    hints:
+      - fa: "نشانی در پیام با نشانی OSDها مقایسه کن."
+        en: "Compare the address in the message with the OSDs' address."
+        ref: "01-introduction-and-first-cluster#sec-01-7-4"
+        ref_t: {fa: "فصل ۱ · افزودن میزبان‌ها", en: "Chapter 1 · Adding hosts"}
+      - fa: "cephadm با SSH به نشانی ثبت‌شده‌ی میزبان وصل می‌شود."
+        en: "cephadm connects over SSH to the host's recorded address."
+        ref: "11-deployment#sec-11-4-1"
+        ref_t: {fa: "فصل ۱۱ · چرخه‌ی تطبیق", en: "Chapter 11 · The reconciliation loop"}
+      - fa: "`ceph orch host set-addr node4 10.0.0.24`."
+        en: "`ceph orch host set-addr node4 10.0.0.24`."
+        ref: "19-operations-maintenance#sec-19-4"
+        ref_t: {fa: "فصل ۱۹ · نگه‌داری و حذف میزبان", en: "Chapter 19 · Host maintenance and removal"}
+    debrief:
+      fa: "OSDها نشانی خود را با هر بار بالا آمدن اعلام می‌کنند، ولی cephadm نشانی میزبان را نگه می‌دارد. تغییر نشانی را در هر دو لایه اعمال کن."
+      en: "OSDs announce their address each time they start, but cephadm keeps the host address. Apply an address change in both layers."
+
+  - id: 64
+    rank: 11
+    time: 780
+    record: 230
+    par: 4
+    host: node1
+    clock: "22:10"
+    cluster:
+      fsid: 2f6c9e04-b18d-4a73-9e5c-6d0a3b7f1e82
+      version: "20.2.4"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 337
+      down_for: 300
+    faults:
+      - {type: upgrade_no_standby_mgr, want: "20.2.5"}
+      - {type: mgr_count, count: 1}
+    diagnose: ["ceph health detail", "ceph orch upgrade status", "ceph orch ls mgr"]
+    root_cause: ["ceph mgr stat"]
+    fix: ["ceph orch apply mgr 2", "ceph orch upgrade resume"]
+    traps:
+      - {cmd: "ceph orch upgrade stop", fa: "ارتقا را رها می‌کند؛ مشکل سر جایش می‌ماند.", en: "Abandons the upgrade; the problem stays."}
+      - {cmd: "ceph mgr fail", fa: "با MGR تنها، cephadm و داشبورد چند لحظه کاملاً قطع می‌شوند.", en: "With a single MGR, cephadm and the dashboard just drop out for a while."}
+    title:
+      fa: "ارتقایی که جانشین می‌خواهد"
+      en: "An upgrade that needs a successor"
+    story:
+      fa: "ساعت ۲۲:۱۰ است. ارتقا به 20.2.5 شروع شد و بلافاصله ایستاد. ماه پیش برای صرفه‌جویی، MGRها را به یکی کاهش داده‌اند."
+      en: "It's 22:10. The upgrade to 20.2.5 started and stopped right away. Last month the MGRs were cut to one to save resources."
+    story_ref: {ref: "19-operations-maintenance#sec-19-2", fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+    complaints:
+      - {who: "change", fa: "مدیریت تغییر: پنجره تا ساعت ۲۴ است.", en: "Change management: the window ends at midnight."}
+      - {who: "on-call", fa: "مدیر شیفت: چرا ارتقا اصلاً شروع نشد؟", en: "Shift lead: why did the upgrade not start at all?"}
+    hints:
+      - fa: "پیام می‌گوید چه چیزی کم است."
+        en: "The message says what is missing."
+        ref: "19-operations-maintenance#sec-19-2"
+        ref_t: {fa: "فصل ۱۹ · ارتقای نسخه", en: "Chapter 19 · Upgrading"}
+      - fa: "ترتیب ارتقای cephadm را ببین: اول MGRها."
+        en: "Read cephadm's upgrade order: MGRs first."
+        ref: "11-deployment#sec-11-8-3"
+        ref_t: {fa: "فصل ۱۱ · ارتقای مرحله‌ای: ترتیب daemonها", en: "Chapter 11 · Staged upgrades: the daemon order"}
+      - fa: "`ceph orch apply mgr 2` و `ceph orch upgrade resume`."
+        en: "`ceph orch apply mgr 2` and `ceph orch upgrade resume`."
+        ref: "07-cluster-operations#sec-07-4-3"
+        ref_t: {fa: "فصل ۷ · افزودن MON و MGR", en: "Chapter 7 · Adding MONs and MGRs"}
+    debrief:
+      fa: "دو MGR فقط برای دسترس‌پذیری نیست؛ ارتقای بی‌وقفه هم به آن وابسته است. حداقل‌های طراحی را برای صرفه‌جویی قربانی نکن."
+      en: "Two MGRs are not only for availability; rolling upgrades depend on them too. Do not trade design minimums for savings."
+
+  - id: 65
+    rank: 11
+    time: 780
+    record: 230
+    par: 5
+    host: node1
+    clock: "20:00"
+    cluster:
+      fsid: e08b3d61-4f2a-4c95-8b17-9a6d2e5c0f43
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 347
+      config:
+        - {who: osd, key: osd_mclock_profile, value: high_recovery_ops}
+    faults:
+      - {type: crush_tunables_old, profile: firefly}
+    diagnose: ["ceph health detail", "ceph osd crush show-tunables"]
+    root_cause: ["ceph features"]
+    fix: ["ceph features", "ceph config set osd osd_mclock_profile balanced", "ceph osd crush tunables optimal"]
+    traps:
+      - {cmd: "ceph osd crush tunables optimal", by_model: true, fa: "با mClock روی high_recovery_ops جابه‌جایی بزرگ داده I/O کلاینت‌ها را می‌گیرد؛ اول پروفایل را balanced کن.", en: "With mClock still on high_recovery_ops the large data move takes the clients' I/O; set the profile to balanced first."}
+      - {cmd: "ceph config set mon mon_warn_on_legacy_crush_tunables false", fa: "هشدار را خاموش می‌کند و فرصت پنجره را هدر می‌دهد.", en: "Silences the warning and wastes the window."}
+    title:
+      fa: "تنظیمات قدیمی CRUSH"
+      en: "Old CRUSH tunables"
+    story:
+      fa: "ساعت ۲۰:۰۰ است و پنجره‌ی نگه‌داری تا صبح باز است. این کلاستر هنوز با تنظیمات CRUSH سال ۲۰۱۶ کار می‌کند و هشدارش ماه‌هاست مانده."
+      en: "It's 20:00 and the maintenance window is open until morning. This cluster still runs 2016 CRUSH tunables and their warning has stayed for months."
+    story_ref: {ref: "08-under-the-hood#sec-08-4-2", fa: "فصل ۸ · هشدار non-optimal", en: "Chapter 8 · The non-optimal warning"}
+    complaints:
+      - {who: "on-call", fa: "مدیر شیفت: تا ۷ صبح باید جابه‌جایی تمام شده باشد.", en: "Shift lead: the movement must be done by 7 AM."}
+      - {who: "kernel", fa: "تیم مجازی‌سازی: کرنل‌های ما ۶.x هستند، مشکلی نیست؟", en: "Virtualisation: our kernels are 6.x, is that fine?"}
+    hints:
+      - fa: "پیش از تغییر tunables، `ceph features` را ببین تا کلاینت قدیمی قطع نشود."
+        en: "Before changing tunables, read `ceph features` so no old client is cut off."
+        ref: "08-under-the-hood#sec-08-4-2"
+        ref_t: {fa: "فصل ۸ · هشدار non-optimal", en: "Chapter 8 · The non-optimal warning"}
+      - fa: "تغییر tunables داده را جابه‌جا می‌کند؛ زمان‌بندی مهم است."
+        en: "Changing tunables moves data; timing matters."
+        ref: "08-under-the-hood#sec-08-4-1"
+        ref_t: {fa: "فصل ۸ · چرا tunable؟", en: "Chapter 8 · Why tunables?"}
+      - fa: "در پنجره‌ی شب `ceph osd crush tunables optimal`."
+        en: "In the night window, `ceph osd crush tunables optimal`."
+        ref: "07-cluster-operations#sec-07-10-3"
+        ref_t: {fa: "فصل ۷ · کنترل سرعت بازیابی و backfill", en: "Chapter 7 · Controlling recovery and backfill speed"}
+    debrief:
+      fa: "tunables قدیمی بی‌صدا هزینه دارند: توزیع ناهموار و جابه‌جایی اضافه. تغییرشان یک بار سنگین است، پس در پنجره و پس از بررسی کلاینت‌ها."
+      en: "Old tunables cost silently: uneven placement and extra movement. Changing them is a one-off heavy job, so do it in a window after checking clients."
+
+  - id: 66
+    rank: 11
+    time: 780
+    record: 230
+    par: 3
+    host: node1
+    clock: "17:00"
+    cluster:
+      fsid: 6a1d4f87-c3e9-4b52-9d06-8e7b2a0c5f19
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 4000
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 48210, app: cephfs}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 2210400, app: cephfs, stored_gib: 2150}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: rqhwze}
+        - {fs: cephfs, host: node2, id: tkpmva, standby: true}
+      subvolumes:
+        - {name: projects, quota: 2199023255552, used: 1900000000000, age_days: 240}
+        - {name: archive, quota: 0, used: 412000000000, age_days: 400}
+      seed: 349
+    faults:
+      - {type: cephfs_quota_full, subvolume: projects, quota: 2199023255552, approved: 4398046511104}
+    diagnose: ["ceph fs subvolume ls cephfs", "ceph fs subvolume info cephfs projects"]
+    root_cause: ["ceph df"]
+    fix: ["ceph fs subvolume resize cephfs projects 4398046511104"]
+    traps:
+      - {cmd: "ceph fs subvolume resize cephfs projects inf", fa: "سهمیه را کاملاً برمی‌دارد؛ مدیر فقط ۲ ترابایت تأیید کرده.", en: "Removes the quota completely; the manager approved only 2 TiB more."}
+      - {cmd: "ceph osd pool set-quota cephfs.cephfs.data max_bytes 0", fa: "لایه‌ی اشتباه؛ سهمیه روی پوشه است، نه pool.", en: "Wrong layer; the quota is on the folder, not the pool."}
+    title:
+      fa: "سهمیه‌ی پوشه‌ی پروژه‌ها"
+      en: "The projects folder quota"
+    story:
+      fa: "ساعت ۱۷:۰۰ است. تیم انیمیشن پیام «Disk quota exceeded» می‌گیرد، در حالی که کلاستر ترابایت‌ها جای خالی دارد. مدیرشان دو ترابایت دیگر را تأیید کرده."
+      en: "It's 17:00. The animation team gets 'Disk quota exceeded' while the cluster has terabytes free. Their manager approved two more terabytes."
+    story_ref: {ref: "06-cephfs#sec-06-7-4", fa: "فصل ۶ · quota", en: "Chapter 6 · Quotas"}
+    complaints:
+      - {who: "animation", fa: "انیمیشن: رندر امشب نمی‌تواند فریم‌ها را ذخیره کند.", en: "Animation: tonight's render cannot save frames."}
+      - {who: "manager", fa: "مدیر انیمیشن: دو ترابایت تأیید شد، نه بیشتر.", en: "Animation lead: two terabytes approved, no more."}
+    hints:
+      - fa: "خطا EDQUOT است، نه ENOSPC؛ سهمیه را ببین."
+        en: "The error is EDQUOT, not ENOSPC; look at quotas."
+        ref: "06-cephfs#sec-06-7-4"
+        ref_t: {fa: "فصل ۶ · quota", en: "Chapter 6 · Quotas"}
+      - fa: "سهمیه‌ی زیرحجم با `subvolume info` دیده می‌شود."
+        en: "A subvolume's quota shows in `subvolume info`."
+        ref: "06-cephfs#sec-06-7-1"
+        ref_t: {fa: "فصل ۶ · subvolume: واحد مدیریتی اشتراک‌ها", en: "Chapter 6 · Subvolume: the management unit of shares"}
+      - fa: "`ceph fs subvolume resize cephfs projects 4398046511104` (۴ TiB)."
+        en: "`ceph fs subvolume resize cephfs projects 4398046511104` (4 TiB)."
+        ref: "06-cephfs#sec-06-7-4"
+        ref_t: {fa: "فصل ۶ · quota", en: "Chapter 6 · Quotas"}
+    debrief:
+      fa: "سهمیه‌ی CephFS در کلاینت اجرا می‌شود و برای هر پوشه است. افزایش باید دقیقاً همان مقدار تأییدشده باشد، نه برداشتن کامل."
+      en: "CephFS quotas are enforced by clients and set per directory. An increase should be exactly what was approved, not a removal."
