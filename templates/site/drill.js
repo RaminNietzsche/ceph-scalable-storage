@@ -692,8 +692,8 @@
       if (left <= 1) this.trim = null;
     }
     if (this.sync && this.daemons.some(function (d) { return d.type === 'rgw' && d.state === 'running'; })) {
-      if (this.sync.meta) this.sync.meta = Math.max(0, this.sync.meta - (s % 3 === 0 ? 1 : 0));
-      if (this.sync.data) this.sync.data = Math.max(0, this.sync.data - 1);
+      if (this.sync.meta) this.sync.meta = Math.max(0, this.sync.meta - 1);
+      if (this.sync.data) this.sync.data = Math.max(0, this.sync.data - 4);
     }
     // scrubs: a few PGs at a time once they are due and the flags allow it
     var deepI = this.cfgNum('osd_deep_scrub_interval', 'osd'), minI = this.cfgNum('osd_scrub_min_interval', 'osd');
