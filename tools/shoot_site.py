@@ -452,6 +452,7 @@ RANK_FINALS = {
     8: (48, ['ceph health detail', 'ceph tell mds.cephfs:0 cache status', 'ceph config set mds mds_cache_memory_limit 4294967296'], 'cache'),
     9: (54, ['rbd mirror image status rbd/db01', 'rbd mirror snapshot schedule add --pool rbd 15m', 'rbd mirror image snapshot rbd/db01'], 'snapshot'),
     10: (60, ['radosgw-admin sync status', 'ceph orch ps --daemon-type rgw', 'ceph orch start rgw.zone-b'], 'sync'),
+    11: (66, ['ceph fs subvolume info cephfs projects', 'ceph df', 'ceph fs subvolume resize cephfs projects 4398046511104'], 'quota'),
 }
 
 
