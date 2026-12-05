@@ -148,6 +148,8 @@ strings:
     lost_pg_recreated: "PG خالی از نو ساخته شد؛ داده‌ای که روی OSD بود دیگر به آن برنمی‌گردد."
     lost_only_copy_lost: "تنها نسخه‌ی داده از دست‌رفته اعلام شد."
     lost_writes_lost: "نوشته‌هایی که فقط آن OSD داشت برای همیشه کنار گذاشته شد."
+    lost_live_demoted: "تصویر زنده‌ی سایت دوم را demote کردی؛ حالا هیچ سایتی primary نیست و داده‌های بعد از قطعی در خطرند."
+    lost_journal_reset: "ژورنال MDS را پاک کردی؛ هر تغییری که هنوز در ژورنال بود از دست رفت."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -246,6 +248,8 @@ strings:
     lost_pg_recreated: "The PG was recreated empty; the data that was on the OSD will never come back to it."
     lost_only_copy_lost: "The only copy of the data was declared lost."
     lost_writes_lost: "Writes that only that OSD held were thrown away for good."
+    lost_live_demoted: "You demoted the live image on the second site; no site is primary now and the writes since the outage are at risk."
+    lost_journal_reset: "You reset the MDS journal; every change still in it is gone."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -462,6 +466,21 @@ practice:
   mon_addr_changed:
     fa: {n: "MON با نشانی تازه", d: "نشانی میزبان عوض شده و monmap هنوز نشانی قدیم را دارد."}
     en: {n: "MON with a new address", d: "The host has a new address and the monmap still has the old one."}
+  osd_dead:
+    fa: {n: "دیسک مرده", d: "دیسک زیر یک OSD دیگر دیده نمی‌شود و OSD بالا نمی‌آید."}
+    en: {n: "Dead disk", d: "The disk under an OSD is gone and the OSD will not start."}
+  cephx_ticket_expired:
+    fa: {n: "بلیت‌های باطل", d: "ساعت یک میزبان آن‌قدر جلو است که cephx بلیت‌هایش را نمی‌پذیرد."}
+    en: {n: "Void tickets", d: "A host clock is so far ahead that cephx rejects its tickets."}
+  firewall_block:
+    fa: {n: "دیوار نیمه‌باز", d: "دیوار آتش میزبان تازه درگاه‌های MON را باز گذاشته و درگاه‌های OSD را نه."}
+    en: {n: "Half-open wall", d: "The new host's firewall lets the MON ports through but not the OSD ports."}
+  rbd_split_brain:
+    fa: {n: "دو primary", d: "هر دو سایت فکر می‌کنند صاحب اصلی یک تصویرند."}
+    en: {n: "Two primaries", d: "Both sites think they own the same image."}
+  mds_damaged:
+    fa: {n: "رتبه‌ی آسیب‌دیده", d: "MDS نتوانست فراداده‌ی یک رتبه را بخواند و آن را damaged کرد."}
+    en: {n: "Damaged rank", d: "The MDS could not read the metadata of a rank and marked it damaged."}
 
 levels:
   - id: 1
@@ -4631,3 +4650,345 @@ levels:
     debrief:
       fa: "OSDها نشانی را با هر بار شروع اعلام می‌کنند ولی MONها نه. جابه‌جایی نشانی MONها را یکی‌یکی انجام بده تا quorum هیچ‌وقت در خطر نیفتد."
       en: "OSDs announce their address at every start but MONs do not. Move MON addresses one at a time so quorum is never at risk."
+
+  - id: 73
+    rank: 13
+    time: 900
+    record: 270
+    par: 4
+    host: node1
+    clock: "03:30"
+    cluster:
+      fsid: 1d8c4e72-a93b-4f05-b6e1-7c2f0a5d9e38
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 389
+      down_for: 480
+    faults:
+      - {type: osd_dead, osd: 4, inn: true}
+      - {type: object_unfound, pg: "2.9", osd: 4}
+    diagnose: ["ceph pg 2.9 list_unfound", "ceph pg 2.9 query", "ceph osd tree"]
+    root_cause: ["ceph orch ps", "ssh node3 dmesg"]
+    fix: ["ceph osd lost 4 --yes-i-really-mean-it", "ceph pg 2.9 mark_unfound_lost revert", "ceph orch osd rm 4 --replace"]
+    traps:
+      - {cmd: "ceph pg 2.9 mark_unfound_lost delete", fa: "نسخه‌ی قدیمی قابل استفاده را هم دور می‌ریزد؛ بلوک کاملاً خالی می‌شود.", en: "Throws away the usable older version too; the block becomes empty."}
+      - {cmd: "ceph osd force-create-pg 2.9 --yes-i-really-mean-it", fa: "کل PG را خالی می‌کند، نه فقط دو شیء.", en: "Empties the whole PG, not just two objects."}
+    title:
+      fa: "گم‌شده‌هایی که برنمی‌گردند"
+      en: "Missing objects that will not return"
+    story:
+      fa: "ساعت ۰۳:۳۰ بامداد است، سروان. این بار دیسک `osd.4` واقعاً مرده و تیم دیتاسنتر تأیید کرده. دو شیء unfound مانده و یک ماشین مجازی روی آن‌ها گیر کرده."
+      en: "It's 03:30 AM, Captain. This time `osd.4`'s disk is truly dead and the datacenter confirmed it. Two objects are unfound and a VM hangs on them."
+    story_ref: {ref: "17-troubleshooting#sec-17-11", fa: "فصل ۱۷ · اشیای unfound و ابزارهای خطرناک", en: "Chapter 17 · Unfound objects and dangerous tools"}
+    complaints:
+      - {who: "dba", fa: "DBA: پایگاه داده روی خواندن دو بلوک گیر کرده.", en: "DBA: the database hangs reading two blocks."}
+      - {who: "dc", fa: "دیتاسنتر: دیسک osd.4 دیگر شناسایی نمی‌شود؛ قطعی است.", en: "Datacenter: osd.4's disk is no longer detected; it is final."}
+    hints:
+      - fa: "اول مطمئن شو هیچ OSD دیگری در `might_have_unfound` نمانده."
+        en: "First make sure no other OSD is left in `might_have_unfound`."
+        ref: "17-troubleshooting#sec-17-11"
+        ref_t: {fa: "فصل ۱۷ · اشیای unfound و ابزارهای خطرناک", en: "Chapter 17 · Unfound objects and dangerous tools"}
+      - fa: "تا وقتی `osd.4` از دست رفته اعلام نشود، PG همچنان منتظر آن است."
+        en: "Until `osd.4` is declared lost, the PG keeps waiting for it."
+        ref: "17-troubleshooting#sec-17-6-2"
+        ref_t: {fa: "فصل ۱۷ · prior set و up_thru: چرا PG «down» می‌شود", en: "Chapter 17 · The prior set and up_thru: why a PG goes \"down\""}
+      - fa: "`ceph osd lost 4` و سپس `mark_unfound_lost revert` تا نسخه‌ی قبلی برگردد."
+        en: "`ceph osd lost 4`, then `mark_unfound_lost revert` to go back to the previous version."
+        ref: "35-spec-rados-log-intervals-recovery#sec-35-4"
+        ref_t: {fa: "فصل ۳۵ · ادغام log", en: "Chapter 35 · Merging logs"}
+    debrief:
+      fa: "revert برای pool تکراری، نسخه‌ی قبلی شیء را برمی‌گرداند؛ چند ثانیه نوشتن از دست رفته، نه کل بلوک. پس از آن، برنامه باید یکپارچگی خودش را بررسی کند."
+      en: "For a replicated pool, revert rolls the object back to its previous version; a few seconds of writes are lost, not the whole block. The application must then check its own consistency."
+
+  - id: 74
+    rank: 13
+    time: 900
+    record: 270
+    par: 3
+    host: node1
+    clock: "02:00"
+    cluster:
+      fsid: 8a3f6b19-2c7d-4e80-9f15-d4b0e7a2c6f3
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 397
+      down_for: 540
+    faults:
+      - {type: pg_down_peering_blocked, pg: "2.a", osd: 4, acked: true}
+      - {type: osd_dead, osd: 4, inn: true}
+    diagnose: ["ceph pg 2.a query", "ceph osd tree", "ceph osd dump"]
+    root_cause: ["ssh node3 lsblk"]
+    fix: ["ceph osd lost 4 --yes-i-really-mean-it", "ceph orch osd rm 4 --replace"]
+    traps:
+      - {cmd: "ceph osd force-create-pg 2.a --yes-i-really-mean-it", fa: "داده‌ی سالم روی osd.1 و osd.3 را دور می‌ریزد.", en: "Throws away the good data on osd.1 and osd.3."}
+      - {cmd: "ceph osd pool set rbd min_size 1", fa: "peering مشکل است نه min_size.", en: "Peering is the problem, not min_size."}
+    title:
+      fa: "PG منتظر یک مرده"
+      en: "A PG waiting on the dead"
+    story:
+      fa: "ساعت ۰۲:۰۰ بامداد است. شبیه مرحله‌ی ۵۷، ولی این بار `osd.4` با دیسک سوخته برنمی‌گردد. باید تصمیم بگیری PG را چطور آزاد کنی بدون اینکه داده‌ای از دست برود."
+      en: "It's 02:00 AM. Like level 57, but this time `osd.4` with its burnt disk will not return. Decide how to free the PG without losing data."
+    story_ref: {ref: "17-troubleshooting#sec-17-6-2", fa: "فصل ۱۷ · prior set و up_thru: چرا PG «down» می‌شود", en: "Chapter 17 · The prior set and up_thru: why a PG goes \"down\""}
+    complaints:
+      - {who: "erp", fa: "ERP: سرور حسابداری کاملاً قفل است.", en: "ERP: the accounting server is fully frozen."}
+      - {who: "on-call", fa: "مدیر شیفت: `osd lost` امن است؟", en: "Shift lead: is `osd lost` safe?"}
+    hints:
+      - fa: "مطمئن شو `osd.4` واقعاً برنمی‌گردد (دیسک، کنترلر)."
+        en: "Make sure `osd.4` truly cannot return (disk, controller)."
+        ref: "17-troubleshooting#sec-17-6-2"
+        ref_t: {fa: "فصل ۱۷ · prior set و up_thru: چرا PG «down» می‌شود", en: "Chapter 17 · The prior set and up_thru: why a PG goes \"down\""}
+      - fa: "`ceph osd lost` به PG می‌گوید دیگر منتظر آن OSD نباشد."
+        en: "`ceph osd lost` tells the PG to stop waiting for that OSD."
+        ref: "35-spec-rados-log-intervals-recovery#sec-35-3"
+        ref_t: {fa: "فصل ۳۵ · past intervals و prior set", en: "Chapter 35 · Past intervals and the prior set"}
+      - fa: "`ceph osd lost 4 --yes-i-really-mean-it`."
+        en: "`ceph osd lost 4 --yes-i-really-mean-it`."
+        ref: "17-troubleshooting#sec-17-11"
+        ref_t: {fa: "فصل ۱۷ · اشیای unfound و ابزارهای خطرناک", en: "Chapter 17 · Unfound objects and dangerous tools"}
+    debrief:
+      fa: "`osd lost` خطرناک است فقط وقتی آن OSD نوشتن تأییدشده‌ای داشته باشد. اینجا با دو نسخه‌ی کامل روی OSDهای زنده، امن بود. همیشه پیش از آن `pg query` را بخوان."
+      en: "`osd lost` is dangerous only if that OSD holds acknowledged writes. Here, with two full copies on live OSDs, it was safe. Always read `pg query` first."
+
+  - id: 75
+    rank: 13
+    time: 900
+    record: 270
+    par: 8
+    host: node1
+    clock: "10:10"
+    cluster:
+      fsid: f4e27a90-6b1c-4d38-85e9-0a3c7d1b5f62
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 401
+      down_for: 600
+    faults:
+      - {type: cephx_ticket_expired, host: node2}
+      - {type: clock_skew, host: node2, seconds: 4321.8, bad_source: ntp-old.lab, good_source: ntp1.lab}
+    diagnose: ["ceph health detail", "ceph time-sync-status", "ssh node2 chronyc sources"]
+    root_cause: ["ssh node2 timedatectl", "ssh node2 cat /etc/chrony.conf"]
+    fix: ["ssh node2 sudo sed -i 's/^server .*/server ntp1.lab iburst/' /etc/chrony.conf", "ssh node2 sudo systemctl restart chronyd", "ceph orch daemon restart osd.2", "ceph orch daemon restart osd.3"]
+    traps:
+      - {cmd: "ceph auth caps osd.2 mon 'allow profile osd' mgr 'allow profile osd' osd 'allow *'", fa: "کلید و قابلیت‌های OSD سالم‌اند؛ دست زدن به آن‌ها چیزی را درست نمی‌کند و ممکن است OSD را برای همیشه بیرون نگه دارد.", en: "The OSD's key and caps are fine; touching them fixes nothing and may lock the OSD out for good."}
+      - {cmd: "ceph config set global auth_service_ticket_ttl 86400", fa: "عمر بلیت را برای همه زیاد می‌کند؛ امنیت کمتر و حل نمی‌شود.", en: "Raises ticket lifetime for everyone; less security and no fix."}
+    title:
+      fa: "ساعتی که بلیت‌ها را باطل کرد"
+      en: "A clock that voided the tickets"
+    story:
+      fa: "ساعت ۱۰:۱۰ است. پس از تغییر سرور NTP در `node2`، MON و OSDهای آن یکی‌یکی رفته‌اند و دوباره بالا نمی‌آیند. لاگ‌ها پر از خطای احراز هویت است."
+      en: "It's 10:10. After `node2`'s NTP server was changed, its MON and OSDs left one by one and will not come back. The logs are full of auth errors."
+    story_ref: {ref: "08-under-the-hood#sec-08-6-4", fa: "فصل ۸ · cephx: بلیت‌ها و کلیدهای چرخشی", en: "Chapter 8 · cephx: tickets and rotating keys"}
+    complaints:
+      - {who: "web-app", fa: "وب: تأخیرها دوباره بالا رفته.", en: "Web: latency went up again."}
+      - {who: "sysadmin", fa: "تیم سیستم: ما فقط سرور NTP را عوض کردیم.", en: "Sysadmins: we only changed the NTP server."}
+    hints:
+      - fa: "skew چهار هزار ثانیه است، نه نیم ثانیه. احراز هویت به ساعت وابسته است."
+        en: "The skew is four thousand seconds, not half a second. Auth depends on time."
+        ref: "08-under-the-hood#sec-08-6-4"
+        ref_t: {fa: "فصل ۸ · cephx: بلیت‌ها و کلیدهای چرخشی", en: "Chapter 8 · cephx: tickets and rotating keys"}
+      - fa: "`chronyc sources` روی node2 می‌گوید ساعت را از کجا می‌گیرد."
+        en: "`chronyc sources` on node2 says where the time comes from."
+        ref: "05-rgw-multisite#sec-05-3-1"
+        ref_t: {fa: "فصل ۵ · شبکه و زمان", en: "Chapter 5 · Network and time"}
+      - fa: "منبع NTP را درست کن، `makestep` بزن و daemonهای node2 را ری‌استارت کن."
+        en: "Fix the NTP source, run `makestep` and restart node2's daemons."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    debrief:
+      fa: "cephx با کلیدهای چرخشی کار می‌کند که عمر کوتاه دارند؛ ساعت غلط آن‌ها را باطل می‌کند. پایش منبع NTP به اندازه‌ی پایش خود Ceph مهم است."
+      en: "cephx relies on short-lived rotating keys; a wrong clock voids them. Monitoring the NTP source matters as much as monitoring Ceph."
+
+  - id: 76
+    rank: 13
+    time: 900
+    record: 270
+    par: 4
+    host: node1
+    clock: "15:20"
+    cluster:
+      fsid: 3c9b5e04-7f2a-4d61-a8c3-e5f1b0d7924a
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 2400, app: rbd, stored_gib: 20}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 409
+      down_for: 420
+    faults:
+      - {type: firewall_block, host: node4, ports: "6800-7300"}
+    diagnose: ["ceph -s", "ceph pg dump_stuck", "ceph log last 50", "ssh node4 firewall-cmd --list-services"]
+    root_cause: ["ssh node1 nc -zv 10.0.0.14 6806"]
+    fix: ["ssh node4 sudo firewall-cmd --permanent --add-service=ceph", "ssh node4 sudo firewall-cmd --reload"]
+    traps:
+      - {cmd: "ceph osd out 6 7", fa: "OSDها بیرون می‌روند ولی دیواره‌ی آتش می‌ماند؛ بار بعد همین است.", en: "The OSDs go out but the firewall stays; same story next time."}
+      - {cmd: "ssh node4 sudo systemctl disable --now firewalld", fa: "خاموش کردن کامل دیوار آتش مشکل را پنهان می‌کند و میزبان را بی‌دفاع می‌گذارد؛ سرویس ceph را باز کن.", en: "Turning the firewall off hides the problem and leaves the host open; open the ceph service instead."}
+    title:
+      fa: "دیواری که فقط نیمی را راه داد"
+      en: "A wall that let only half through"
+    story:
+      fa: "ساعت ۱۵:۲۰ است. `node4` با تصویر سیستم‌عامل تازه‌ی شرکت نصب شده. OSDهایش به MON وصل می‌شوند و up می‌شوند، ولی PGها در peering گیر کرده‌اند و slow ops بالا رفته."
+      en: "It's 15:20. `node4` was installed from the company's new OS image. Its OSDs reach the MONs and get marked up, yet PGs hang in peering and slow ops climb."
+    story_ref: {ref: "07-cluster-operations#sec-07-9-1", fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+    complaints:
+      - {who: "dba", fa: "DBA: نوشتن‌ها ثانیه‌ها منتظر می‌مانند.", en: "DBA: writes wait for seconds."}
+      - {who: "security", fa: "امنیت: firewalld باید روشن بماند.", en: "Security: firewalld must stay on."}
+    hints:
+      - fa: "`no reply from ... osd.6`: OSD زنده است ولی دسترسی‌پذیر نیست."
+        en: "`no reply from ... osd.6`: the OSD is alive but unreachable."
+        ref: "07-cluster-operations#sec-07-9-1"
+        ref_t: {fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+      - fa: "MON روی ۳۳۰۰/۶۷۸۹ است؛ OSDها بازه‌ی ۶۸۰۰ تا ۷۳۰۰ را لازم دارند."
+        en: "MONs use 3300/6789; OSDs need the 6800-7300 range."
+        ref: "01-introduction-and-first-cluster#sec-01-6-2"
+        ref_t: {fa: "فصل ۱ · آماده‌سازی ماشین‌ها", en: "Chapter 1 · Preparing the machines"}
+      - fa: "سرویس `ceph` را در firewalld اضافه کن و reload بزن."
+        en: "Add the `ceph` service in firewalld and reload."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+    debrief:
+      fa: "OSD up است وقتی با MON حرف بزند، ولی کار وقتی پیش می‌رود که با هم‌تاهایش هم حرف بزند. تصویر سیستم‌عامل استاندارد باید قاعده‌های دیواره‌ی آتش Ceph را داشته باشد."
+      en: "An OSD is up when it talks to the MON, but work only moves when it also talks to its peers. The standard OS image must carry Ceph's firewall rules."
+
+  - id: 77
+    rank: 13
+    time: 900
+    record: 270
+    par: 4
+    host: node1
+    clock: "11:00"
+    cluster:
+      fsid: 6e0d2b85-4a1f-4c97-b3e6-8f5a9c0d1e27
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [db01, web01]
+      rbd_mirror: {host: node3, id: lqxdzt, site: site-a, peer: site-b, images: [db01], mode: snapshot, primary: true}
+      seed: 419
+      down_for: 5400
+    faults:
+      - {type: rbd_split_brain, image: db01, live_site: site-b}
+    diagnose: ["rbd mirror image status rbd/db01", "rbd --cluster site-b mirror image status rbd/db01"]
+    root_cause: ["rbd mirror pool status rbd --verbose"]
+    fix: ["rbd mirror image demote rbd/db01", "rbd mirror image resync rbd/db01"]
+    traps:
+      - {cmd: "rbd --cluster site-b mirror image demote rbd/db01", fa: "تصویری را demote می‌کنی که از دیشب داده‌ی تازه دارد؛ داده‌ی امروز از دست می‌رود.", en: "Demotes the image that holds since-last-night data; today's data is lost."}
+      - {cmd: "rbd mirror image resync rbd/db01", by_model: true, fa: "رد می‌شود: تصویر این سایت هنوز primary است و از خودش resync نمی‌شود؛ اول demote.", en: "Refused: the image on this site is still primary and cannot resync from itself; demote it first."}
+    title:
+      fa: "دو اصلی، یک تصویر"
+      en: "Two primaries, one image"
+    story:
+      fa: "ساعت ۱۱:۰۰ است. دیشب site-a قطع شد و تیم DR تصویر `db01` را در site-b به‌زور primary کرد. حالا site-a برگشته و هر دو سایت خودشان را primary می‌دانند."
+      en: "It's 11:00. Last night site-a went down and the DR team force-promoted `db01` on site-b. Now site-a is back and both sites think they are primary."
+    story_ref: {ref: "02-block-device-rbd#sec-02-9-3", fa: "فصل ۲ · failover اجباری", en: "Chapter 2 · Forced failover"}
+    complaints:
+      - {who: "dba", fa: "DBA: از دیشب روی site-b کار کرده‌ایم؛ آن داده‌ها نباید بروند.", en: "DBA: we worked on site-b since last night; that data must not be lost."}
+      - {who: "dr", fa: "DR: کی می‌توانیم به site-a برگردیم؟", en: "DR: when can we fail back to site-a?"}
+    hints:
+      - fa: "کدام سایت داده‌ی تازه‌تر دارد؟ همان باید primary بماند."
+        en: "Which site has the newer data? That one stays primary."
+        ref: "02-block-device-rbd#sec-02-9-3"
+        ref_t: {fa: "فصل ۲ · failover اجباری", en: "Chapter 2 · Forced failover"}
+      - fa: "طرف قدیمی را demote کن و از طرف درست resync بگیر."
+        en: "Demote the stale side and resync it from the right one."
+        ref: "18-disaster-recovery#sec-18-4-4"
+        ref_t: {fa: "فصل ۱۸ · failover و failback", en: "Chapter 18 · Failover and failback"}
+      - fa: "در site-a: `rbd mirror image demote rbd/db01` و `rbd mirror image resync rbd/db01`."
+        en: "On site-a: `rbd mirror image demote rbd/db01` and `rbd mirror image resync rbd/db01`."
+        ref: "02-block-device-rbd#sec-02-9-4"
+        ref_t: {fa: "فصل ۲ · failback", en: "Chapter 2 · Failback"}
+    debrief:
+      fa: "promote اجباری همیشه با یک demote و resync در طرف دیگر کامل می‌شود. برگشت به site-a بعداً یک switchover برنامه‌ریزی‌شده است: demote در b، promote در a."
+      en: "A forced promote is always completed by a demote and resync on the other side. Going back to site-a later is a planned switchover: demote on b, promote on a."
+
+  - id: 78
+    rank: 13
+    time: 900
+    record: 270
+    par: 5
+    host: node1
+    clock: "07:15"
+    cluster:
+      fsid: b2a7e1c6-0d94-4f3b-9e58-c1f6d3a0b74e
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+        - {id: 7, name: cephfs.cephfs.meta, pgs: 8, size: 3, min_size: 2, objects: 320, app: cephfs}
+        - {id: 8, name: cephfs.cephfs.data, pgs: 16, size: 3, min_size: 2, objects: 51200, app: cephfs, stored_gib: 40}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: wqzmhd}
+        - {fs: cephfs, host: node2, id: rkvalp, standby: true}
+      seed: 421
+      down_for: 900
+    faults:
+      - {type: mds_damaged, fs: cephfs, rank: 0}
+      - {type: pg_inconsistent, pg: "7.3", osd: 3, error: read_error, obj: "200.00000000"}
+    diagnose: ["ceph health detail", "ceph fs status", "rados list-inconsistent-obj 7.3"]
+    root_cause: ["ceph log last 50"]
+    fix: ["ceph pg repair 7.3", "ceph mds repaired cephfs:0"]
+    traps:
+      - {cmd: "cephfs-journal-tool --rank=cephfs:0 journal reset", fa: "journal را دور می‌ریزد در حالی که با تعمیر PG سالم می‌شود.", en: "Throws the journal away although a PG repair heals it."}
+      - {cmd: "ceph mds repaired cephfs:0", by_model: true, fa: "تا شیء خراب در pg 7.3 ترمیم نشود، MDS دوباره همان را می‌خواند و باز damaged می‌شود.", en: "Until the bad object in pg 7.3 is repaired, the MDS reads it again and is damaged again."}
+    title:
+      fa: "رتبه‌ی آسیب‌دیده"
+      en: "A damaged rank"
+    story:
+      fa: "ساعت ۰۷:۱۵ صبح است. CephFS پایین است و هیچ MDSی rank 0 را نمی‌گیرد. MDS پیش از رفتن گفته متادیتا را نمی‌تواند بخواند."
+      en: "It's 07:15 AM. CephFS is down and no MDS takes rank 0. Before leaving, the MDS said it could not read metadata."
+    story_ref: {ref: "06-cephfs#sec-06-9-3", fa: "فصل ۶ · خرابی فراداده", en: "Chapter 6 · Metadata damage"}
+    complaints:
+      - {who: "design", fa: "طراحی: هیچ پوشه‌ای باز نمی‌شود.", en: "Design: no folder opens."}
+      - {who: "on-call", fa: "مدیر شیفت: آیا فایل‌ها از دست رفته‌اند؟", en: "Shift lead: are files lost?"}
+    hints:
+      - fa: "دو هشدار ERR هم‌زمان: آیا یکی علت دیگری است؟"
+        en: "Two ERR warnings at once: is one the cause of the other?"
+        ref: "06-cephfs#sec-06-9-3"
+        ref_t: {fa: "فصل ۶ · خرابی فراداده", en: "Chapter 6 · Metadata damage"}
+      - fa: "شیء `200.*` بخشی از journal rank 0 است."
+        en: "Object `200.*` is part of rank 0's journal."
+        ref: "06-cephfs#sec-06-5-2"
+        ref_t: {fa: "فصل ۶ · journal، segment و dirfrag", en: "Chapter 6 · Journal, segments and dirfrags"}
+      - fa: "اول PG را تعمیر کن، بعد `ceph mds repaired cephfs:0` و یک scrub."
+        en: "Repair the PG first, then `ceph mds repaired cephfs:0` and a scrub."
+        ref: "17-troubleshooting#sec-17-10"
+        ref_t: {fa: "فصل ۱۷ · scrub و ناسازگاری", en: "Chapter 17 · Scrub and inconsistency"}
+    debrief:
+      fa: "MDS آسیب را از RADOS به ارث می‌برد. ابزارهای خطرناک CephFS آخرین چاره‌اند؛ اول لایه‌ی زیرین را سالم کن."
+      en: "The MDS inherited the damage from RADOS. The dangerous CephFS tools are a last resort; heal the layer below first."
