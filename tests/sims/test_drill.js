@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 102, 'a hundred and two levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 108, 'a hundred and eight levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -804,6 +804,43 @@ r = play(LV(102));
 ok(/bluefs enospc/.test(r.exec('ssh node3 cephadm logs --name osd.4').out) && /<40\.00g/.test(r.exec('ssh node3 vgs').out) && r.cluster.crashes.filter((c) => !c.archived).length === 3, 'level 102: osd.4 aborts on BlueFS ENOSPC, 40 GiB free in its VG');
 r.exec('ceph orch daemon start osd.4'); until(r, 0, 20);
 ok(!r.cluster.osds[4].up, 'level 102: starting it without more room crashes again');
+
+// scenarios 103-108 (rank 18)
+const OT = 'ssh node2 sudo cephadm shell --name ';
+r = play(LV(103));
+ok(/pg 2\.1f is incomplete/.test(r.exec('ceph health detail').out) && /"state": "incomplete"/.test(r.exec('ceph pg 2.1f query').out) && /Corruption: truncated record body/.test(r.exec('ssh node2 cephadm logs --name osd.3').out), 'level 103: pg 2.1f incomplete, osd.3 aborts on a torn WAL');
+ok(/Resource temporarily unavailable/.test(r.exec(OT + 'osd.2 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-2 --op import --file /var/log/ceph/x').out), 'level 103: a running OSD cannot be imported into');
+r = play(LV(103)); r.exec('ceph osd set noout'); r.exec(OT + 'osd.3 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-3 --pgid 2.1f --op export --file /var/log/ceph/pg2.1f.export');
+r.exec('ssh node2 sudo cephadm unit --name osd.2 stop'); r.exec(OT + 'osd.2 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-2 --op import --file /var/log/ceph/pg2.1f.export');
+ok(/incomplete/.test(r.exec('ceph pg ls incomplete').out + r.exec('ceph health detail').out), 'level 103: the import alone does not peer the PG while osd.2 is stopped');
+r.exec('ssh node2 sudo cephadm unit --name osd.2 start'); until(r, 0, 20);
+ok(!/incomplete/.test(r.exec('ceph health detail').out) && r.wrong === 0, 'level 103: osd.2 boots with the copy and the PG peers');
+r = play(LV(103)); r.exec('ceph osd lost 3 --yes-i-really-mean-it'); r.tick(1);
+ok(r.failed === 'writes_lost' || r.wrong === 1, 'level 103: marking the readable OSD lost throws the newest writes away');
+r = play(LV(104));
+ok(/3 pgs incomplete/.test(r.exec('ceph health detail').out) && (r.exec('ceph pg 11.5 query').out.match(/2147483647/g) || []).length === 3 && /k=4\nm=2/.test(r.exec('ceph osd erasure-code-profile get scratch-profile').out), 'level 104: three PGs with three of six shards');
+r.exec('ceph osd force-create-pg 11.5 --yes-i-really-mean-it');
+eq(r.wrong, 1, 'level 104: recreating a PG before the dead OSDs are declared lost is wrong');
+r = play(LV(104)); ['4', '9', '15'].forEach((n) => r.exec(`ceph osd lost ${n} --yes-i-really-mean-it`)); r.exec('ceph osd force-create-pg 11.5 --yes-i-really-mean-it'); r.tick(1);
+ok(!r.failed && r.cluster.pool('scratch').objects < 960 && /2 pgs incomplete/.test(r.exec('ceph health detail').out), 'level 104: an accepted loss empties one PG without ending the run');
+r = play(LV(105));
+ok(/RADOS timed out/.test(r.exec('ceph -s').out) && /"state": "probing"/.test(r.exec('ssh node1 cephadm shell --name mon.node1 -- ceph daemon mon.node1 mon_status').out) && /Stopped Ceph mon\.tb1/.test(r.exec('ssh tb1 cephadm logs --name mon.tb1').out), 'level 105: dc2 dark, the tiebreaker stopped, no quorum');
+r.exec('ssh tb1 sudo cephadm unit --name mon.tb1 start'); until(r, 0, 10);
+ok(/DEGRADED_STRETCH_MODE/.test(r.exec('ceph health detail').out) && /quorum node1,node2,tb1/.test(r.exec('ceph -s').out) && /tiebreaker_mon tb1/.test(r.exec('ceph mon dump').out) && !r.done, 'level 105: quorum with the tiebreaker, degraded stretch mode until dc2 returns');
+r = play(LV(106));
+ok(/"reshard_status": "in-progress"/.test(r.exec('radosgw-admin reshard status --bucket logs').out) && /"num_shards": 101/.test(r.exec('radosgw-admin bucket stats --bucket logs').out) && /undergoing resharding/.test(r.exec('radosgw-admin bucket reshard --bucket logs --num-shards 211').out), 'level 106: the reshard is stuck in progress at 101 shards');
+r = play(LV(106)); r.exec('radosgw-admin reshard cancel --bucket logs');
+ok(/run bucket check --fix first/.test(r.exec('radosgw-admin bucket reshard --bucket logs --num-shards 211').out), 'level 106: the index is checked before a new reshard');
+r = play(LV(107));
+ok(/PG_SLOW_SNAP_TRIMMING/.test(r.exec('ceph health detail').out) && /nosnaptrim/.test(r.exec('ceph osd dump').out) && /snaptrim_wait/.test(r.exec('ceph pg ls snaptrim_wait').out), 'level 107: the trim queue waits behind nosnaptrim');
+r.exec('ceph osd unset nosnaptrim'); until(r, 0, 60);
+ok(r.cluster.strim.q > 30000, 'level 107: with a sleep of 30 the queue barely moves');
+r = play(LV(107)); r.exec('ceph osd unset nosnaptrim'); r.exec('ceph config set osd osd_snap_trim_sleep 0'); r.tick(1);
+ok(/SLOW_OPS/.test(r.exec('ceph health detail').out) && r.wrong === 1, 'level 107: a sleep of 0 hurts the clients');
+r = play(LV(108));
+ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && /DAMAGED\nObjects missing:\n  0x2a3\n  0x2a4/.test(r.exec('cephfs-journal-tool --rank=cephfs:0 journal inspect').out), 'level 108: rank 0 damaged, two journal objects missing');
+r.exec('ceph mds repaired cephfs:0'); until(r, 0, 20);
+ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && r.wrong === 1, 'level 108: mds repaired before the journal reset fails replay again');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
