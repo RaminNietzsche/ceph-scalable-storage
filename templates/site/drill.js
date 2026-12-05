@@ -4627,7 +4627,7 @@
     if (a[0] === 'ceph') {
       var an = a[2] || '';
       if (!d || d.name !== an || d.state !== 'running') return { out: 'admin_socket: exception getting command descriptions: [Errno 2] No such file or directory', cls: 'read' };
-      var q = this.quorum(), inq = q.indexOf(d.host) >= 0;
+      var q = this.noQuorum() ? [] : this.quorum(), inq = q.indexOf(d.host) >= 0;
       return { out: json({ name: d.host, rank: this.monmap.indexOf(d.host), state: !inq ? 'probing' : q[0] === d.host ? 'leader' : 'peon', election_epoch: 40 + this.epoch % 7, quorum: inq ? q.map(function (x) { return self.monmap.indexOf(x); }) : [], features: { required_con: '2449958747317026820', quorum_con: inq ? '4540138322906710015' : '0' },
         outside_quorum: inq ? [] : [d.host], extra_probe_peers: [], sync_provider: [], monmap: { epoch: this.monEpoch || 3, fsid: this.fsid, min_mon_release_name: 'tentacle', mons: this.monmap.map(function (x, i) { return { rank: i, name: x, public_addrs: { addrvec: [{ type: 'v2', addr: self.host(x).addr + ':3300', nonce: 0 }, { type: 'v1', addr: self.host(x).addr + ':6789', nonce: 0 }] }, priority: 0, weight: 0 }; }) } }), cls: 'read' };
     }
