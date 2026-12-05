@@ -97,13 +97,13 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 54, 'fifty-four levels');
-[4, 5, 6, 7, 8, 9].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 60, 'sixty levels');
+[4, 5, 6, 7, 8, 9, 10].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed', 'lost_object_deleted'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled', 'lost_host_removed', 'lost_bucket_removed', 'lost_object_deleted', 'lost_pg_recreated', 'lost_only_copy_lost', 'lost_writes_lost'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
@@ -513,6 +513,46 @@ r.exec('rbd mirror image snapshot rbd/db01'); until(r, 0, 60);
 ok(!r.done, 'level 54: one manual snapshot without a schedule is not enough');
 r = play(LV(54)); r.exec('rbd mirror snapshot schedule add --pool rbd 1d'); r.exec('rbd mirror image snapshot rbd/db01'); until(r, 0, 60);
 ok(!r.done, 'level 54: a daily schedule leaves the RPO at a day');
+
+// scenarios 55-60 (rank 10)
+r = play(LV(55));
+ok(/OSD_FULL: 1 full osd/.test(r.exec('ceph health detail').out) && /pool 'rbd' is full \(no space\)/.test(r.exec('ceph health detail').out), 'level 55: one OSD full, its pools stop writes');
+ok(/\(28\) No space left on device/.test(r.exec('rbd snap purge rbd/vm-disk-02').out) && r.wrong === 0, 'level 55: snapshots cannot be removed while the OSD is full');
+r.exec('ceph osd set-full-ratio 0.96'); r.exec('rbd snap purge rbd/vm-disk-02');
+ok(/snaptrim/.test(r.exec('ceph pg ls').out), 'level 55: the purge starts a snaptrim');
+r = play(LV(55)); r.exec('ceph osd set-full-ratio 0.96'); until(r, 0, 120);
+ok(!r.done && r.cluster.health().status !== 'HEALTH_OK', 'level 55: a higher full ratio alone frees nothing');
+r = play(LV(55)); r.exec('ceph osd set-full-ratio 0.96'); r.exec('rbd snap purge rbd/vm-disk-02'); until(r, 0, 120);
+ok(!r.done, 'level 55: the full ratio has to go back to 0.95');
+r = play(LV(56));
+ok(/pgs? stale/.test(r.exec('ceph health').out) && /stale\+active\+clean/.test(r.exec('ceph pg dump_stuck stale').out) && /Out of memory: Killed process \d+ \(ceph-osd\)/.test(r.exec('ssh node1 dmesg').out), 'level 56: stale PGs of a one-copy pool, osd.1 killed by the OOM killer');
+r.exec('ceph orch daemon start osd.1'); until(r, 0, 120);
+ok(!r.done && /no replicas configured/.test(r.exec('ceph health detail').out), 'level 56: starting osd.1 is not enough while scratch keeps one copy');
+r = play(LV(56)); r.exec('ceph osd lost 1 --yes-i-really-mean-it'); r.tick(1);
+eq(r.failed, 'only_copy_lost', 'level 56: marking the only holder lost ends the run');
+r = play(LV(57));
+ok(/1 pg inactive, 1 pg down/.test(r.exec('ceph health').out) && /"peering_blocked_by": \[\s+\{\s+"osd": 4/.test(r.exec('ceph pg 2.a query').out), 'level 57: pg 2.a is down and blocked by osd.4');
+r.exec('ceph osd pool set rbd min_size 1'); until(r, 0, 30);
+ok(!r.done && /pg down/.test(r.exec('ceph health').out), 'level 57: a lower min_size does not unblock peering');
+r = play(LV(57)); r.exec('ceph osd lost 4 --yes-i-really-mean-it'); r.tick(1);
+eq(r.failed, 'writes_lost', 'level 57: marking osd.4 lost ends the run');
+r = play(LV(58));
+ok(/authenticate timed out after 15\n\[errno 110\] RADOS timed out/.test(r.exec('ceph -s --connect-timeout 15').out) && /"name": "mon.node2",[^}]*"state": "error"/.test(r.exec('ssh node2 cephadm ls').out), 'level 58: every ceph command times out, mon.node2 is in error');
+ok(/concerning levels of available storage space/.test(r.exec('ssh node2 cephadm logs --name mon.node2').out), 'level 58: the journal of mon.node2 says why');
+r.exec('ssh node2 cephadm unit --name mon.node2 start'); until(r, 0, 10);
+ok(r.cluster.daemon('mon.node2').state === 'error' && r.wrong === 0, 'level 58: mon.node2 exits again while /var is full');
+r.exec('ssh node3 cephadm unit --name mon.node3 start'); until(r, 10, 20);
+ok(/quorum node1,node3/.test(r.exec('ceph -s').out) && !r.done, 'level 58: two MONs of three make a quorum again');
+r = play(LV(59));
+ok(/unable to find any IPv4 address in networks '10\.0\.0\.0\/24'/.test(r.exec('ssh node4 journalctl -u ceph-' + r.cluster.fsid + '@osd.6').out) && /10\.0\.1\.14\/24/.test(r.exec('ssh node4 ip -br addr').out), 'level 59: osd.6 finds no address in public_network');
+r.exec('ceph orch daemon restart osd.6'); until(r, 0, 10);
+ok(r.cluster.daemon('osd.6').state === 'error' && r.wrong === 0, 'level 59: a restart alone fails again');
+r = play(LV(59)); r.exec('ceph config set global public_network 10.0.1.0/24'); r.exec('ceph orch daemon restart osd.6'); r.exec('ceph orch daemon restart osd.7'); until(r, 0, 300);
+ok(!r.done, 'level 59: a public_network without the old subnet is no fix');
+r = play(LV(60));
+ok(/data is behind on 41 shards/.test(r.exec('radosgw-admin sync status').out) && /\(125\) Operation canceled/.test(r.exec('radosgw-admin sync error list').out), 'level 60: zone-b is behind on 41 data shards');
+r.exec('radosgw-admin data sync init --source-zone=zone-a'); r.exec('ceph orch start rgw.zone-b'); until(r, 0, 60);
+ok(r.wrong === 1 && !r.done && /data is behind on/.test(r.exec('radosgw-admin sync status').out), 'level 60: a full sync init starts over from 128 shards');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
