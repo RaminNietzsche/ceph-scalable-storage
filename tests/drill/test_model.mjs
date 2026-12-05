@@ -54,6 +54,7 @@ function check(r, tag) {
   const tree = ex('ceph osd tree'), downs = (tree.match(/^\s*\d+\s.*osd\.\d+\s+(down|destroyed)\b/mg) || []).length;
   ok(downs === ids.filter((id) => !c.osds[id].up).length, `${tag}: osd tree lists ${downs} down OSDs\n${tree}`);
   ['ceph health detail', 'ceph osd df', 'ceph pg dump_stuck', 'ceph osd dump', 'ceph df', 'ceph pg ls'].forEach((x) => ex(x));
+  ok(/^  cluster:/.test(out) && /health: HEALTH_/.test(out) && /ID +CLASS/.test(tree) && /^HEALTH_/.test(ex('ceph health detail')), `${tag}: ceph -s, osd tree and health detail never come back blank`);
 }
 
 function rnd(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
@@ -70,14 +71,16 @@ for (let round = 0; round < ROUNDS; round++) data.levels.forEach((L) => {
     () => 'ceph osd reweight ' + pick() + ' 0.5', () => pool ? 'ceph osd pool set ' + pool + ' min_size 1' : 'ceph -s', () => pool ? 'ceph osd pool set ' + pool + ' size 2' : 'ceph -s',
     () => 'ceph orch daemon start osd.' + pick(), () => 'ceph osd purge ' + pick() + ' --yes-i-really-mean-it', () => 'ceph osd destroy ' + pick() + ' --yes-i-really-mean-it',
     () => 'ceph osd rm ' + pick(), () => 'ceph osd crush rm osd.' + pick(), () => 'ceph osd crush reweight osd.' + pick() + ' 0', () => 'ceph osd reweight ' + pick() + ' 0',
-    () => 'ceph orch host maintenance enter ' + c.hosts[Math.floor(R() * c.hosts.length)].name, () => pool ? 'ceph osd pool set ' + pool + ' size 1 --yes-i-really-mean-it' : 'ceph -s'];
+    () => 'ceph orch host maintenance enter ' + c.hosts[Math.floor(R() * c.hosts.length)].name, () => pool ? 'ceph osd pool set ' + pool + ' size 1 --yes-i-really-mean-it' : 'ceph -s',
+    () => { const n = pick(); return 'ceph osd down ' + n + ';;ceph osd purge ' + n + ' --force'; }, () => { const n = pick(); return 'ceph osd down ' + n + ';;ceph osd rm ' + n; },
+    () => { const n = pick(); return 'ceph osd down ' + n + ';;ceph osd destroy ' + n + ' --yes-i-really-mean-it'; }];
   let t = 0;
   const hist = [];
   try {
     for (let k = 0; k < 14; k++) {
       r.tick(++t);
       const x = cmds[Math.floor(R() * cmds.length)](); hist.push(x);
-      r.exec(x);
+      x.split(';;').forEach((y) => r.exec(y));
       if (k % 3 === 2) check(r, `level ${L.id} step ${k}`);
     }
     for (let k = 0; k < 40; k++) { r.tick(++t); if (k % 10 === 9) check(r, `level ${L.id} +${k}s`); }
@@ -154,6 +157,90 @@ function fresh(cmds, secs) {
   x = fresh(['ceph osd pool set rbd size 1 --yes-i-really-mean-it'], 5);
   ok(x.r.wrong === 1 && x.c.pgs.filter((pg) => pg.pool.name === 'rbd').every((pg) => pg.acting.length === 1 && x.c.osds[pg.acting[0]].up), 'size 1 keeps a live copy rather than the down CRUSH target');
   check(x.r, 'size 1');
+}
+
+// confirmation flags and error texts, checked against the Reef/Squid sources (OSDMonitor, DaemonServer, MonmapMonitor, AuthMonitor, FSCommands)
+const V3 = D.vary(L1, 3);
+function run(L, cmds, secs) {   // 'wait N' ticks N seconds
+  const r = new D.Run(L); let t = 0; r.tick(0); r.tick(++t);
+  const outs = [];
+  cmds.forEach((x) => { if (/^wait /.test(x)) { for (let k = +x.slice(5); k > 0; k--) r.tick(++t); } else outs.push(r.exec(x)); });
+  for (let k = 0; k < (secs || 0); k++) r.tick(++t);
+  return { r, c: r.cluster, outs, o: (i) => outs[i].out };
+}
+{
+  // Ramin t341u: osd rm takes no confirmation flag; the ceph CLI passes the flag on as one more OSD id
+  let x = run(V3, ['ceph osd rm 1 --yes-i-really-mean-it', 'ceph osd down 1', 'ceph osd rm 1 --yes-i-really-mean-it']);
+  ok(x.o(0) === 'Error EINVAL: osd.1 is still up; must be down before removal. expected numerical value, got: --yes-i-really-mean-itinvalid osd id-22', `t341u: rm of an up OSD (${x.o(0)})`);
+  ok(x.o(2) === 'Error EINVAL: removed osd.1expected numerical value, got: --yes-i-really-mean-itinvalid osd id-22' && !x.c.osds[1], `t341u: rm right after down removes osd.1 and still ends in EINVAL (${x.o(2)})`);
+  ok(!/Are you SURE/.test(x.outs.map((q) => q.out).join()), 't341u: osd rm never asks for --yes-i-really-mean-it');
+  ok(x.c.health().checks.some((k) => k.code === 'OSD_ORPHAN') && x.r.failed === 'osd_removed', 't341u: osd rm leaves the CRUSH entry (OSD_ORPHAN) and loses the mission');
+  check(x.r, 't341u after rm');
+  x = run(V3, ['ceph osd down 1', 'ceph osd rm 1']);
+  ok(x.o(1) === 'removed osd.1', `osd rm without a flag right after down: ${x.o(1)}`);
+  x = run(V3, ['ceph osd down 1', 'wait 6', 'ceph osd rm 1']);
+  ok(x.o(1) === 'Error EBUSY: osd.1 is still up; must be down before removal. ', `the running osd.1 reasserts itself within seconds, so rm is refused again (${x.o(1)})`);
+  x = run(V3, ['ceph orch daemon stop osd.1', 'wait 8', 'ceph osd rm 1 7']);
+  ok(x.o(1) === 'removed osd.1osd.7 does not exist. ', `a stopped OSD stays down and can be removed; a missing id is reported (${x.o(1)})`);
+  x = run(V3, ['ceph osd rm 9']);
+  ok(x.o(0) === 'osd.9 does not exist. ' && !x.outs[0].err, 'osd rm of a missing id is not an error');
+}
+{
+  // Ramin t342u: purge goes through the MGR's safe-to-destroy check, --force (or --yes-i-really-mean-it) overrides only that
+  const x = run(V3, ['ceph osd out 0', 'ceph osd out 1', 'ceph osd out 2', 'ceph osd out 3', 'ceph osd out 5', 'wait 60',
+    'ceph osd purge 2', 'ceph osd purge 2 --yes-i-really-mean-it', 'ceph osd down 2', 'wait 6', 'ceph osd purge 2 --yes-i-really-mean-it',
+    'ceph osd down 2', 'ceph osd purge 2 --yes-i-really-mean-it']);
+  const pre = run(V3, ['ceph osd out 0', 'ceph osd out 1', 'ceph osd out 2', 'ceph osd out 3', 'ceph osd out 5', 'wait 60', 'ceph -s']);
+  ok(/osd: 6 osds: 5 up .*, 1 in/.test(pre.o(5)) && /active\+undersized\+degraded/.test(pre.o(5)), 't342u: 5 up, 1 in before the purges; the out-but-up OSDs keep the PGs active');
+  ok(/^Error EBUSY: OSD\(s\) 2 have \d+ pgs currently mapped to them. \nYou can proceed by passing --force, but be warned that this will likely mean real, permanent data loss\.$/.test(x.o(5)), `t342u: purge of a serving OSD without --force (${x.o(5)})`);
+  ok(x.o(6) === 'Error EBUSY: osd.2 is not `down`.', `t342u: --yes-i-really-mean-it passes the MGR check, the MON wants it down (${x.o(6)})`);
+  ok(x.o(8) === 'Error EBUSY: osd.2 is not `down`.', `t342u: 6s after down it is up again (${x.o(8)})`);
+  ok(x.o(10) === 'purged osd.2' && x.r.failed === 'osd_removed', `t342u: purge right after down succeeds and loses the mission (${x.o(10)}, ${x.r.failed})`);
+  check(x.r, 't342u after purge 2');
+  ['ceph osd down 3', 'ceph osd purge 3 --yes-i-really-mean-it', 'ceph osd down 0', 'ceph osd purge 0 --yes-i-really-mean-it'].forEach((q) => x.r.exec(q));
+  for (let k = 0; k < 10; k++) x.r.tick(100 + k);
+  check(x.r, 't342u after purging 2, 3 and 0');
+  const st = x.c.stats();
+  ok(st.nStale > 0 && st.nInactive > 0, `t342u: PGs whose copies are gone are stale and inactive (${JSON.stringify(st.states)})`);
+  ok(/Reduced data availability: \d+ pgs inactive, \d+ pgs stale/.test(x.c.statusText()), 't342u: PG_AVAILABILITY counts inactive and stale PGs');
+}
+{
+  // purge every OSD: the views keep working, every PG is stale, no client IO
+  for (const L of [L1, V3]) {
+    const r = new D.Run(L), c = r.cluster; let t = 0; r.tick(0);
+    Object.keys(c.osds).map(Number).forEach((id) => { r.tick(++t); r.exec('ceph orch daemon stop osd.' + id); });
+    for (let k = 0; k < 6; k++) r.tick(++t);
+    Object.keys(c.osds).map(Number).forEach((id, k) => { const o = r.exec('ceph osd purge ' + id + ' --force').out; ok(o === 'purged osd.' + id, `purge all: osd.${id} ${o}`); if (k === 0) check(r, 'purge all, first'); });
+    for (let k = 0; k < 10; k++) r.tick(++t);
+    check(r, `level ${L.id} with every OSD purged`);
+    ok(!Object.keys(c.osds).length && c.pgs.every((pg) => /^stale\+/.test(c.pgState(pg))), 'purge all: no OSD left, every PG stale');
+    ok(!/client: /.test(c.statusText()), 'purge all: no client IO');
+    ok(r.failed === 'osd_removed' || r.failed === 'data_destroyed', `purge all loses the mission (${r.failed})`);
+    ['ceph osd df', 'ceph pg dump_stuck stale', 'ceph pg ls', 'ceph df', 'ceph osd dump', 'ceph pg map 2.1'].forEach((q) => ok(r.exec(q).out !== '', `purge all: ${q} prints something`));
+  }
+}
+{
+  let x = run(L1, ['ceph osd lost 2', 'ceph osd lost 9 --yes-i-really-mean-it', 'ceph osd lost 0 --yes-i-really-mean-it', 'ceph osd lost 9 --yes_i_really_mean_it']);
+  ok(/^Error EPERM: are you SURE\?/.test(x.o(0)) && x.o(1) === 'Error ENOENT: osd.9 does not exist' && x.o(2) === 'Error EBUSY: osd.0 is not down' && x.o(3) === x.o(1), 'osd lost: flag first, then exists, then down; --yes_i_really_mean_it works too');
+  x = run(L1, ['ceph osd force-create-pg 2.1', 'ceph osd force-create-pg 9.1 --yes-i-really-mean-it', 'ceph osd force-create-pg x']);
+  ok(/willing to accept that the data is permanently destroyed\.  Pass --yes-i-really-mean-it to proceed\.$/.test(x.o(0)) && x.o(1) === "Error ENOENT: pgid '9.1' does not exist" && x.o(2) === "Error EINVAL: invalid pgid 'x'", 'force-create-pg texts');
+  x = run(L1, ['ceph osd pool delete nope nope --yes-i-really-really-mean-it', 'ceph osd pool delete rbd', 'ceph osd pool delete rbd rbd --yes-i-really-really-mean-it']);
+  ok(x.o(0) === "pool 'nope' does not exist" && /^Error EPERM: WARNING: this will \*PERMANENTLY DESTROY\*/.test(x.o(1)) && /^Error EPERM: pool deletion is disabled; you must first set the mon_allow_pool_delete/.test(x.o(2)), 'pool delete: missing pool is fine, then name twice + flag, then mon_allow_pool_delete');
+  x = run(L1, ['ceph mon remove mon.node2', 'ceph auth rm client.nobody', 'ceph osd crush rm 1', 'ceph osd destroy 0', 'ceph osd destroy 2 --force']);
+  ok(x.o(0) === 'mon.mon.node2 does not exist or has already been removed' && x.o(1) === '' && !x.outs[1].err && x.o(2) === "device '1' does not appear in the crush map", 'mon remove takes the bare name, auth rm of a missing entity is silent, crush rm wants osd.N');
+  ok(/^Error EBUSY: OSD\(s\) 0 have \d+ pgs currently mapped to them\. \nYou can proceed by passing --force/.test(x.o(3)) && x.o(4) === 'destroyed osd.2', 'osd destroy: the MGR check, then --force');
+  x = run(L1, ['ceph pg force-recovery 2.1 9.9', 'ceph pg cancel-force-recovery 2.1']);
+  ok(/^(pg 9\.9 does not exist; instructing pg\(s\) \[2\.1\] on osd\.\d+ to force-recovery; |Error ENOENT: pg 2\.1 doesn't require recovery; pg 9\.9 does not exist; )$/.test(x.o(0)), `pg force-recovery: ${x.o(0)}`);
+}
+{
+  const fsL = data.levels.find((L) => L.id === 11), trimL = data.levels.find((L) => L.id === 70);
+  let x = run(fsL, ['ceph fs rm cephfs', 'ceph fs fail nope', 'ceph fs fail cephfs', 'ceph fs rm cephfs', 'ceph fs rm cephfs --yes-i-really-mean-it', 'ceph fs ls']);
+  ok(/^Error EINVAL: all MDS daemons must be inactive\/failed before removing filesystem\. See `ceph fs fail`\.$/.test(x.o(0)) || /^Error EPERM: this is a DESTRUCTIVE/.test(x.o(0)), `fs rm while MDS is up: ${x.o(0)}`);
+  ok(x.o(1) === "Error ENOENT: Not found: 'nope'" && /marked not joinable/.test(x.o(2)) && /^Error EPERM: this is a DESTRUCTIVE operation/.test(x.o(3)) && /snapshot schedules/.test(x.o(4)) && x.r.failed === 'fs_removed', `fs fail / fs rm flow (${x.o(3)} | ${x.r.failed})`);
+  x = run(trimL, ['ceph fs fail cephfs'], 0);
+  const trim = x.c.health().checks.some((k) => k.code === 'MDS_TRIM');
+  ok(!trim || /^Error EPERM: MDS has one of two health warnings/.test(x.o(0)), `fs fail with MDS_TRIM needs the flag (${x.o(0)})`);
+  if (trim) { x = run(trimL, ['ceph fs fail cephfs --yes-i-really-mean-it']); ok(/marked not joinable/.test(x.o(0)), 'fs fail --yes-i-really-mean-it goes through'); }
 }
 
 if (fail) console.error(fails.map((f) => '  FAIL ' + f).join('\n'));
