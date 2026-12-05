@@ -445,13 +445,20 @@ def drill_section(browser):
     drill_play(browser)
 
 
+# rank -> (its last scenario, the commands that solve it with the fix last, a word for the first shot)
+RANK_FINALS = {
+    6: (36, ['ceph health detail', 'ceph log last cephadm', 'ssh node2 sudo systemctl disable --now nginx', 'ceph orch daemon restart rgw.s3.node2.kqzvhm'], 'port80'),
+}
+
+
 def drill_scenarios(browser):
     """Later scenarios of the drill, with saved progress put in place first: the scenario list on the rank tab,
     scenario 7 (backfill held by flags), 17 (a trap that purges the trash ends the run; then the restore),
     19 (a host shell over ssh), 20 (rank 4 not earned yet), 22 (enabling a suspended user before its leaked
     key is gone is wrong), 24 (df/du/journalctl over ssh; the last scenario of rank 4, which promotes the
     player and leaves rank 4 complete on the ladder) and 30 (a watched RBD image on a client machine; the last
-    scenario of rank 5, which promotes again and leaves rank 5 complete)."""
+    scenario of rank 5, which promotes again and leaves rank 5 complete), then the last scenario of every later
+    rank in RANK_FINALS, each promoting the player and completing its rank on the ladder."""
     def seed(page, upto):
         prog = {'v': 1, 'rank': 0, 'lang': None, 'last': None,
                 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 700 + (i * 37) % 280, 'bestTime': 60 + i * 7, 'medals': ['nohint', 'clean']} for i in range(1, upto + 1)}}
@@ -607,6 +614,30 @@ def drill_scenarios(browser):
             if ('به‌زودی' if lang == 'fa' else 'soon') in st or r5.locator('button.dr-pick').count() != 6:
                 problems.append(f'[{where}] rank 5 on the ladder is not complete: {st!r}, {r5.locator("button.dr-pick").count()} scenarios')
             snap('23-ladder-rank5')
+
+        # the last scenario of every later rank: play its fix, check the promotion and the full rank on the ladder
+        for k, (n, lines, look) in sorted(RANK_FINALS.items()):
+            seed(page, n - 1)
+            page.goto(url(lang, 'drill'))
+            page.click('#dr-start')
+            for line in lines[:-1]:
+                cmd(line)
+            page.wait_for_timeout(300)
+            snap(f'{18 + 2 * k}-s{n}-{look}')
+            cmd(lines[-1])
+            if not solved(n):
+                continue
+            promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
+            if ('ارتقا' if lang == 'fa' else 'Promoted') not in promo:
+                problems.append(f'[{where}] scenario {n} (the last scenario of rank {k}) did not promote')
+            snap(f'{18 + 2 * k}-s{n}-promoted')
+            page.click('#dr-close')
+            ranktab()
+            rk = page.locator('#dr-ladder .dr-ranks > li').nth(k - 1)
+            st = rk.locator('.dr-rs').inner_text()
+            if ('به‌زودی' if lang == 'fa' else 'soon') in st or rk.locator('button.dr-pick').count() != 6:
+                problems.append(f'[{where}] rank {k} on the ladder is not complete: {st!r}, {rk.locator("button.dr-pick").count()} scenarios')
+            snap(f'{19 + 2 * k}-ladder-rank{k}')
         ctx.close()
 
 
