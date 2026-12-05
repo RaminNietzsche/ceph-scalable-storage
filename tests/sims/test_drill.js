@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 30, 'thirty levels');
-[4, 5].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 36, 'thirty-six levels');
+[4, 5, 6].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -365,6 +365,45 @@ r.exec('ceph osd blocklist add 10.0.0.53:0/2861103711');
 ok(r.wrong === 1 && /Watchers: none/.test(r.exec('rbd status rbd/old-db').out), 'level 30: blocklisting drops the watch but counts as wrong');
 r = play(LV(30)); r.exec('rados -p rbd rm rbd_header.abc');
 ok(r.wrong === 1, 'level 30: removing RBD objects by hand is wrong');
+
+// scenarios 31-36 (rank 6)
+r = play(LV(31));
+ok(/osd\.4 is near full/.test(r.exec('ceph health detail').out) && /"active": false/.test(r.exec('ceph balancer status').out), 'level 31: osd.4 is nearfull and the balancer is off');
+r.exec('ceph osd set-nearfull-ratio 0.88'); until(r, 0, 10);
+ok(!/NEARFULL/.test(r.exec('ceph health detail').out) && !r.done && r.wrong === 1, 'level 31: a higher nearfull ratio hides the warning, is wrong and is not a fix');
+r.exec('ceph balancer mode upmap'); r.exec('ceph balancer on'); until(r, 10, 90);
+ok(r.cluster.spread() < 8 && !r.done, 'level 31: the balancer evens the disks, but the raised ratio keeps the level open');
+r.exec('ceph osd set-nearfull-ratio 0.85'); until(r, 90, 100);
+ok(r.done && r.wrong === 1, 'level 31: the default ratio back solves it');
+r = play(LV(31)); r.exec('ceph balancer on'); until(r, 0, 60);
+ok(!r.done && r.cluster.spread() > 20, 'level 31: on without a mode moves nothing');
+r = play(LV(32)); r.exec('ceph osd set-nearfull-ratio 0.80'); r.exec('ceph osd set-backfillfull-ratio 0.90'); until(r, 0, 10);
+ok(r.done && r.wrong === 0, 'level 32: any sane order under the defaults solves it');
+r = play(LV(32)); r.exec('ceph osd set-backfillfull-ratio 0.92'); until(r, 0, 10);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done, 'level 32: a backfillfull above nearfull clears the error, but nearfull 0.90 stays too high');
+r = play(LV(33));
+ok(/8\s+unknown/.test(r.exec('ceph -s').out) && /last acting \[\]/.test(r.exec('ceph health detail').out), 'level 33: the fast pool has unknown PGs with no OSD');
+r.exec('ceph osd pool set fast crush_rule replicated_rule'); until(r, 0, 10);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 1, 'level 33: moving the pool to HDDs clears the warning but is wrong and not a fix');
+r = play(LV(33)); r.exec('ceph osd crush rm-device-class osd.6 osd.7 osd.8'); r.exec('ceph osd crush set-device-class ssd osd.6 osd.7'); until(r, 0, 10);
+ok(!r.done && r.cluster.pgs.filter((pg) => pg.pool.name === 'fast').every((pg) => /undersized/.test(r.cluster.pgState(pg))), 'level 33: two SSDs leave the 3-copy pool undersized');
+r = play(LV(34));
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.cluster.pgs.some((pg) => pg.acting.some((id) => id >= 6)), 'level 34: HEALTH_OK, and node4 holds nothing');
+r.exec('ceph osd crush reweight osd.6 50');
+ok(r.wrong === 1 && /50/.test(r.exec('ceph osd tree').out), 'level 34: a weight in GiB instead of TiB is wrong');
+r = play(LV(35));
+r.exec('ceph config set osd osd_deep_scrub_interval 2419200'); r.exec('ceph config set osd osd_scrub_max_interval 2419200'); until(r, 0, 300);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.cluster.pgs.every((pg) => !pg.scrubbing), 'level 35: longer intervals hide the warnings; no scrub runs outside the window');
+r = play(LV(35)); r.exec('ceph config set osd osd_scrub_begin_hour 0'); r.exec('ceph config set osd osd_scrub_end_hour 0'); until(r, 0, 300);
+ok(r.done, 'level 35: an empty window (begin = end) means any hour and works as well');
+r = play(LV(36));
+ok(/nginx/.test(r.exec('ssh node2 ss -ltnp').out) && /failed to bind address 0\.0\.0\.0:80/.test(r.exec('ceph log last cephadm').out), 'level 36: nginx holds port 80 and cephadm logged the bind failure');
+r.exec('ceph orch daemon restart rgw.s3.node2.kqzvhm'); until(r, 0, 10);
+ok(r.wrong === 1 && r.cluster.daemon('rgw.s3.node2.kqzvhm').state === 'error', 'level 36: a restart while the port is taken fails again');
+r = play(LV(36)); r.exec('ceph orch daemon rm rgw.s3.node2.kqzvhm'); until(r, 0, 20);
+ok(r.wrong === 1 && r.cluster.daemons.some((d) => d.type === 'rgw' && d.host === 'node2' && d.state === 'error') && !r.done, 'level 36: a fresh RGW on node2 cannot bind either');
+r = play(LV(36)); r.exec('ceph orch apply rgw s3 --placement=node3'); until(r, 0, 20);
+ok(r.wrong === 1 && !r.done, 'level 36: dropping node2 from the gateways is wrong');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
