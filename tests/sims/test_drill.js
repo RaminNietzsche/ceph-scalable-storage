@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 108, 'a hundred and eight levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 114, 'a hundred and fourteen levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -841,6 +841,45 @@ r = play(LV(108));
 ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && /DAMAGED\nObjects missing:\n  0x2a3\n  0x2a4/.test(r.exec('cephfs-journal-tool --rank=cephfs:0 journal inspect').out), 'level 108: rank 0 damaged, two journal objects missing');
 r.exec('ceph mds repaired cephfs:0'); until(r, 0, 20);
 ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && r.wrong === 1, 'level 108: mds repaired before the journal reset fails replay again');
+
+// scenarios 109-114 (rank 19)
+r = play(LV(109));
+ok(/"is_paused": true/.test(r.exec('ceph orch upgrade status').out) && /Upgrade: Hosts are offline/.test(r.exec('ceph health detail').out), 'level 109: the upgrade paused on an offline host');
+r.exec('ceph orch upgrade resume'); until(r, 0, 20);
+ok(/"is_paused": false/.test(r.exec('ceph orch upgrade status').out) && !r.done, 'level 109: resumed, the upgrade goes on around the offline host');
+r = play(LV(110));
+ok(/RADOS timed out/.test(r.exec('ceph -s').out) && /10\.20\.0\.11\/24/.test(r.exec('ssh node1 ip -br addr').out) && /"addr": "10\.0\.0\.12:3300"/.test(r.exec('ssh node1 cephadm shell --name mon.node1 -- ceph daemon mon.node1 mon_status').out) && /Cannot assign requested address/.test(r.exec('ssh node1 cephadm logs --name mon.node1').out), 'level 110: new addresses on the hosts, old ones in the monmap, no quorum');
+const MS = (h) => `ssh ${h} sudo cephadm shell --name mon.${h} -- `, ADDV = [1, 2, 3].map((k) => `--addv node${k} [v2:10.20.0.1${k}:3300,v1:10.20.0.1${k}:6789]`).join(' ');
+r = play(LV(110)); ['node1', 'node2', 'node3'].forEach((h) => r.exec(`ssh ${h} sudo cephadm unit --name mon.${h} stop`));
+r.exec(MS('node1') + 'ceph-mon -i node1 --extract-monmap /tmp/monmap');
+ok(/invalid ip:port/.test(r.exec(MS('node1') + 'monmaptool /tmp/monmap --rm node1 --addv node1 10.20.0.11').out), 'level 110: --addv wants an address vector');
+r.exec(MS('node1') + 'monmaptool /tmp/monmap --rm node1 --rm node2 --rm node3 ' + ADDV);
+ok(/10\.20\.0\.12:3300\/0,v1:10\.20\.0\.12:6789\/0\] mon\.node2/.test(r.exec(MS('node1') + 'monmaptool --print /tmp/monmap').out), 'level 110: the edited map carries the new addresses');
+r = play(LV(110)); LV(110).fix.slice(0, 15).forEach((c) => r.exec(c)); until(r, 0, 10);
+ok(!/RADOS timed out/.test(r.exec('ceph -s').out) && r.wrong === 0, 'level 110: with every map edited the MONs form a quorum');
+LV(110).fix.slice(16, 19).forEach((c) => r.exec(c)); r.exec('ceph orch restart osd'); until(r, 10, 30);
+ok(!r.done && Object.values(r.cluster.osds).some((o) => !o.up) && r.wrong === 1, 'level 110: restarting the OSDs before public_network changes does not bring them up');
+r = play(LV(111));
+ok(/ntp1\.lab/.test(r.exec('ssh node1 chronyc sources').out) && /in error state/.test(r.exec('ceph health detail').out), 'level 111: node1 and node3 follow a bad clock, node2 OSDs fail');
+r.exec('ssh node2 sudo chronyc makestep');
+eq(r.wrong, 1, 'level 111: stepping the one correct clock is wrong');
+r = play(LV(112));
+ok(/client\.ci/.test(r.exec('ceph tell osd.0 sessions').out) && /vm-ci-runner-01/.test(r.exec('rbd trash ls --long').out), 'level 112: the leaked key is in use, images in the trash');
+r.exec('ceph osd blocklist add 203.0.113.50:0/0'); until(r, 0, 200);
+ok(r.cluster.trash.length === 4 && !r.done, 'level 112: fenced, the attacker deletes nothing more, but the key still exists');
+r = play(LV(112)); until(r, 0, 100);
+ok(r.cluster.trash.length > 4, 'level 112: left alone, the leaked key keeps deleting images');
+r = play(LV(113));
+ok(/"epoch": 7/.test(r.exec('radosgw-admin period get').out) && /no sync \(zone is master\)/.test(r.exec('radosgw-admin sync status').out), 'level 113: zone-a still runs period 7 as master');
+ok(/Permission denied/.test(r.exec('radosgw-admin period pull --url=http://rgw.site-b:8080 --access-key=WRONG --secret=x').out), 'level 113: pulling needs the system user keys');
+r = play(LV(113)); LV(113).fix.slice(0, 2).forEach((c) => r.exec(c)); until(r, 0, 30);
+ok(!r.done && /"epoch": 9/.test(r.exec('radosgw-admin period get').out), 'level 113: the pulled period alone does not restart sync');
+r.exec(LV(113).fix[2]); until(r, 30, 80);
+ok(r.done && r.wrong === 0, 'level 113: restarted gateways catch up from zone-b');
+r = play(LV(114));
+ok(/pg 7\.9 is incomplete/.test(r.exec('ceph health detail').out) && /1 unfound/.test(r.exec('ceph health detail').out), 'level 114: two incomplete PGs and an unfound object on a two-copy pool');
+r.exec('ceph pg 7.14 mark_unfound_lost delete'); r.tick(1);
+ok(r.failed || r.wrong === 1, 'level 114: giving up on the unfound object while osd.6 still has it is wrong');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
