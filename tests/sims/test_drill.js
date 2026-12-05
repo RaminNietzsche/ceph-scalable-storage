@@ -97,13 +97,13 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 36, 'thirty-six levels');
-[4, 5, 6].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 42, 'forty-two levels');
+[4, 5, 6, 7].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
 (require('fs').readFileSync(path.join(root, 'templates', 'site', 'drill.js'), 'utf8').match(/\bS\('([a-z_]+)'/g) || []).forEach((m) => { if (!m.endsWith("_'")) used.add(m.slice(3, -1)); });
-['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted'].forEach((k) => used.add(k));
+['lost_image_purged', 'lost_osd_removed', 'lost_pool_deleted', 'lost_user_removed', 'lost_auth_deleted', 'lost_mirror_disabled'].forEach((k) => used.add(k));
 used.forEach((k) => ok(data.strings.fa[k] && data.strings.en[k], `string ${k} exists in fa and en`));
 function play(L) { const q = new D.Run(L); q.tick(0); return q; }
 function sub(q, c) { const k = q.cluster.crashes[0]; return k ? c.replace('<crash>', k.id) : c; }
@@ -404,6 +404,40 @@ r = play(LV(36)); r.exec('ceph orch daemon rm rgw.s3.node2.kqzvhm'); until(r, 0,
 ok(r.wrong === 1 && r.cluster.daemons.some((d) => d.type === 'rgw' && d.host === 'node2' && d.state === 'error') && !r.done, 'level 36: a fresh RGW on node2 cannot bind either');
 r = play(LV(36)); r.exec('ceph orch apply rgw s3 --placement=node3'); until(r, 0, 20);
 ok(r.wrong === 1 && !r.done, 'level 36: dropping node2 from the gateways is wrong');
+
+// scenarios 37-42 (rank 7)
+r = play(LV(37));
+ok(/high_client_ops/.test(r.exec('ceph config show osd.0 osd_mclock_profile').out) && /0 objects\/s/.test(r.exec('ceph -s').out), 'level 37: mClock favours clients and recovery crawls');
+r.exec('ceph config set osd osd_recovery_max_active 64'); until(r, 0, 120);
+ok(!r.done && r.wrong === 1 && r.cluster.pgs.some((pg) => pg.missing), 'level 37: osd_recovery_max_active is ignored under mClock');
+r = play(LV(37)); r.exec('ceph config set osd osd_mclock_profile balanced'); r.exec('ceph config rm osd osd_max_backfills'); until(r, 0, 500);
+ok(r.done && r.wrong === 0, 'level 37: the balanced profile recovers too, only slower');
+r = play(LV(38));
+ok(/stuck inactive/.test(r.exec('ceph health detail').out) && /undersized\+degraded\+peered/.test(r.exec('ceph pg dump_stuck inactive').out), 'level 38: min_size 3 makes the PGs inactive');
+r.exec('ceph orch daemon start osd.1'); until(r, 0, 120);
+ok(!r.done && r.cluster.health().status === 'HEALTH_OK', 'level 38: with osd.1 back the cluster is OK, but min_size 3 is still a trap for the next failure');
+r = play(LV(38)); r.exec('ceph osd pool set rbd min_size 1'); r.exec('ceph orch daemon start osd.1'); until(r, 0, 120);
+ok(!r.done && r.wrong === 1, 'level 38: min_size 1 is wrong and not a fix');
+r = play(LV(39));
+ok(/root spare/.test(r.exec('ceph osd tree').out) && /17 active\+undersized\+degraded/.test(r.exec('ceph -s').out), 'level 39: node3 under root spare, every PG undersized');
+r.exec('ceph osd pool set rbd size 2'); r.exec('ceph osd pool set .mgr size 2'); until(r, 0, 60);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 2, 'level 39: two copies hide the warning and are no fix');
+r = play(LV(39)); r.exec('ceph osd crush rule create-replicated tmp default osd'); r.exec('ceph osd pool set rbd crush_rule tmp'); r.exec('ceph osd pool set .mgr crush_rule tmp'); until(r, 0, 120);
+ok(r.cluster.health().status === 'HEALTH_OK' && !r.done && r.wrong === 1, 'level 39: a rule with failure domain osd hides it and is no fix');
+r = play(LV(40));
+ok(/unable to find a keyring/.test(r.exec('ceph -s').out) && r.wrong === 0 && /ceph\.conf\s+rbdmap/.test(r.exec('ls /etc/ceph').out), 'level 40: no keyring on node1, which is not a mistake to find out');
+r.exec('ssh node2 sudo ceph orch host label rm node2 _admin'); until(r, 0, 10);
+ok(r.wrong === 1 && /unable to find a keyring/.test(r.exec('ssh node2 ceph -s').out), 'level 40: removing the last _admin label loses node2 as well');
+r = play(LV(41)); r.exec('ceph tell mds.cephfs:0 client evict'); until(r, 0, 30); for (let t = 2; t <= 30; t++) r.tick(t);
+ok(r.wrong === 1 && r.done && r.cluster.sessions.length === 2, 'level 41: evicting every client is wrong; the healthy ones reconnect');
+r = play(LV(41)); r.exec('ceph tell mds.cephfs:0 client evict id=4211');
+ok(r.wrong === 1 && !r.done, 'level 41: evicting a healthy client is wrong');
+r = play(LV(42));
+ok(/12 unknown/.test(r.exec('rbd mirror pool status').out) && /stopped/.test(r.exec('ceph orch ps --daemon-type rbd-mirror').out), 'level 42: images unknown while rbd-mirror is stopped');
+r.exec('rbd mirror image resync rbd/db01'); r.exec('ceph orch daemon start rbd-mirror.node1.qhvzra'); until(r, 0, 10);
+ok(r.wrong === 1 && r.done && /1 syncing/.test(r.exec('rbd mirror pool status').out), 'level 42: a resync is wrong and copies db01 again');
+r = play(LV(42)); r.exec('rbd mirror pool disable rbd'); r.tick(1);
+eq(r.failed, 'mirror_disabled', 'level 42: disabling pool mirroring ends the run');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
