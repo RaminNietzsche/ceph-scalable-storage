@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 60, 'sixty levels');
-[4, 5, 6, 7, 8, 9, 10].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 66, 'sixty-six levels');
+[4, 5, 6, 7, 8, 9, 10, 11].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -553,6 +553,35 @@ r = play(LV(60));
 ok(/data is behind on 41 shards/.test(r.exec('radosgw-admin sync status').out) && /\(125\) Operation canceled/.test(r.exec('radosgw-admin sync error list').out), 'level 60: zone-b is behind on 41 data shards');
 r.exec('radosgw-admin data sync init --source-zone=zone-a'); r.exec('ceph orch start rgw.zone-b'); until(r, 0, 15);
 ok(r.wrong === 1 && !r.done && /data is behind on/.test(r.exec('radosgw-admin sync status').out), 'level 60: a full sync init starts over from 128 shards');
+
+// scenarios 61-66 (rank 11)
+r = play(LV(61));
+ok(/DEVICE_HEALTH: 1 device\(s\) expected to fail soon/.test(r.exec('ceph health detail').out) && /osd\.5 had 14 reads repaired/.test(r.exec('ceph health detail').out) && /"ok_to_stop":true/.test(r.exec('ceph osd ok-to-stop 5').out), 'level 61: osd.5 disk predicted to fail, safe to stop');
+ok(/in use by osd\.4/.test(r.exec('ceph orch device zap node2 /dev/sdc --force').out), 'level 61: zapping a disk that backs an OSD is refused');
+r = play(LV(61)); r.exec('ceph orch osd rm 5 --replace'); until(r, 0, 40);
+ok(/osd\.5\s+destroyed/.test(r.exec('ceph osd tree').out) || r.cluster.osds[5].fresh !== undefined, 'level 61: --replace drains osd.5 and keeps its id');
+r = play(LV(61)); r.exec('ceph orch osd rm 5'); r.tick(1); until(r, 1, 120);
+eq(r.failed, 'osd_removed', 'level 61: a plain orch osd rm throws the OSD away');
+r = play(LV(62));
+ok(/\/dev\/sdd\s+hdd\s+\S+\s+50\.0G\s+No\s+1m ago\s+LVM detected, Has partitions/.test(r.exec('ceph orch device ls node2 --wide').out) && /osd\.4\s+destroyed/.test(r.exec('ceph osd tree').out), 'level 62: the new disk is rejected, osd.4 waits destroyed');
+ok(/vg_data01-lv_backup/.test(r.exec('ssh node2 lsblk').out) && /not available: LVM detected, Has partitions/.test(r.exec('ceph orch daemon add osd node2:/dev/sdd').out), 'level 62: old LVM on sdd, adding the OSD is refused');
+r = play(LV(63));
+ok(/node4\s+10\.0\.0\.14\s+Offline/.test(r.exec('ceph orch host ls').out) && /10\.0\.0\.24:6800/.test(r.exec('ceph osd dump').out), 'level 63: cephadm dials the old address, the OSDs use the new one');
+ok(/Failed to connect to node4 \(10\.0\.0\.99\)/.test(r.exec('ceph orch host set-addr node4 10.0.0.99').out), 'level 63: a wrong address is refused');
+r = play(LV(64));
+ok(/UPGRADE_NO_STANDBY_MGR/.test(r.exec('ceph health detail').out) && /"num_standby": 0/.test(r.exec('ceph mgr stat').out), 'level 64: the upgrade waits for a standby mgr, there is none');
+r.exec('ceph orch upgrade resume'); until(r, 0, 60);
+ok(!r.done && /Need standby mgr daemon/.test(r.exec('ceph health').out), 'level 64: resuming without a standby pauses again');
+r = play(LV(65));
+ok(/legacy tunables \(require firefly, min is hammer\)/.test(r.exec('ceph health').out) && /"chooseleaf_stable": 0/.test(r.exec('ceph osd crush show-tunables').out), 'level 65: firefly tunables');
+r.exec('ceph config set mon mon_warn_on_legacy_crush_tunables false'); until(r, 0, 60);
+ok(!r.done && r.cluster.health().status === 'HEALTH_OK', 'level 65: hiding the warning is no fix');
+r = play(LV(65)); r.exec('ceph config set osd osd_mclock_profile balanced'); r.exec('ceph osd crush tunables optimal');
+ok(/remapped/.test(r.exec('ceph -s').out), 'level 65: new tunables move a share of the PGs');
+r = play(LV(66));
+ok(/"bytes_pcent": "100\.00"/.test(r.exec('ceph fs subvolume info cephfs projects').out) && r.cluster.health().status === 'HEALTH_OK', 'level 66: health is OK, the subvolume is at its quota');
+r.exec('ceph fs subvolume resize cephfs projects 8796093022208'); until(r, 0, 30);
+ok(!r.done && r.wrong === 1, 'level 66: more than the approved quota is wrong');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
