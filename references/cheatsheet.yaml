@@ -812,9 +812,13 @@ categories:
         en: Inspect raw BlueStore RocksDB metadata keys offline
         ref: sec-17-11
       - cmd: ceph log last 100 cluster
-        fa: چاپ آخرین صد خط از لاگ سراسری رویدادهای کلاستر
-        en: Print the last 100 lines of the cluster audit log
+        fa: چاپ آخرین صد خط از کانال cluster لاگ کلاستر (رویدادها، نه audit)
+        en: Print the last 100 lines of the cluster channel of the cluster log (events, not audit)
         ref: sec-20-9
+      - cmd: ceph log last 100 info audit
+        fa: چاپ آخرین صد خط از کانال audit (دستورهای تغییردهنده؛ با debug دستورهای فقط‌خواندنی هم می‌آیند)
+        en: Print the last 100 lines of the audit channel (changing commands; debug also lists read-only ones)
+        ref: sec-09-13-1
 
   - id: perf
     fa: کارایی و بنچمارک
