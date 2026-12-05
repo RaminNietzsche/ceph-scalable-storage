@@ -57,8 +57,8 @@ Read-only commands never count against the reader.
 ## Ranks and medals
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
-(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم and 49-54 to استوار یکم (Chief Warrant Officer), so the first nine ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; استوار یکم needs scenarios 1-54. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم and 55-60 to ستوان سوم (Third Lieutenant), so the first ten ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; ستوان سوم needs scenarios 1-60. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -180,6 +180,12 @@ Fault types (`faults` in a level):
 | `mtu_mismatch` | `host`, `nic`, `mtu`, `path_mtu` | the host's cluster interface (`caddr`, shown as `ens19`) has `mtu` while the switch passes `path_mtu` (`OSD_SLOW_PING_TIME_BACK`); `ping -M do -s` shows which sizes pass. Fixed with `ip link set <nic> mtu <path_mtu>` |
 | `min_compat_client_old` | `value`, `clients`, `num` | `require_min_compat_client` is `value`, so `pg-upmap-items` and the upmap balancer modes are refused; `ceph features` lists `num` clients at `clients`. Fixed when the minimum is `luminous` and the balancer is on in upmap mode; going above the clients needs `--yes-i-really-mean-it` and is wrong |
 | `rbd_mirror_no_schedule` | `pool` | snapshot-mode mirroring on the primary site (`rbd_mirror` with `mode: snapshot, primary: true`) has no snapshot schedule, so the peer still has last week's snapshot; fixed when a schedule of an hour or less exists and every mirrored image was copied in the last 15 minutes (`rbd mirror image snapshot` takes one now) |
+| `osd_full` | `osd`, `pct`, `avg` | the OSD is at `pct`% (others near `avg`), above `full_ratio`: `OSD_FULL` (HEALTH_ERR) and `POOL_FULL` (no space) for every pool with a PG on it. Raising `full_ratio` to at most 0.97 for a moment is allowed; fixed when the OSD is below `nearfull_ratio` and `full_ratio` is back at 0.95 or less |
+| `rbd_old_snaps` | `image`, `count`, `free`, `free_full` | the image carries `count` nightly snapshots (`rbd snap ls`, `rbd du`); removing them is refused with ENOSPC while an OSD of the pool is full. After `rbd snap purge` the PGs show `snaptrim` and the space comes back over about 20 s |
+| `pg_down_peering_blocked` | `pg`, `osd` | the PG is routed to `osd`, which saw its last writes and is down: state `down`, `PG_AVAILABILITY` (pg down), `pg query` shows `peering_blocked_by`. Starting the OSD fixes it; `osd lost` ends the run |
+| `mon_quorum_lost` | `down` | the MONs on `down` hosts are in error after a reboot; with no quorum every `ceph`, `rados`, `rbd` and `radosgw-admin` command times out (`--connect-timeout` is honoured). `cephadm ls`, `cephadm logs` and `cephadm unit --name <mon> start` on the host work; a MON whose disk is below `mon_data_avail_crit` exits again |
+| `public_network_mismatch` | `host`, `subnet` | the host's address is outside `public_network`, so its OSDs exit at start (journal: unable to find any IPv4 address) and are new (out until their first boot). Fixed when `public_network` covers every host; variants move the subnet |
+| `multisite_lag` | `shards`, `meta_shards` | the cluster is the secondary zone of `multisite`; `radosgw-admin sync status` shows data and metadata shards behind, `sync error list` the cancelled entries. The lag drains while an RGW of the zone runs; `data sync init` and `period update --commit` are wrong |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
 and a test in `Cluster.prototype.resolved` that says whether it is really fixed.
