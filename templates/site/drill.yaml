@@ -529,6 +529,24 @@ practice:
   site_unreachable:
     fa: {n: "جابه‌جایی اجباری", d: "سایت اصلی در دسترس نیست و تصویرهای آینه روی سایت دوم non-primary مانده‌اند."}
     en: {n: "Forced failover", d: "The primary site is unreachable and the mirrored images on the second site are still non-primary."}
+  mon_lost:
+    fa: {n: "آخرین MON", d: "دو MON از سه با مخزنشان رفته‌اند و MON باقی‌مانده تنها و بدون کوروم است."}
+    en: {n: "The last monitor", d: "Two of three MONs lost their stores and the one left is alone without quorum."}
+  multisite_master_down:
+    fa: {n: "ناحیه‌ی اصلی رفته", d: "ناحیه‌ی master چندسایتی از دسترس خارج است و ناحیه‌ی دوم باید master شود."}
+    en: {n: "Master zone gone", d: "The multisite master zone is unreachable and the second zone has to take over."}
+  pool_quota_full:
+    fa: {n: "فایل‌سیستم فقط‌خواندنی", d: "سهمیه‌ی استخر متادیتا پر شد و MDS فقط‌خواندنی شد."}
+    en: {n: "Read-only file system", d: "The metadata pool quota filled up and the MDS went read-only."}
+  crush_changed:
+    fa: {n: "تغییر CRUSH", d: "rack اضافه شد و میزبان‌ها جابه‌جا شدند؛ نیمی از داده جابه‌جا می‌شود."}
+    en: {n: "CRUSH change", d: "Racks were added and hosts moved; half the data is on the move."}
+  crush_hybrid_same_host:
+    fa: {n: "قاعده‌ی ترکیبی", d: "یک قاعده‌ی SSD/HDD دو نسخه را روی یک میزبان گذاشته است."}
+    en: {n: "Hybrid rule", d: "An SSD/HDD rule put two copies on one host."}
+  bluefs_enospc:
+    fa: {n: "OSD بی‌جا", d: "BlueFS روی یک OSD تک‌دستگاهی جا پیدا نکرد و OSD بالا نمی‌آید."}
+    en: {n: "OSD out of room", d: "BlueFS found no room on a single-device OSD and the OSD will not start."}
 
 levels:
   - id: 1
@@ -6096,3 +6114,361 @@ levels:
     debrief:
       fa: "failover اجباری تصمیم کسب‌وکار است، نه فنی: شش دقیقه داده در برابر شش ساعت توقف. فنی‌اش یک دستور است؛ بخش سخت، failback بدون split-brain است."
       en: "A forced failover is a business decision, not a technical one: six minutes of data against six hours of downtime. Technically it's one command; the hard part is failing back without split-brain."
+
+  - id: 97
+    rank: 17
+    time: 1140
+    record: 340
+    par: 7
+    host: node1
+    clock: "04:00"
+    cluster:
+      fsid: 1e7c4a93-2b58-4d16-9f0a-c3e8b5d27f41
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 557
+      down_for: 5400
+    faults:
+      - {type: mon_lost, mons: [node1, node2]}
+    diagnose: ["ssh node3 cephadm ls", "ssh node3 cephadm shell --name mon.node3 -- ceph daemon mon.node3 mon_status"]
+    root_cause: ["ssh node1 cephadm logs --name mon.node1"]
+    fix: ["ssh node3 sudo cephadm unit --name mon.node3 stop", "ssh node3 sudo cephadm shell --name mon.node3 -- ceph-mon -i node3 --extract-monmap /tmp/monmap", "ssh node3 sudo cephadm shell --name mon.node3 -- monmaptool /tmp/monmap --rm node1 --rm node2", "ssh node3 sudo cephadm shell --name mon.node3 -- ceph-mon -i node3 --inject-monmap /tmp/monmap", "ssh node3 sudo cephadm unit --name mon.node3 start", "ceph orch apply mon --placement='node1,node2,node3'"]
+    traps:
+      - {cmd: "ssh node3 sudo cephadm shell --name mon.node3 -- ceph-mon -i node3 --mkfs", fa: "mkfs یک مخزن خالی می‌سازد و نقشه‌های کلاستر را روی آخرین MON سالم پاک می‌کند.", en: "mkfs builds an empty store and wipes the cluster maps on the last healthy MON."}
+      - {cmd: "ssh node3 sudo cephadm shell --name mon.node3 -- ceph-mon -i node3 --inject-monmap /tmp/monmap", by_model: true, fa: "تا mon.node3 در حال اجراست قفل مخزنش آزاد نیست؛ اول متوقفش کن.", en: "While mon.node3 runs its store is locked; stop it first."}
+    title:
+      fa: "تنها MON بازمانده"
+      en: "The last monitor standing"
+    story:
+      fa: "ساعت ۰۴:۰۰ بامداد است. دیسک سیستم‌عامل `node1` و `node2` هم‌زمان از دست رفته (یک سری معیوب). OSDها روی دیسک‌های جدا سالم‌اند، ولی از سه MON فقط `mon.node3` باقی مانده و حد نصاب نیست."
+      en: "It's 04:00 AM. The OS disks of `node1` and `node2` died together (a bad batch). The OSDs on separate disks are fine, but of three MONs only `mon.node3` is left and there's no quorum."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "all", fa: "همه: کل ذخیره‌سازی متوقف است.", en: "Everyone: all storage is stopped."}
+      - {who: "cto", fa: "مدیر فنی: داده‌ها سالم‌اند یا نه؟ فقط بله یا نه.", en: "CTO: is the data safe or not? Just yes or no."}
+    hints:
+      - fa: "`probing` با یک عضو از سه: monmap مشکل است، نه daemon."
+        en: "`probing` with one of three members: the monmap is the problem, not the daemon."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "monmap را استخراج کن، دو عضو مرده را با `monmaptool --rm` حذف کن و تزریق کن."
+        en: "Extract the monmap, remove the two dead members with `monmaptool --rm`, and inject it."
+        ref: "18-disaster-recovery#sec-18-8"
+        ref_t: {fa: "فصل ۱۸ · وقتی همه‌ی MONها از دست می‌روند", en: "Chapter 18 · When all MONs are lost"}
+      - fa: "همه‌ی کار روی MON متوقف و داخل `cephadm shell --name mon.node3`."
+        en: "All of it on a stopped MON, inside `cephadm shell --name mon.node3`."
+        ref: "07-cluster-operations#sec-07-2-3"
+        ref_t: {fa: "فصل ۷ · systemd در پشت صحنه", en: "Chapter 7 · systemd behind the scenes"}
+    debrief:
+      fa: "یک MON سالم یعنی همه‌ی نقشه‌ها سالم‌اند. جراحی monmap ترسناک به نظر می‌رسد ولی فقط فهرست اعضا را تغییر می‌دهد. پیش از هر کار، از store آن MON کپی بگیر."
+      en: "One healthy MON means every map is safe. monmap surgery looks scary but only changes the member list. Before anything, copy that MON's store."
+
+  - id: 98
+    rank: 17
+    time: 1140
+    record: 340
+    par: 5
+    host: node1
+    clock: "15:30"
+    cluster:
+      fsid: 7b3f9d26-4e81-4a5c-b0d7-1c6e8a2f5b93
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 12040, app: rgw, stored_gib: 6}
+      rgw: {service: zone-b, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 11036}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      multisite: {realm: gold, zonegroup: iran, zone: zone-b, master: zone-a}
+      seed: 563
+      down_for: 14400
+    faults:
+      - {type: multisite_master_down, zone: zone-a}
+      - {type: site_unreachable, cluster: site-a}
+    diagnose: ["radosgw-admin sync status", "radosgw-admin zonegroup get"]
+    root_cause: ["radosgw-admin period get"]
+    fix: ["radosgw-admin zone modify --rgw-zone=zone-b --master --default", "radosgw-admin period update --commit", "ceph orch restart rgw.zone-b"]
+    traps:
+      - {cmd: "radosgw-admin zone delete --rgw-zone=zone-a", fa: "زون قدیمی را برای همیشه حذف می‌کند؛ failback غیرممکن می‌شود.", en: "Removes the old zone for good; failback becomes impossible."}
+      - {cmd: "radosgw-admin period update --commit", by_model: true, fa: "commit پیش از master کردن zone-b به master قدیمی فرستاده می‌شود که در دسترس نیست.", en: "A commit before zone-b is made master goes to the old master, which is unreachable."}
+    title:
+      fa: "زون اصلی که رفت"
+      en: "When the master zone is gone"
+    story:
+      fa: "ساعت ۱۵:۳۰ است. سایت A برای چند ساعت از دسترس خارج است. خواندن و نوشتن شیء روی زون B کار می‌کند، ولی ساختن باکت یا کاربر جدید شکست می‌خورد."
+      en: "It's 15:30. Site A is out for several hours. Object reads and writes work on zone B, but creating a new bucket or user fails."
+    story_ref: {ref: "05-rgw-multisite#sec-05-2-2", fa: "فصل ۵ · چه چیزی و چطور تکثیر می‌شود؟", en: "Chapter 5 · What is replicated, and how?"}
+    complaints:
+      - {who: "s3", fa: "مشتریان S3: ساختن باکت شکست می‌خورد.", en: "S3 customers: bucket creation fails."}
+      - {who: "management", fa: "مدیریت: سایت A تا شب برنمی‌گردد؛ صبر نمی‌کنیم.", en: "Management: site A won't be back before tonight; we are not waiting."}
+    hints:
+      - fa: "چه چیزی کار می‌کند و چه چیزی نه؟ داده بله، فراداده نه."
+        en: "What works and what doesn't? Data yes, metadata no."
+        ref: "05-rgw-multisite#sec-05-2-2"
+        ref_t: {fa: "فصل ۵ · چه چیزی و چطور تکثیر می‌شود؟", en: "Chapter 5 · What is replicated, and how?"}
+      - fa: "زون B را master کن و period را commit کن."
+        en: "Make zone B master and commit the period."
+        ref: "05-rgw-multisite#sec-05-10-1"
+        ref_t: {fa: "فصل ۵ · وقتی master zone از دسترس خارج می‌شود", en: "Chapter 5 · When the master zone becomes unavailable"}
+      - fa: "RGWهای زون B را ری‌استارت کن تا period تازه را بخوانند."
+        en: "Restart zone B's RGWs so they read the new period."
+        ref: "05-rgw-multisite#sec-05-10-3"
+        ref_t: {fa: "فصل ۵ · یک runbook حداقلی", en: "Chapter 5 · A minimal runbook"}
+    debrief:
+      fa: "multisite فقط یک master برای فراداده دارد. جابه‌جایی آن دو دستور است؛ مهم این است که وقتی سایت قدیمی برمی‌گردد، اول period را pull کند و خودش را master نداند."
+      en: "Multisite has one master for metadata. Moving it is two commands; what matters is that the old site, when it returns, pulls the period first and doesn't think it is master."
+
+  - id: 99
+    rank: 17
+    time: 1140
+    record: 340
+    par: 4
+    host: node1
+    clock: "19:25"
+    cluster:
+      fsid: d4a81c57-9e26-4b3f-8c0d-5f7a2e9b1c64
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 52000, app: cephfs, stored_gib: 10}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 96000, app: cephfs, stored_gib: 60}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: qmrtzo}
+        - {fs: cephfs, host: node2, id: bxwfua, standby: true}
+      seed: 569
+      down_for: 1800
+    faults:
+      - {type: pool_quota_full, pool: cephfs.cephfs.meta, max_bytes: 10737418240}
+      - {type: mds_read_only, rank: 0}
+    diagnose: ["ceph health detail", "ceph osd pool get-quota cephfs.cephfs.meta", "ceph fs status"]
+    root_cause: ["ceph df"]
+    fix: ["ceph osd pool set-quota cephfs.cephfs.meta max_bytes 0", "ceph mds fail cephfs:0"]
+    traps:
+      - {cmd: "ceph fs fail cephfs", fa: "کل فایل‌سیستم را پایین می‌آورد؛ مشکل فقط سهمیه است.", en: "Takes the whole file system down; the problem is only the quota."}
+      - {cmd: "ceph fs reset cephfs --yes-i-really-mean-it", fa: "ابزار بازیابی فاجعه برای مشکلی که یک سهمیه است.", en: "A disaster-recovery tool for a problem that is just a quota."}
+    title:
+      fa: "سیستم فایلی که فقط‌خواندنی شد"
+      en: "A file system that turned read-only"
+    story:
+      fa: "ساعت ۱۹:۲۵ است. همه‌ی نوشتن‌ها روی CephFS خطای «Read-only file system» می‌دهند. خواندن کار می‌کند. پیام‌ها از ساعت ۱۸:۵۰ شروع شده."
+      en: "It's 19:25. Every write to CephFS fails with 'Read-only file system'. Reads work. The errors started at 18:50."
+    story_ref: {ref: "06-cephfs#sec-06-9-1", fa: "فصل ۶ · پایش روزانه", en: "Chapter 6 · Daily monitoring"}
+    complaints:
+      - {who: "users", fa: "کاربران: نمی‌توانیم فایلی ذخیره کنیم.", en: "Users: we can't save any file."}
+      - {who: "ops", fa: "عملیات: اسکریپت ما فقط سهمیه‌ی pool‌های «بزرگ» را تنظیم کرد.", en: "Ops: our script only set quotas on 'big' pools."}
+    hints:
+      - fa: "دو هشدار به هم وصل‌اند: کدام pool پر است؟"
+        en: "The two warnings are linked: which pool is full?"
+        ref: "06-cephfs#sec-06-9-1"
+        ref_t: {fa: "فصل ۶ · پایش روزانه", en: "Chapter 6 · Daily monitoring"}
+      - fa: "MDS هنگام خطای نوشتن به read-only می‌رود."
+        en: "The MDS goes read-only on a write error."
+        ref: "06-cephfs#sec-06-5-2"
+        ref_t: {fa: "فصل ۶ · journal، segment و dirfrag", en: "Chapter 6 · Journal, segments and dirfrags"}
+      - fa: "سهمیه را بردار و rank 0 را fail کن تا standby تازه بالا بیاید."
+        en: "Remove the quota and fail rank 0 so a fresh standby takes over."
+        ref: "06-cephfs#sec-06-2-4"
+        ref_t: {fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+    debrief:
+      fa: "فقط‌خواندنی شدن MDS واکنش محافظتی است. علت را رفع کن و بعد MDS را تازه کن. pool فراداده کوچک است ولی پر شدنش کل سیستم فایل را می‌ایستاند."
+      en: "An MDS going read-only is a protective reaction. Fix the cause, then refresh the MDS. The metadata pool is small, but filling it stops the whole file system."
+
+  - id: 100
+    rank: 17
+    time: 1140
+    record: 340
+    par: 7
+    host: node1
+    clock: "10:35"
+    cluster:
+      fsid: 5c2e8f13-a6d9-4b47-9e15-0b7d3c6a8f29
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+        - {name: node5, addr: "10.0.0.15", osds: [8, 9]}
+        - {name: node6, addr: "10.0.0.16", osds: [10, 11]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 64, size: 3, min_size: 2, objects: 3600, app: rbd, stored_gib: 13}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 571
+      down_for: 600
+    faults:
+      - {type: crush_changed, from_epoch: 1840, to_epoch: 1846}
+    diagnose: ["ceph -s", "ceph osd tree", "ceph log last 50"]
+    root_cause: ["ceph osd dump"]
+    fix: ["ceph osd set norebalance", "ceph osd getmap 1840 -o /tmp/osdmap.1840", "osdmaptool /tmp/osdmap.1840 --export-crush /tmp/crush.1840", "ceph osd setcrushmap -i /tmp/crush.1840", "ceph osd unset norebalance"]
+    traps:
+      - {cmd: "ceph osd crush rm rack1", fa: "rack هنوز میزبان دارد و حذف نمی‌شود؛ جابه‌جایی دستی میزبان‌ها خطای بیشتری می‌آورد.", en: "The rack still holds hosts and is not removed; moving hosts by hand invites more mistakes."}
+      - {cmd: "ceph osd set nobackfill", fa: "nobackfill جابه‌جایی را نگه می‌دارد ولی نقشه‌ی اشتباه می‌ماند و PGها remapped می‌مانند.", en: "nobackfill holds the movement but the wrong map stays and PGs stay remapped."}
+    title:
+      fa: "تغییر CRUSHی که نصف داده را جابه‌جا کرد"
+      en: "A CRUSH change that moved half the data"
+    story:
+      fa: "ساعت ۱۰:۳۵ است. یک همکار برای «آماده شدن برای رک‌های جدید» سطل‌های rack ساخته و میزبان‌ها را جابه‌جا کرده. حالا ۶۱٪ اشیاء جابه‌جا می‌شوند و تأخیر کلاینت‌ها سه برابر شده."
+      en: "It's 10:35. A colleague created rack buckets and moved hosts 'to prepare for the new racks'. Now 61% of objects are moving and client latency has tripled."
+    story_ref: {ref: "08-under-the-hood#sec-08-3-1", fa: "فصل ۸ · سلسله‌مراتب", en: "Chapter 8 · The hierarchy"}
+    complaints:
+      - {who: "vm", fa: "VMها: تأخیر دیسک از ۲ به ۷ میلی‌ثانیه رسید.", en: "VMs: disk latency went from 2 to 7 ms."}
+      - {who: "colleague", fa: "همکار: فکر می‌کردم سطل خالی چیزی را عوض نمی‌کند.", en: "Colleague: I thought an empty bucket changes nothing."}
+    hints:
+      - fa: "هر تغییر CRUSH یک epoch تازه‌ی osdmap است. کدام epoch آخرین وضعیت خوب بود؟"
+        en: "Every CRUSH change is a new osdmap epoch. Which epoch was the last good state?"
+        ref: "08-under-the-hood#sec-08-3-1"
+        ref_t: {fa: "فصل ۸ · سلسله‌مراتب", en: "Chapter 8 · The hierarchy"}
+      - fa: "نقشه‌ی CRUSH قدیمی را از osdmap همان epoch بیرون بکش."
+        en: "Pull the old CRUSH map out of that epoch's osdmap."
+        ref: "28-low-crush-bits#sec-28-4"
+        ref_t: {fa: "فصل ۲۸ · crush_do_rule گام‌به‌گام", en: "Chapter 28 · crush_do_rule step by step"}
+      - fa: "با `norebalance` بازگردان؛ داده‌ای که هنوز جابه‌جا نشده، دیگر جابه‌جا نمی‌شود."
+        en: "Roll back under `norebalance`; data not yet moved won't move."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+    debrief:
+      fa: "بازگرداندن CRUSH به epoch قبلی معمولاً ارزان‌تر از ادامه‌ی تغییر است، چون بیشتر داده هنوز سر جای قدیمش است. تغییرهای CRUSH را با `crushtool --test` یا osdmaptool پیش‌بینی کن."
+      en: "Rolling CRUSH back to the previous epoch is usually cheaper than carrying on, since most data is still in its old place. Predict CRUSH changes with `crushtool --test` or osdmaptool."
+
+  - id: 101
+    rank: 17
+    time: 1140
+    record: 340
+    par: 4
+    host: node1
+    clock: "02:50"
+    cluster:
+      fsid: 9f4b2d68-1c73-4e0a-b5d9-6e8c1a3f7b02
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+        - {name: node4, addr: "10.0.0.14", osds: [9, 10, 11]}
+      osd_gib: 100
+      rules:
+        - {name: hybrid, hybrid: true}
+      osd_class: {0: ssd, 3: ssd, 6: ssd, 9: ssd}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: db, pgs: 32, size: 3, min_size: 2, objects: 960, app: rbd, stored_gib: 3, rule: hybrid}
+      seed: 577
+      down_for: 300
+    faults:
+      - {type: crush_hybrid_same_host, pool: db, rule: hybrid}
+      - {type: host_down, host: node1, back_at: 150}
+    diagnose: ["ceph health detail", "ceph pg map 3.e", "ceph osd find 0", "ceph osd crush rule dump hybrid"]
+    root_cause: ["ceph osd tree"]
+    fix: ["ceph osd pool set db crush_rule replicated_rule"]
+    traps:
+      - {cmd: "ceph osd pool set db min_size 1", fa: "PGهای تک‌نسخه‌ای را باز می‌کند؛ دقیقاً همان ریسکی که قاعده‌ی ترکیبی پنهان کرده بود.", en: "Opens single-copy PGs; exactly the risk the hybrid rule was hiding."}
+      - {cmd: "ceph osd pool set db size 2", fa: "با دو نسخه هر خرابی بعدی داده را تک‌نسخه می‌کند.", en: "With two copies any further failure leaves a single copy."}
+    title:
+      fa: "قاعده‌ی ترکیبی که دو نسخه را کنار هم گذاشت"
+      en: "A hybrid rule that put two copies together"
+    story:
+      fa: "ساعت ۰۲:۵۰ بامداد است. `node1` کرش کرد و چند PG از pool پایگاه داده غیرفعال شد. مگر سه نسخه روی سه میزبان نبود؟"
+      en: "It's 02:50 AM. `node1` crashed and a few PGs of the database pool went inactive. Weren't there three copies on three hosts?"
+    story_ref: {ref: "08-under-the-hood#sec-08-3-4", fa: "فصل ۸ · قانون‌ها", en: "Chapter 8 · Rules"}
+    complaints:
+      - {who: "dba", fa: "DBA: پنج جدول قفل شده‌اند.", en: "DBA: five tables are locked."}
+      - {who: "architect", fa: "معمار: این قاعده را از یک وبلاگ برداشتیم؛ سرعت عالی بود.", en: "Architect: we took this rule from a blog; speed was great."}
+    hints:
+      - fa: "دو OSD یک PG را با `ceph osd find` پیدا کن: روی یک میزبان‌اند؟"
+        en: "Find two OSDs of one PG with `ceph osd find`: are they on the same host?"
+        ref: "08-under-the-hood#sec-08-3-4"
+        ref_t: {fa: "فصل ۸ · قانون‌ها", en: "Chapter 8 · Rules"}
+      - fa: "دو `take` مستقل یعنی هیچ تضمینی برای جدایی میزبان نیست."
+        en: "Two independent `take` steps mean no host-separation guarantee."
+        ref: "08-under-the-hood#sec-08-10-1"
+        ref_t: {fa: "فصل ۸ · نسخه‌ی اصلی روی SSD، رونوشت‌ها روی HDD: الگو و دام", en: "Chapter 8 · Primary on SSD, replicas on HDD: pattern and pitfall"}
+      - fa: "pool را به قاعده‌ی امن ببر؛ برای primary SSD از primary-affinity استفاده کن."
+        en: "Move the pool to a safe rule; for SSD primaries use primary-affinity."
+        ref: "08-under-the-hood#sec-08-10"
+        ref_t: {fa: "فصل ۸ · pool روی OSDهای مشخص", en: "Chapter 8 · A pool on specific OSDs"}
+    debrief:
+      fa: "قاعده‌ی ترکیبی SSD/HDD سرعت می‌دهد ولی در کلاستری که میزبان‌ها هر دو نوع را دارند، جدایی میزبان را نمی‌دهد. پیش از استفاده، با `crushtool --test` نسخه‌های هم‌میزبان را بشمار."
+      en: "A hybrid SSD/HDD rule gives speed, but where hosts have both types it doesn't give host separation. Before using it, count same-host copies with `crushtool --test`."
+
+  - id: 102
+    rank: 17
+    time: 1140
+    record: 340
+    par: 9
+    host: node1
+    clock: "06:15"
+    vary: host
+    cluster:
+      fsid: 3a6d1f84-7e29-4c5b-a0e3-8b4f2c9d6e17
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 1210, app: rbd, stored_gib: 4}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 587
+      down_for: 900
+    faults:
+      - {type: bluefs_enospc, osd: 4, vg_free_gib: 40}
+      - {type: ratios_out_of_order, nearfull: 0.85, backfillfull: 0.9, full: 0.98}
+      - {type: flag_set, flag: noout}
+    diagnose: ["ceph crash ls-new", "ceph crash info <crash>", "ceph osd dump", "ceph osd df"]
+    root_cause: ["ssh node3 vgs"]
+    fix: ["ceph orch daemon stop osd.4", "ssh node3 sudo lvextend -L +30G ceph-41fc8a9c-1f4c-4b2a-9e3d-000044d86499/osd-block-79c3d699-6a1d-4e0f-b2c7-00009483b4de", "ssh node3 sudo cephadm shell --name osd.4 -- ceph-bluestore-tool bluefs-bdev-expand --path /var/lib/ceph/osd/ceph-4", "ceph orch daemon start osd.4", "ceph osd set-full-ratio 0.95", "ceph osd unset noout", "ceph crash archive-all"]
+    traps:
+      - {cmd: "ceph osd out 4 (to rebuild elsewhere)", fa: "در کلاستر نزدیک full، بازسازی داده‌ی osd.4 بقیه‌ی OSDها را full می‌کند.", en: "On a near-full cluster, rebuilding osd.4's data fills the other OSDs."}
+      - {cmd: "ceph osd purge 4 --yes-i-really-mean-it", fa: "یک نسخه‌ی سالم داده را دور می‌اندازی تا جایی آزاد شود.", en: "Throws away a healthy copy of the data to free space."}
+    title:
+      fa: "OSDی که برای متادیتای خودش جا نداشت"
+      en: "An OSD with no room for its own metadata"
+    story:
+      fa: "ساعت ۰۶:۱۵ است. `osd.4` شب گذشته کرش کرد و هر بار که راه می‌افتد، چند ثانیه بعد دوباره می‌میرد. کلاستر نزدیک full بود و کسی ratio را بالا برده بود."
+      en: "It's 06:15. `osd.4` crashed last night and every time it starts it dies again within seconds. The cluster was near full and someone had raised the ratios."
+    story_ref: {ref: "24-low-bluestore-on-disk#sec-24-4", fa: "فصل ۲۴ · BlueFS: فایل‌سیستمی برای RocksDB", en: "Chapter 24 · BlueFS: a file system for RocksDB"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: خرید دیسک دو هفته طول می‌کشد.", en: "Capacity: buying disks takes two weeks."}
+      - {who: "on-call", fa: "مدیر شیفت: OSD هر بار راه می‌افتد و می‌میرد. چه کنیم؟", en: "Shift lead: the OSD starts and dies every time. What do we do?"}
+    hints:
+      - fa: "متن crash را بخوان: `bluefs enospc`."
+        en: "Read the crash text: `bluefs enospc`."
+        ref: "24-low-bluestore-on-disk#sec-24-4"
+        ref_t: {fa: "فصل ۲۴ · BlueFS: فایل‌سیستمی برای RocksDB", en: "Chapter 24 · BlueFS: a file system for RocksDB"}
+      - fa: "OSD متوقف را با بزرگ کردن LV و `bluefs-bdev-expand` جا بده."
+        en: "Give the stopped OSD room by growing the LV and running `bluefs-bdev-expand`."
+        ref: "12-bluestore#sec-12-5-3"
+        ref_t: {fa: "فصل ۱۲ · ابزار ceph-bluestore-tool", en: "Chapter 12 · The ceph-bluestore-tool utility"}
+      - fa: "علت اصلی ratioهاست: full را به ۰٫۹۵ برگردان."
+        en: "The root cause is the ratios: put full back to 0.95."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+    debrief:
+      fa: "ratio‌های full برای محافظت از خود OSD هستند. بالا بردن آن‌ها چند روز وقت می‌خرد و ممکن است یک OSD را غیرقابل‌راه‌اندازی کند. تنها جواب ماندگار، ظرفیت یا حذف داده است."
+      en: "Full ratios protect the OSD itself. Raising them buys a few days and can leave an OSD unable to start. The only lasting answer is capacity or deleting data."
