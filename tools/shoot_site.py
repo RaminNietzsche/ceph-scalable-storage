@@ -448,6 +448,7 @@ def drill_section(browser):
 # rank -> (its last scenario, the commands that solve it with the fix last, a word for the first shot)
 RANK_FINALS = {
     6: (36, ['ceph health detail', 'ceph log last cephadm', 'ssh node2 sudo systemctl disable --now nginx', 'ceph orch daemon restart rgw.s3.node2.kqzvhm'], 'port80'),
+    7: (42, ['rbd mirror pool status', 'ceph orch ps --daemon-type rbd-mirror', 'ceph orch daemon start rbd-mirror.node1.qhvzra'], 'mirror'),
 }
 
 
