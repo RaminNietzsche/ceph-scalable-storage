@@ -744,6 +744,8 @@ r = play(LV(91)); r.exec('ceph orch host rm node4 --offline --force');
 ok(!r.cluster.osds[6] && !r.cluster.osds[7] && !/node4/.test(r.exec('ceph orch host ls').out) && /host node4/.test(r.exec('ceph osd tree').out) && !r.done, 'level 91: removing the offline host purges its OSDs, the CRUSH bucket stays');
 r.exec('ceph osd crush rm node4'); until(r, 0, 5);
 ok(r.done && r.wrong === 0, 'level 91: removing the empty bucket finishes it');
+r = play(LV(91));
+ok(r.exec('ceph osd purge 6').out === 'purged osd.6' && r.wrong === 0, 'level 91: once safe-to-destroy passes, purge needs no flag');
 r = play(LV(91)); r.exec('ceph osd purge 2 --yes-i-really-mean-it');
 ok(/EBUSY/.test(r.exec('ceph osd purge 2 --yes-i-really-mean-it').out), 'level 91: a live OSD cannot be purged');
 r = play(LV(92));

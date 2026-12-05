@@ -153,9 +153,9 @@ categories:
         en: Manually mark an OSD down in the cluster osdmap
         ref: sec-07-9
         danger: true
-      - cmd: ceph osd purge <osd-id> --yes-i-really-mean-it
-        fa: پاک‌کردن کامل OSD از نقشه‌ی CRUSH، احراز هویت و osdmap
-        en: Purge all OSD state from CRUSH, cephx and osdmap
+      - cmd: ceph osd purge <osd-id>
+        fa: پاک‌کردن کامل OSD ازکارافتاده از CRUSH، احراز هویت و osdmap؛ فقط اگر safe-to-destroy قبول کند (--force این بررسی را دور می‌زند)
+        en: Purge a down OSD from CRUSH, cephx and osdmap; runs only if safe-to-destroy passes (--force skips that check)
         ref: sec-19-3
         danger: true
       - cmd: ceph orch osd rm --replace <osd-id>

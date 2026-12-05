@@ -5912,7 +5912,7 @@ levels:
       - {type: host_lost, host: node4, osds: [6, 7]}
     diagnose: ["ceph health detail", "ceph osd tree", "ceph pg stat", "ceph orch host ls"]
     root_cause: ["ceph osd safe-to-destroy 6 7"]
-    fix: ["ceph osd purge 6 --yes-i-really-mean-it", "ceph osd purge 7 --yes-i-really-mean-it", "ceph orch host rm node4 --offline --force", "ceph osd crush rm node4"]
+    fix: ["ceph osd purge 6", "ceph osd purge 7", "ceph orch host rm node4 --offline --force", "ceph osd crush rm node4"]
     traps:
       - {cmd: "ceph orch host rm node4", by_model: true, fa: "بدون `--offline` منتظر تخلیه‌ی میزبانی می‌ماند که پاسخ نمی‌دهد.", en: "Without `--offline` it waits to drain a host that never answers."}
       - {cmd: "ceph osd crush rm node4", by_model: true, fa: "سطل CRUSH میزبان هنوز OSD دارد و حذف نمی‌شود؛ اول OSDها را purge کن.", en: "The host bucket still holds OSDs and is not removed; purge the OSDs first."}
