@@ -57,8 +57,8 @@ Read-only commands never count against the reader.
 ## Ranks and medals
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
-(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم and 37-42 to گروهبان یکم (Sergeant First Class), so the first seven ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; گروهبان یکم needs scenarios 1-42. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم and 43-48 to استوار دوم (Warrant Officer), so the first eight ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; استوار دوم needs scenarios 1-48. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -115,7 +115,13 @@ should live) and an `acting` set (where its data is); when they differ it is rem
 at 8 objects/s, held by `nobackfill`, and by `norebalance` while it is not degraded. Recovery of
 missing copies runs at 3.5 objects/s (six times that with `osd_mclock_profile high_recovery_ops`, a small share with `high_client_ops`) and is held by `norecover`. Scrubs run four PGs at a time once
 due and only inside the `osd_scrub_begin_hour` - `osd_scrub_end_hour` window (equal hours mean any hour), held by `noscrub` and `nodeep-scrub`; `PG_NOT_SCRUBBED` and `PG_NOT_DEEP_SCRUBBED` follow the
-intervals in the config database. Health checks are sorted by code, as `ceph health detail` prints them.
+intervals in the config database. Health checks are sorted by code, as `ceph health detail` prints them. The balancer
+evens out PG data toward each OSD's share (scaled by its reweight), but plans nothing while the
+misplaced ratio is above `target_max_misplaced_ratio`. Every daemon has a version; `ceph versions`,
+`ceph orch ps` and `DAEMON_OLD_VERSION` read it, `ceph orch upgrade check` pulls an image without
+changing anything, and a running upgrade replaces one daemon every two seconds (mgr, mon, crash, OSDs,
+then the rest). Hosts have a public interface and, when the level gives one, a management address
+(`ssh <host>-mgmt`) that still answers when the public network is down.
 
 Fault types (`faults` in a level):
 
@@ -147,7 +153,7 @@ Fault types (`faults` in a level):
 | `rbd_watcher` | `image`, `client`, `addr` | an image to delete is still mapped on a client machine (a watcher); fixed when the image is gone. `rbd rm` refuses while watched; blocklisting the client is wrong, and so is removing `rbd_*` objects by hand |
 | `mon_disk_low` | `host`, `avail_pct` | journald fills `/var` on a MON host (`MON_DISK_LOW` under `mon_data_avail_warn`, `MON_DISK_CRIT` under `mon_data_avail_crit`); fixed when `/var` has 30% free and both limits are at their defaults or higher |
 | `osd_imbalance` | `osd`, `pct`, `avg` | the PGs sit unevenly: the OSD is at `pct` %USE and the rest around `avg` (`OSD_NEARFULL`, `POOL_NEARFULL` at the ratios); fixed when the spread between OSDs is under 8 points and `nearfull_ratio` is still 0.85 or lower. An active balancer in a mode other than `none` evens the OSDs over about half a minute |
-| `balancer_off` | | `ceph balancer status` says inactive, mode `none`; fixed when it is on in a mode that moves PGs |
+| `balancer_off` | `mode` | `ceph balancer status` says inactive, mode `none` (or `mode`); fixed when it is on in a mode that moves PGs |
 | `ratios_out_of_order` | `nearfull`, `backfillfull`, `full` | the full ratios in the OSD map (`OSD_OUT_OF_ORDER_FULL`, an error); fixed when nearfull < backfillfull < full and none is above 0.85 / 0.90 / 0.95. A ratio set above those, or one that breaks an order that was right, is wrong |
 | `device_class_wrong` | `osds`, `actual`, `reported`, `pool`, `rule` | the OSDs carry the `reported` class, so the pool's class rule (from `cluster.rules`) finds no OSD and its PGs stay `unknown` (`PG_AVAILABILITY`); fixed when the OSDs have the `actual` class and the pool still uses its rule. `set-device-class` over a bound class is refused (EBUSY); moving the pool to another rule is wrong |
 | `crush_weight_zero` | `osds` | the OSDs are up and in with CRUSH weight 0 and get no PGs (health stays OK; `osd_crush_initial_weight 0` in `cluster.config` explains it); fixed when each weight is within 20% of the disk size in TiB. A weight far above the size is wrong, and `ceph osd reweight` does not touch the CRUSH weight |
@@ -156,6 +162,13 @@ Fault types (`faults` in a level):
 | `crush_host_moved` | `host`, `root` | the host sits under another CRUSH root, so `replicated_rule` (root `default`) finds two hosts and the PGs are undersized; fixed when the host is back under `default` and every pool uses a rule with failure domain host. `ceph osd crush rule create-replicated ... osd` is wrong |
 | `admin_keyring_missing` | `host` | the host lost its `_admin` label and `/etc/ceph/ceph.client.admin.keyring`; `ceph`, `rados`, `rbd` and `radosgw-admin` there fail to connect (health stays OK). Another `_admin` host still runs them over ssh. Fixed when the label is back (cephadm writes the keyring a few seconds later) and two hosts have the keyring; removing the last other `_admin` label is wrong |
 | `mds_client_late_release` | `client_id`, `host`, `addr`, `fs` | a CephFS session (from `cluster.fs_clients`, or added) holds caps and does not answer (`MDS_CLIENT_LATE_RELEASE`, `MDS_SLOW_REQUEST`); fixed when the session is evicted (`ceph tell mds.<fs>:0 client evict id=N`, which blocklists it). Evicting healthy sessions is wrong (they reconnect); `ceph mds fail` is wrong and the client stays stuck |
+| `host_nic_down` | `host`, `nic`, `network` | the host's public interface is down: its MON leaves the quorum, its OSDs are down (`MON_DOWN`, `OSD_HOST_DOWN`, `CEPHADM_HOST_CHECK_FAILED`); `ssh <host>` gets no route, while `ssh <host>-mgmt` (the host's `mgmt` address) still works for `ip`, `journalctl -k` and `dmesg`. Fixed with `ip link set <nic> up`; removing the host offline ends the run |
+| `osd_backfillfull` | `osd`, `pct`, `avg` | like `osd_imbalance`, at backfillfull (`OSD_BACKFILLFULL`, `POOL_BACKFILLFULL`); fixed when the OSD is under `nearfull_ratio`, still in, and the ratios are at their defaults or lower. `ceph osd reweight` below 1 on a full OSD is a fix and moves data off it |
+| `pg_backfill_toofull` | `pgs` | that many PGs get one copy mapped to the backfillfull OSD (while its reweight is 1) and wait in `backfill_toofull` (`PG_BACKFILL_FULL`); fixed when no PG waits for room |
+| `upgrade_failed_pull` | `image`, `want` | a cephadm upgrade to an image that does not exist is paused (`UPGRADE_FAILED_PULL`); fixed when no upgrade is running and every daemon runs `want`. `ceph orch upgrade start` with a real image upgrades one daemon every two seconds; resuming the bad one, or redeploying a daemon on it, is wrong |
+| `require_osd_release_old` | `current`, `target`, `old_osds`, `old_version` | `require_osd_release` is still `current` and the listed OSDs run `old_version` (`DAEMON_OLD_VERSION`, then `OSD_UPGRADE_FINISHED`); fixed when every OSD runs `target` and the floor is `target`. `require-osd-release` refuses while an up OSD is older |
+| `rgw_large_omap` | `bucket`, `shards`, `objects`, `pg_idx` | the bucket index has too many keys per shard (`LARGE_OMAP_OBJECTS`, a cluster log line names the index PG); the warning clears on the next deep scrub of that PG. Fixed when objects per shard are within `rgw_max_objs_per_shard` and the warning is gone; with `rgw_dynamic_resharding` on, RGW reshards by itself after 30 s. Removing the bucket ends the run |
+| `mds_cache_oversized` | `usage_mb`, `recall` | the MDS cache holds `usage_mb` (`MDS_CACHE_OVERSIZED` above `mds_health_cache_threshold` times `mds_cache_memory_limit`, `MDS_CLIENT_RECALL` for the sessions); fixed when the cache fits the limit. `cache drop` is wrong: it empties the cache and it fills again |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
 and a test in `Cluster.prototype.resolved` that says whether it is really fixed.
