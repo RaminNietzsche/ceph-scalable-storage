@@ -453,6 +453,7 @@ RANK_FINALS = {
     9: (54, ['rbd mirror image status rbd/db01', 'rbd mirror snapshot schedule add --pool rbd 15m', 'rbd mirror image snapshot rbd/db01'], 'snapshot'),
     10: (60, ['radosgw-admin sync status', 'ceph orch ps --daemon-type rgw', 'ceph orch start rgw.zone-b'], 'sync'),
     11: (66, ['ceph fs subvolume info cephfs projects', 'ceph df', 'ceph fs subvolume resize cephfs projects 4398046511104'], 'quota'),
+    12: (72, ['ceph mon dump', 'ceph orch host set-addr node3 10.0.0.23', 'ceph orch daemon rm mon.node3 --force'], 'monaddr'),
 }
 
 
