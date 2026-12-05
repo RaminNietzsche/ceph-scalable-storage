@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 84, 'eighty-four levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 90, 'ninety levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -696,6 +696,44 @@ until(r, 0, 300);
 ok(!r.done && /inactive/.test(r.exec('ceph health').out), 'level 84: node6 coming back does not help while node5 stays in maintenance');
 r = play(LV(84));
 ok(/between 4 and size/.test(r.exec('ceph osd pool set ec42 min_size 3').out) && r.cluster.pool('ec42').min === 5, 'level 84: min_size below k is refused');
+
+// scenarios 85-90 (rank 15)
+const L85 = '/var/log/ceph/6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28/ceph-mon.node1.log';
+r = play(LV(85));
+ok(/RADOS timed out/.test(r.exec('ceph -s').out) && /reached critical levels/.test(r.exec('ssh node1 journalctl -u ceph-6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28@mon.node1').out) && /9[0-9]%/.test(r.exec('ssh node1 df -h /var').out) && /4[0-9]G\s+\/var\/log\/ceph\/.*ceph-mon\.node1\.log/.test(r.exec('ssh node1 du -sh /var/log/ceph/*/*').out), 'level 85: two MONs shut down on a /var full of debug log');
+r.exec('ssh node1 sudo cephadm unit --name mon.node1 start'); until(r, 0, 10);
+ok(/RADOS timed out/.test(r.exec('ceph -s').out), 'level 85: starting a MON on a full disk shuts it down again');
+r = play(LV(85)); r.exec('ssh node1 sudo truncate -s 0 ' + L85); r.exec('ssh node1 sudo cephadm unit --name mon.node1 start'); until(r, 0, 10);
+ok(/quorum node1,node3/.test(r.exec('ceph -s').out) && !r.done, 'level 85: one MON back gives quorum, node2 still down');
+r = play(LV(85)); r.exec('ssh node1 sudo truncate -s 0 ' + L85); r.exec('ssh node1 sudo cephadm unit --name mon.node1 start'); r.exec('ssh node2 sudo truncate -s 0 ' + L85.replace(/node1/, 'node2')); r.exec('ssh node2 sudo cephadm unit --name mon.node2 start'); until(r, 0, 60);
+ok(!r.done && /debug_mon/.test(r.exec('ceph config dump').out), 'level 85: with debug_mon still at 20/20 the run is not over');
+r = play(LV(85)); r.exec('ssh node1 sudo rm -rf /var/lib/ceph/6c2d9e14-8a73-4f05-b1e6-3d7a0c5f9b28/mon.node1/store.db'); r.tick(1);
+eq(r.failed, 'mon_store_deleted', 'level 85: deleting the MON store ends the run');
+r = play(LV(86));
+ok(/no daemons active/.test(r.exec('ceph -s').out) && /mon = "allow r"/.test(r.exec('ceph auth get mgr.node1.kxqzpa').out) && /\^CInterrupted/.test(r.exec('ceph orch ps').out), 'level 86: no active mgr, read-only keys, orchestrator hangs');
+r.exec("ceph auth caps mgr.node1.kxqzpa mon 'profile mgr' osd 'allow *' mds 'allow *'"); until(r, 0, 20);
+ok(/no daemons active/.test(r.exec('ceph -s').out), 'level 86: new caps alone do not start the failed mgr');
+r.exec('ssh node1 sudo cephadm unit --name mgr.node1.kxqzpa restart'); until(r, 20, 40);
+ok(/mgr: node1\.kxqzpa\(active/.test(r.exec('ceph -s').out) && !r.done, 'level 86: one mgr back, the other still has the old key');
+r = play(LV(87));
+ok(/too many PGs per OSD/.test(r.exec('ceph health').out) && /pg_num 1024 .*autoscale_mode off/.test(r.exec('ceph osd pool ls detail').out), 'level 87: 1024 PGs with autoscale off');
+r.exec('ceph osd pool set rbd pg_num 64'); until(r, 0, 20);
+ok(!r.done && r.cluster.pool('rbd').pgs < 1024 && r.cluster.pool('rbd').pgs > 64, 'level 87: PGs merge over time, not at once');
+r = play(LV(87)); r.exec('ceph osd pool set rbd pg_num 8');
+ok(r.wrong === 0 && !r.done, 'level 87: too few PGs is no fix');
+r = play(LV(88));
+ok(/out of quorum: node3/.test(r.exec('ceph -s').out) && /No route to host/.test(r.exec('nc -zv 10.0.0.13 3300').out) && !/ceph/.test(r.exec('ssh node3 firewall-cmd --list-all').out), 'level 88: node3 MON runs, but the fresh zone has no ceph services');
+r.exec('ssh node3 sudo firewall-cmd --permanent --add-service=ceph-mon'); until(r, 0, 20);
+ok(/out of quorum: node3/.test(r.exec('ceph -s').out), 'level 88: a permanent rule without reload changes nothing');
+r.exec('ssh node3 sudo firewall-cmd --reload'); until(r, 20, 50);
+ok(!/out of quorum/.test(r.exec('ceph -s').out) && !r.done, 'level 88: MON ports open, quorum back, OSD ports still closed');
+r = play(LV(89));
+ok(/crush_rule: ssd-rule/.test(r.exec('ceph osd pool get default.rgw.buckets.index crush_rule').out) && /2 osds down/.test(r.exec('ceph health').out), 'level 89: the index pool sits on the SSD rule, and both SSDs are down');
+r.exec('ceph orch daemon start osd.0'); r.exec('ceph orch daemon start osd.1'); until(r, 0, 900);
+ok(!r.done && /undersized/.test(r.exec('ceph health detail').out), 'level 89: SSDs on one host cannot hold three copies of the index');
+r = play(LV(90));
+ok(/Input\/output error/.test(r.exec('ssh render1 ls /mnt/shared').out) && /10\.0\.2\.41:0\/3829471102/.test(r.exec('ceph osd blocklist ls').out) && /reconnect denied/.test(r.exec('ssh render1 dmesg').out), 'level 90: the render client is blocklisted and its mount is dead');
+ok(/target is busy/.test(r.exec('ssh render1 sudo umount /mnt/shared').out) && r.wrong === 0, 'level 90: a plain umount is busy');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
