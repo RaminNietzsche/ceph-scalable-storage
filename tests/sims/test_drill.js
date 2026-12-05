@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 66, 'sixty-six levels');
-[4, 5, 6, 7, 8, 9, 10, 11].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 72, 'seventy-two levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -582,6 +582,40 @@ r = play(LV(66));
 ok(/"bytes_pcent": "100\.00"/.test(r.exec('ceph fs subvolume info cephfs projects').out) && r.cluster.health().status === 'HEALTH_OK', 'level 66: health is OK, the subvolume is at its quota');
 r.exec('ceph fs subvolume resize cephfs projects 8796093022208'); until(r, 0, 30);
 ok(!r.done && r.wrong === 1, 'level 66: more than the approved quota is wrong');
+
+// scenarios 67-72 (rank 12)
+r = play(LV(67));
+ok(/client\.61207\s+auto 140211830716416\s+10\.0\.2\.12:0\//.test(r.exec('rbd lock ls vms/vm-0042_disk').out) && /failed to blocklist lock owner: \(13\) Permission denied/.test(r.exec('ssh hv5 cat /var/log/libvirt/qemu/vm-0042.log').out), 'level 67: hv2 still holds the lock, hv5 may not blocklist it');
+r.exec("ceph auth caps client.nova mon 'allow r, allow command \"osd blocklist\"' osd 'allow rwx pool=vms'"); until(r, 0, 60);
+ok(!r.done, 'level 67: caps that drop the images and backups pools are no fix');
+r = play(LV(67)); r.exec("ceph auth caps client.nova mon 'profile rbd' osd 'profile rbd pool=vms, profile rbd pool=images, profile rbd-read-only pool=backups'"); until(r, 0, 60);
+ok(/listed 14 entries/.test(r.exec('ceph osd blocklist ls').out) && /10\.0\.2\.15:0\//.test(r.exec('rbd lock ls vms/vm-0042_disk').out), 'level 67: hv5 fences hv2 and takes the 14 locks');
+r = play(LV(68));
+ok(/mon\.node1 is 18 GiB >= mon_data_size_warn \(15 GiB\)/.test(r.exec('ceph health detail').out) && /"osdmap_first_committed": 19723/.test(r.exec('ceph report').out), 'level 68: fat MON stores, maps not trimmed');
+r.exec('ceph osd pool set legacy size 2'); until(r, 0, 60);
+ok(!r.done && r.wrong === 1, 'level 68: size 2 is wrong');
+r = play(LV(68)); r.exec('ceph config set mon mon_data_size_warn 68719476736'); until(r, 0, 60);
+ok(!r.done && !/MON_DISK_BIG/.test(r.exec('ceph health detail').out), 'level 68: a higher warn level hides the warning and fixes nothing');
+r = play(LV(68)); r.exec('ceph osd pool set legacy size 3'); until(r, 0, 60);
+ok(r.done && /compacted rocksdb/.test(r.exec('ceph tell mon.* compact').out) && r.exec('ceph tell mon.node2 compact').cls === 'noop', 'level 68: after the trim compacting is harmless');
+r = play(LV(69));
+ok(/Client client\.admin marked osd\.6 out/.test(r.exec('ceph log last 100').out) && /osd\.2 is backfill full/.test(r.exec('ceph health detail').out), 'level 69: osd.6/7 were marked out by hand, osd.2 is backfillfull');
+r = play(LV(70));
+ok(/Behind on trimming \(612\/128\)/.test(r.exec('ceph health detail').out) && /crush_rule 0/.test(r.exec('ceph osd pool ls detail').out.split('\n')[2]), 'level 70: MDS behind on trimming, meta pool on replicated_rule');
+r.exec('ceph config set mds mds_log_max_segments 2048'); until(r, 0, 60);
+ok(!r.done && r.cluster.health().status === 'HEALTH_OK', 'level 70: a larger segment limit hides MDS_TRIM and fixes nothing');
+r = play(LV(71));
+ok(/\(13\) Permission denied/.test(r.exec('radosgw-admin sync status').out) && /P8VJ3TY1CQX6MW0HNL2R/.test(r.exec('ssh rgw-a1 radosgw-admin user info --uid=sync-user').out), 'level 71: sync is refused, the master has a new key');
+r.exec('radosgw-admin zone modify --rgw-zone=zone-b --access-key=P8VJ3TY1CQX6MW0HNL2R --secret=wrong'); r.exec('radosgw-admin period update --commit'); r.exec('ceph orch restart rgw.zone-b'); until(r, 0, 60);
+ok(!r.done && /Permission denied/.test(r.exec('radosgw-admin sync status').out), 'level 71: a wrong secret keeps the sync refused');
+r = play(LV(71)); r.exec('radosgw-admin zone modify --rgw-zone=zone-b --access-key=P8VJ3TY1CQX6MW0HNL2R --secret=e3Nt8Vb5Kx1Rm7Qa2Wz9Lp4Hc6Jy0Fu3Dg8So5Bk'); r.exec('ceph orch restart rgw.zone-b'); until(r, 0, 60);
+ok(!r.done, 'level 71: without a period commit the RGWs keep the old key');
+r = play(LV(72));
+ok(/mon\.node3 \(rank 2\) addr \[v2:10\.0\.0\.13:3300/.test(r.exec('ceph health detail').out) && /10\.0\.0\.23\/24/.test(r.exec('ssh node3 ip -br addr').out), 'level 72: the monmap has the old address');
+r.exec('ceph orch daemon rm mon.node3 --force'); until(r, 0, 60);
+ok(!r.done && !r.cluster.daemon('mon.node3'), 'level 72: cephadm cannot redeploy the MON while it dials the old address');
+r.exec('ceph orch host set-addr node3 10.0.0.23'); until(r, 60, 120);
+ok(r.done, 'level 72: after set-addr the waiting redeploy goes through');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
