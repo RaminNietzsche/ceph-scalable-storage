@@ -344,6 +344,22 @@ DRILL_SIGNED_IN = ("try { if (!localStorage.getItem('ceph-drill-test-auth')) loc
                    + repr(json.dumps({'providers': ['github'], 'user': DRILL_TEST_USER})) + "); } catch (e) {}")
 
 
+def drill_load(page, lang, prog, before_goto=None):
+    """Put a drill progress record in place and open drill.html with it. Chrome commits the localStorage of a
+    file:// page lazily, so the next document can now and then still read the old record (and save over the
+    new one); try again until the opened page holds every seeded scenario."""
+    want = set(prog.get('lv', {}))
+    for _ in range(6):
+        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', prog)
+        if before_goto:
+            before_goto()
+        page.goto(url(lang, 'drill'))
+        got = json.loads(page.evaluate('localStorage.getItem("ceph-drill")') or '{}')
+        if want <= set(got.get('lv') or {}):
+            return
+    problems.append(f'[drill {lang}] the seeded progress did not reach the page: {sorted(want)}')
+
+
 def drill_section(browser):
     """drill.html in fa and en, desktop and phone: a full-viewport app (no site header or sidebar), the briefing,
     the time-out (hints and user messages open), the solved level (HEALTH_OK in the terminal and the status bar,
@@ -485,9 +501,7 @@ def drill_auth(browser):
         page.goto(url(lang, 'drill'))
         # progress from before sign-in: scenario 1 solved with two medals
         seed = {'v': 1, 'rank': 0, 'lv': {'1': {'plays': 1, 'solves': 1, 'best': 88, 'bestTime': 240, 'medals': ['nohint', 'clean']}}, 'lang': lang, 'last': None}
-        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed)
-        setflag({'providers': ['github'], 'user': None})
-        page.goto(url(lang, 'drill'))
+        drill_load(page, lang, seed, lambda: setflag({'providers': ['github'], 'user': None}))
         gate = page.locator('#dr-gate')
         if not gate.is_visible() or not page.locator('.dr-prov-github').is_visible():
             problems.append(f'[{where}] no sign-in gate with a GitHub button')
@@ -602,7 +616,7 @@ def drill_scenarios(browser):
     def seed(page, upto):
         prog = {'v': 1, 'rank': 0, 'lang': None, 'last': None,
                 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 700 + (i * 37) % 280, 'bestTime': 60 + i * 7, 'medals': ['nohint', 'clean']} for i in range(1, upto + 1)}}
-        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', prog)
+        drill_load(page, page.evaluate('document.documentElement.lang'), prog)
 
     for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
         where = f'drill scenarios {lang} {tag}'
@@ -638,7 +652,6 @@ def drill_scenarios(browser):
 
         page.goto(url(lang, 'drill'))
         seed(page, 6)
-        page.goto(url(lang, 'drill'))
         if 'dr-story-h' not in page.content() or page.locator('.dr-tag').inner_text().find('7') < 0 and page.locator('.dr-tag').inner_text().find('۷') < 0:
             problems.append(f'[{where}] with scenarios 1-6 solved the briefing is not scenario 7: {page.locator(".dr-tag").inner_text()!r}')
         if 'PVT' not in page.locator('#dr-rank').inner_html() and page.locator('#dr-rank .dr-ins').count() == 0:
@@ -663,7 +676,6 @@ def drill_scenarios(browser):
                 problems.append(f'[{where}] no next-scenario button after scenario 7')
 
         seed(page, 16)
-        page.goto(url(lang, 'drill'))
         page.click('#dr-start')
         cmd('rbd trash ls rbd --long')
         cmd('rbd trash purge rbd')
@@ -681,7 +693,6 @@ def drill_scenarios(browser):
             snap('14-s17-restored')
 
         seed(page, 18)
-        page.goto(url(lang, 'drill'))
         page.click('#dr-start')
         cmd('ceph health detail')
         cmd('ssh node3 timedatectl')
@@ -702,7 +713,6 @@ def drill_scenarios(browser):
                 snap('16-s20-solved')
 
         seed(page, 21)
-        page.goto(url(lang, 'drill'))
         page.click('#dr-start')
         cmd("radosgw-admin user info --uid=shop | grep -E 'suspended|access_key'")
         cmd('radosgw-admin user enable --uid=shop')
@@ -712,7 +722,6 @@ def drill_scenarios(browser):
         solved(22)
 
         seed(page, 23)
-        page.goto(url(lang, 'drill'))
         page.click('#dr-start')
         cmd('ceph health detail')
         cmd('ssh node2 df -h /var')
@@ -734,7 +743,6 @@ def drill_scenarios(browser):
             snap('20-ladder-rank4')
 
         seed(page, 29)
-        page.goto(url(lang, 'drill'))
         page.click('#dr-start')
         cmd('rbd rm rbd/old-db')
         cmd('rbd status rbd/old-db')
@@ -759,7 +767,6 @@ def drill_scenarios(browser):
         # the last scenario of every later rank: play its fix, check the promotion and the full rank on the ladder
         for k, (n, lines, look) in sorted(RANK_FINALS.items()):
             seed(page, n - 1)
-            page.goto(url(lang, 'drill'))
             page.click('#dr-start')
             for line in lines[:-1]:
                 cmd(line)
@@ -866,8 +873,7 @@ def drill_play(browser):
                 snap('33-replay-solved')
         # 3) the review on the failure card (scenario 17: purging the trash)
         seed = {'v': 1, 'rank': 2, 'lang': lang, 'last': None, 'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 800, 'bestTime': 90, 'medals': ['clean']} for i in range(1, 17)}}
-        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed)
-        page.goto(url(lang, 'drill'))
+        drill_load(page, lang, seed)
         page.click('#dr-start')
         cmd('rbd trash ls rbd --long')
         cmd('rbd trash purge rbd')
@@ -879,8 +885,7 @@ def drill_play(browser):
         page.click('#dr-close')
         seed6 = {'v': 1, 'rank': 1, 'lang': lang, 'last': None,
                  'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 800, 'bestTime': 90, 'medals': ['clean']} for i in range(1, 7)}}
-        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed6)
-        page.goto(url(lang, 'drill'))
+        drill_load(page, lang, seed6)
         page.click('#dr-prac')
         card('.dr-pcard', 'practice pick')
         n_types = page.locator('.dr-pgrid > li').count()
@@ -909,8 +914,7 @@ def drill_play(browser):
         # an unlocked type (clock_skew, after its scenario is solved): labelled commands, a solved card, progress untouched
         seed19 = {'v': 1, 'rank': 3, 'lang': lang, 'last': None,
                   'lv': {str(i): {'plays': 1, 'solves': 1, 'best': 800, 'bestTime': 90, 'medals': ['clean']} for i in range(1, 20)}}
-        page.evaluate('p => localStorage.setItem("ceph-drill", JSON.stringify(p))', seed19)
-        page.goto(url(lang, 'drill'))
+        drill_load(page, lang, seed19)
         saved = page.evaluate('localStorage.getItem("ceph-drill")')
         page.click('#dr-prac')
         card('.dr-pcard', 'practice pick after 19')
