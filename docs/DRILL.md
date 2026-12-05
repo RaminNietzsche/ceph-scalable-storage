@@ -57,8 +57,8 @@ Read-only commands never count against the reader.
 ## Ranks and medals
 
 Twenty ranks, سرباز (Private) to سپهبد (Lieutenant General), each planned with six scenarios
-(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم and 55-60 to ستوان سوم (Third Lieutenant), so the first ten ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; ستوان سوم needs scenarios 1-60. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`). Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم, 55-60 to ستوان سوم and 61-66 to ستوان دوم (Second Lieutenant), so the first eleven ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; ستوان دوم needs scenarios 1-66. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
@@ -186,6 +186,14 @@ Fault types (`faults` in a level):
 | `mon_quorum_lost` | `down` | the MONs on `down` hosts are in error after a reboot; with no quorum every `ceph`, `rados`, `rbd` and `radosgw-admin` command times out (`--connect-timeout` is honoured). `cephadm ls`, `cephadm logs` and `cephadm unit --name <mon> start` on the host work; a MON whose disk is below `mon_data_avail_crit` exits again |
 | `public_network_mismatch` | `host`, `subnet` | the host's address is outside `public_network`, so its OSDs exit at start (journal: unable to find any IPv4 address) and are new (out until their first boot). Fixed when `public_network` covers every host; variants move the subnet |
 | `multisite_lag` | `shards`, `meta_shards` | the cluster is the secondary zone of `multisite`; `radosgw-admin sync status` shows data and metadata shards behind, `sync error list` the cancelled entries. The lag drains while an RGW of the zone runs; `data sync init` and `period update --commit` are wrong |
+| `device_failing` | `osd`, `repaired` | the OSD's disk is predicted to fail (`DEVICE_HEALTH`, `ceph device ls` life expectancy) and `OSD_TOO_MANY_REPAIRS`. `ceph orch osd rm <id> --replace` drains it and marks it `destroyed`; the disk is swapped then and the OSD spec redeploys the same id on the new one. A plain `orch osd rm` or `osd purge` is wrong |
+| `osd_destroyed` | `osd` | the OSD was removed with `--replace` earlier: `destroyed` in `osd tree`, no daemon, out. Fixed when the id runs again |
+| `disk_not_clean` | `host`, `dev`, `reasons` | the disk behind the destroyed OSD carries partitions and LVM (`orch device ls` reject reasons, `lsblk`), so the spec ignores it and `orch daemon add osd` is refused; `ceph orch device zap <host> <dev> --force` cleans it and the OSD comes back. Zapping a disk that still backs an OSD is refused |
+| `host_addr_changed` | `host`, `old`, `new` | the host answers on `new` (OSD map addresses) while cephadm dials `old`: `CEPHADM_HOST_CHECK_FAILED`, Offline in `orch host ls`. `ceph orch host set-addr` with the right address fixes it; `orch host add` of the existing name is refused |
+| `mgr_count` | `count` | the mgr service is at `count:1`, one manager runs. Fixed when the placement asks for two or more and they run (`ceph orch apply mgr 2`) |
+| `upgrade_no_standby_mgr` | `want` | an upgrade to `want` is paused with `UPGRADE_NO_STANDBY_MGR`: the active mgr upgrades last, after failing over to an upgraded standby. `orch upgrade resume` without a standby pauses again; fixed when the upgrade has finished |
+| `crush_tunables_old` | `profile` | the CRUSH map runs `profile` tunables (`OLD_CRUSH_TUNABLES`, `osd crush show-tunables`); `ceph osd crush tunables optimal` maps about a third of the PGs elsewhere and the data moves. Doing it while `osd_mclock_profile` is `high_recovery_ops` is wrong; hiding the warning with `mon_warn_on_legacy_crush_tunables` is no fix |
+| `cephfs_quota_full` | `subvolume`, `quota`, `approved` | the subvolume (`subvolumes` in the cluster) is at its quota (`fs subvolume info`, `bytes_pcent` 100); fixed by `fs subvolume resize` to more than the used bytes and at most `approved`. `inf` or more than approved is wrong |
 
 A fault type has a case in `Cluster.prototype.applyFault`, health checks in `Cluster.prototype.health`
 and a test in `Cluster.prototype.resolved` that says whether it is really fixed.
