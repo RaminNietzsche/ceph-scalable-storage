@@ -547,6 +547,24 @@ practice:
   bluefs_enospc:
     fa: {n: "OSD بی‌جا", d: "BlueFS روی یک OSD تک‌دستگاهی جا پیدا نکرد و OSD بالا نمی‌آید."}
     en: {n: "OSD out of room", d: "BlueFS found no room on a single-device OSD and the OSD will not start."}
+  pg_incomplete:
+    fa: {n: "PG ناقص", d: "تنها OSDی که آخرین نوشته‌های یک PG را دارد بالا نمی‌آید ولی دیسکش خواناست."}
+    en: {n: "Incomplete PG", d: "The only OSD with the newest writes of a PG will not start, but its disk is readable."}
+  ec_shards_lost:
+    fa: {n: "سه خرابی در EC 4+2", d: "سه دیسک یک استخر EC 4+2 رفته‌اند و چند PG کمتر از k تکه دارند."}
+    en: {n: "Three failures in EC 4+2", d: "Three disks of an EC 4+2 pool are gone and some PGs have fewer than k shards."}
+  stretch_site_down:
+    fa: {n: "کلاستر کشیده بی داور", d: "یک دیتاسنتر خاموش شده و MON داور هم خاموش است؛ کوروم نیست."}
+    en: {n: "Stretch cluster without its tiebreaker", d: "One data center lost power and the tiebreaker MON is stopped too; there is no quorum."}
+  rgw_reshard_stuck:
+    fa: {n: "reshard نیمه‌کاره", d: "reshard یک باکت بزرگ با کرش RGW نیمه‌کاره ماند."}
+    en: {n: "Half-done reshard", d: "A big bucket reshard was left half done by an RGW crash."}
+  snaptrim_backlog:
+    fa: {n: "صف snaptrim", d: "هزاران اسنپ‌شات پاک شده ولی صف trim خالی نمی‌شود و فضا برنمی‌گردد."}
+    en: {n: "Snap trim queue", d: "Thousands of snapshots were deleted but the trim queue does not drain and the space stays used."}
+  mds_journal_damaged:
+    fa: {n: "ژورنال آسیب‌دیده‌ی MDS", d: "اشیای ژورنال rank 0 گم شده‌اند و MDS در replay می‌افتد."}
+    en: {n: "Damaged MDS journal", d: "Journal objects of rank 0 are missing and the MDS fails in replay."}
 
 levels:
   - id: 1
@@ -6472,3 +6490,367 @@ levels:
     debrief:
       fa: "ratio‌های full برای محافظت از خود OSD هستند. بالا بردن آن‌ها چند روز وقت می‌خرد و ممکن است یک OSD را غیرقابل‌راه‌اندازی کند. تنها جواب ماندگار، ظرفیت یا حذف داده است."
       en: "Full ratios protect the OSD itself. Raising them buys a few days and can leave an OSD unable to start. The only lasting answer is capacity or deleting data."
+
+  - id: 103
+    rank: 18
+    time: 1200
+    record: 360
+    par: 10
+    host: node1
+    clock: "03:40"
+    vary: host
+    cluster:
+      fsid: 6e1b3c84-9a27-4f5d-b8e0-2c7a4d9f1e53
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: vms, pgs: 32, size: 3, min_size: 2, objects: 640, app: rbd, stored_gib: 3}
+      images: [vm-web-01, vm-web-02, vm-db-01]
+      seed: 593
+      down_for: 300
+    faults:
+      - {type: pg_incomplete, pg: "2.1f", osd: 3}
+      - {type: osd_wal_corrupt, osd: 3}
+    diagnose: ["ceph health detail", "ceph pg 2.1f query", "ceph orch ps"]
+    root_cause: ["ceph crash ls-new"]
+    fix: ["ceph osd set noout", "ssh node2 sudo cephadm shell --name osd.3 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-3 --pgid 2.1f --op export --file /var/log/ceph/pg2.1f.export", "ssh node2 sudo cephadm unit --name osd.2 stop", "ssh node2 sudo cephadm shell --name osd.2 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-2 --op import --file /var/log/ceph/pg2.1f.export", "ssh node2 sudo cephadm unit --name osd.2 start", "ceph osd unset noout", "ceph orch osd rm 3 --replace --zap", "ceph crash archive-all"]
+    traps:
+      - {cmd: "ceph osd pool set vms min_size 1", fa: "پیشنهاد خود پیام هم این است، ولی incomplete یعنی داده‌ی تازه نیست؛ min_size کمتر کمکی نمی‌کند.", en: "The message itself suggests it, but incomplete means the newest data is missing; a lower min_size doesn't help."}
+      - {cmd: "ceph osd force-create-pg 2.1f --yes-i-really-mean-it", fa: "PG خالی ساخته می‌شود؛ ده‌ها دیسک VM سوراخ می‌شوند.", en: "Creates an empty PG; dozens of VM disks get holes."}
+    title:
+      fa: "PG ناقص و OSDی که بالا نمی‌آید"
+      en: "An incomplete PG and an OSD that won't boot"
+    story:
+      fa: "ساعت ۰۳:۴۰ بامداد است. PG `2.1f` در حالت incomplete است. تنها OSDی که آخرین نسخه را دارد، `osd.3`، در شروع کرش می‌کند ولی دیسکش خواناست."
+      en: "It's 03:40 AM. PG `2.1f` is incomplete. The only OSD with the latest copy, `osd.3`, crashes at start, but its disk is readable."
+    story_ref: {ref: "35-spec-rados-log-intervals-recovery#sec-35-3", fa: "فصل ۳۵ · past intervals و prior set", en: "Chapter 35 · Past intervals and the prior set"}
+    complaints:
+      - {who: "vm", fa: "VMها: هفت ماشین بالا نمی‌آیند.", en: "VMs: seven machines won't boot."}
+      - {who: "cto", fa: "مدیر فنی: هیچ گزینه‌ی «از دست دادن داده» بدون اجازه‌ی من.", en: "CTO: no 'data loss' option without my approval."}
+    hints:
+      - fa: "`down_osds_we_would_probe` نشان می‌دهد PG منتظر کیست."
+        en: "`down_osds_we_would_probe` shows who the PG is waiting for."
+        ref: "35-spec-rados-log-intervals-recovery#sec-35-3"
+        ref_t: {fa: "فصل ۳۵ · past intervals و prior set", en: "Chapter 35 · Past intervals and the prior set"}
+      - fa: "اگر OSD بالا نمی‌آید ولی دیسک خواناست، PG را با `ceph-objectstore-tool --op export` بیرون بکش."
+        en: "If the OSD won't boot but the disk is readable, pull the PG out with `ceph-objectstore-tool --op export`."
+        ref: "18-disaster-recovery#sec-18-8-2"
+        ref_t: {fa: "فصل ۱۸ · بازسازی از روی OSDها", en: "Chapter 18 · Rebuilding from the OSDs"}
+      - fa: "خروجی را روی یک OSD سالم و متوقف همان میزبان import کن و بعد روشنش کن."
+        en: "Import the export onto a healthy, stopped OSD on the same host, then start it."
+        ref: "35-spec-rados-log-intervals-recovery#sec-35-4"
+        ref_t: {fa: "فصل ۳۵ · ادغام log", en: "Chapter 35 · Merging logs"}
+    debrief:
+      fa: "incomplete یعنی Ceph نمی‌داند کدام تاریخچه درست است و حدس نمی‌زند. export/import داده را بدون حدس منتقل می‌کند. هر گزینه‌ی «force» تصمیم کسب‌وکار است."
+      en: "Incomplete means Ceph doesn't know which history is right and won't guess. Export/import moves the data without guessing. Every 'force' option is a business decision."
+
+  - id: 104
+    rank: 18
+    time: 1200
+    record: 360
+    par: 9
+    host: node1
+    clock: "11:55"
+    cluster:
+      fsid: 2d8f5a17-c3e4-4b96-a0d1-7e5b9c2f8a46
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+        - {name: node4, addr: "10.0.0.14", osds: [9, 10, 11]}
+        - {name: node5, addr: "10.0.0.15", osds: [12, 13, 14]}
+        - {name: node6, addr: "10.0.0.16", osds: [15, 16, 17]}
+      osd_gib: 100
+      rules:
+        - {name: scratch}
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 11, name: scratch, pgs: 32, size: 6, min_size: 5, objects: 960, app: rbd, stored_gib: 9, rule: scratch, ec: {k: 4, m: 2}}
+      seed: 599
+      down_for: 900
+    faults:
+      - {type: ec_shards_lost, pool: scratch, pgs: ["11.5", "11.12", "11.1d"]}
+      - {type: osd_dead, osd: 4}
+      - {type: osd_dead, osd: 9}
+      - {type: osd_dead, osd: 15}
+    diagnose: ["ceph health detail", "ceph osd tree down", "ceph pg 11.5 query", "ceph osd pool get scratch erasure_code_profile"]
+    root_cause: ["ceph osd erasure-code-profile get scratch-profile"]
+    fix: ["ceph osd lost 4 --yes-i-really-mean-it", "ceph osd lost 9 --yes-i-really-mean-it", "ceph osd lost 15 --yes-i-really-mean-it", "ceph osd force-create-pg 11.5 --yes-i-really-mean-it", "ceph osd force-create-pg 11.12 --yes-i-really-mean-it", "ceph osd force-create-pg 11.1d --yes-i-really-mean-it", "ceph orch osd rm 4 9 15 --replace"]
+    traps:
+      - {cmd: "ceph osd pool set scratch min_size 3", fa: "زیر k داده‌ای برای خواندن نیست؛ min_size کمتر از k معنا ندارد.", en: "Below k there is nothing to read; min_size below k is meaningless."}
+      - {cmd: "ceph osd force-create-pg 11.5", by_model: true, fa: "بدون --yes-i-really-mean-it رد می‌شود؛ این پرچم جای تأیید کتبی صاحب داده است، نه چیزی که سرسری اضافه شود.", en: "Refused without --yes-i-really-mean-it; that flag is where the data owner's written approval goes, not something to add in passing."}
+    title:
+      fa: "سه خرابی در pool دو-تحمل"
+      en: "Three failures in a pool built for two"
+    story:
+      fa: "ساعت ۱۱:۵۵ است. در pool `scratch` با EC 4+2، در حین بازسازی پس از خرابی یک دیسک، دو دیسک دیگر هم مردند. سه PG فقط سه shard دارند و k=4 لازم است. این pool داده‌ی موقت پردازش است و نسخه‌ی اصلی در S3 سایت دیگر هست."
+      en: "It's 11:55. In pool `scratch` with EC 4+2, two more disks died during recovery from one disk failure. Three PGs have only three shards while k=4 are needed. This pool holds temporary processing data; the source copy is in S3 on the other site."
+    story_ref: {ref: "13-erasure-coding#sec-13-2-1", fa: "فصل ۱۳ · k+m", en: "Chapter 13 · k+m"}
+    complaints:
+      - {who: "data", fa: "تیم داده: آیا خروجی امروز را از نو بسازیم؟", en: "Data team: should we rebuild today's output?"}
+      - {who: "cto", fa: "مدیر فنی: یک جمله بگو: چه چیزی از دست رفته؟", en: "CTO: one sentence: what is lost?"}
+    hints:
+      - fa: "shardهای زنده را بشمار و با k مقایسه کن."
+        en: "Count the live shards and compare with k."
+        ref: "13-erasure-coding#sec-13-2-1"
+        ref_t: {fa: "فصل ۱۳ · k+m", en: "Chapter 13 · k+m"}
+      - fa: "وقتی داده از نظر ریاضی رفته، فقط تصمیم باقی است: از دست دادن یا بازسازی از منبع."
+        en: "When the data is mathematically gone, only a decision remains: accept the loss or rebuild from source."
+        ref: "17-troubleshooting#sec-17-11"
+        ref_t: {fa: "فصل ۱۷ · اشیای unfound و ابزارهای خطرناک", en: "Chapter 17 · Unfound objects and dangerous tools"}
+      - fa: "OSDها را lost اعلام کن و با `force-create-pg` PGها را خالی بساز؛ داده را از S3 دوباره تولید کن."
+        en: "Declare the OSDs lost and create the PGs empty with `force-create-pg`; regenerate the data from S3."
+        ref: "13-erasure-coding#sec-13-8-2"
+        ref_t: {fa: "فصل ۱۳ · min_size پیش‌فرض و دلیل آن", en: "Chapter 13 · The default min_size and the reason for it"}
+    debrief:
+      fa: "EC 4+2 دو خرابی را تحمل می‌کند، نه سه. هر چه بازسازی طولانی‌تر باشد، احتمال خرابی دوم و سوم بیشتر است. pool موقت جای مناسبی برای EC کم‌حاشیه بود؛ داده‌ی اصلی نه."
+      en: "EC 4+2 survives two failures, not three. The longer recovery takes, the more likely a second and third failure. A temporary pool was the right place for low-margin EC; source data wouldn't be."
+
+  - id: 105
+    rank: 18
+    time: 1200
+    record: 360
+    par: 3
+    host: node1
+    clock: "17:20"
+    cluster:
+      fsid: 4b9e2c71-5d8a-4f03-9e6b-1a7c3f8d2e95
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+        - {name: tb1, addr: "10.0.3.11", osds: []}
+      mons: [node1, node2, node3, node4, tb1]
+      stretch: {sites: {dc1: [node1, node2], dc2: [node3, node4]}, tiebreaker: tb1, tbSite: dc3}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 4, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 4, min_size: 2, objects: 320, app: rbd, stored_gib: 2}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 601
+      down_for: 600
+    faults:
+      - {type: stretch_site_down, site: dc2, back_at: 420}
+      - {type: daemon_stopped, daemon: mon.tb1, ago: 86400}
+    diagnose: ["ssh node1 cephadm shell --name mon.node1 -- ceph daemon mon.node1 mon_status", "ssh tb1 cephadm ls"]
+    root_cause: ["ssh tb1 cephadm logs --name mon.tb1"]
+    fix: ["ssh tb1 sudo cephadm unit --name mon.tb1 start"]
+    traps:
+      - {cmd: "ssh node1 sudo cephadm shell --name mon.node1 -- ceph-mon -i node1 --inject-monmap /tmp/monmap", fa: "حذف MONهای سالم dc2؛ وقتی dc2 برگردد، split-brain داری.", en: "Removes dc2's healthy MONs; when dc2 returns you have split-brain."}
+      - {cmd: "ssh tb1 sudo cephadm unit --name mon.tb1 disable", fa: "داور را برای همیشه از سرویس خارج می‌کند؛ کلاستر کشیده بدون پای سوم می‌ماند.", en: "Takes the tiebreaker out of service for good; the stretched cluster is left without its third leg."}
+    title:
+      fa: "کلاستر کشیده بدون داور"
+      en: "A stretched cluster without its referee"
+    story:
+      fa: "ساعت ۱۷:۲۰ است. برق مرکز داده‌ی دوم قطع شد. کلاستر کشیده قرار بود با یک مرکز ادامه دهد، ولی همه‌چیز ایستاده. MON داور دیروز برای وصله خاموش شده بود."
+      en: "It's 17:20. Power in the second data centre was lost. The stretched cluster was supposed to carry on with one site, but everything stopped. The tiebreaker MON was shut down yesterday for patching."
+    story_ref: {ref: "18-disaster-recovery#sec-18-7-1", fa: "فصل ۱۸ · مدل", en: "Chapter 18 · The model"}
+    complaints:
+      - {who: "all", fa: "همه: کل سرویس هر دو سایت قطع است.", en: "Everyone: service at both sites is down."}
+      - {who: "architect", fa: "معمار: طراحی کشیده دقیقاً برای همین بود!", en: "Architect: the stretched design was exactly for this!"}
+    hints:
+      - fa: "MONهای زنده را بشمار. حد نصاب از پنج چند است؟"
+        en: "Count the live MONs. What is quorum out of five?"
+        ref: "18-disaster-recovery#sec-18-7-1"
+        ref_t: {fa: "فصل ۱۸ · مدل", en: "Chapter 18 · The model"}
+      - fa: "MON داور برای همین وجود دارد."
+        en: "The tiebreaker MON exists exactly for this."
+        ref: "18-disaster-recovery#sec-18-7-3"
+        ref_t: {fa: "فصل ۱۸ · رفتار هنگام خرابی", en: "Chapter 18 · Behaviour on failure"}
+      - fa: "mon.tb1 را روی tb1 با `cephadm unit ... start` روشن کن."
+        en: "Start mon.tb1 on tb1 with `cephadm unit ... start`."
+        ref: "18-disaster-recovery#sec-18-7-2"
+        ref_t: {fa: "فصل ۱۸ · پیکربندی در نسخه‌های منتشرشده (Squid، Tentacle، Umbrella)", en: "Chapter 18 · Configuration in released versions (Squid, Tentacle, Umbrella)"}
+    debrief:
+      fa: "طراحی کشیده سه پایه دارد: دو سایت و یک داور. خاموش کردن داور «برای وصله» یعنی کلاستر برای یک روز بدون بیمه بود. نگه‌داری داور هم پنجره و بررسی می‌خواهد."
+      en: "A stretched design has three legs: two sites and a tiebreaker. Shutting down the tiebreaker 'for patching' left the cluster uninsured for a day. Tiebreaker maintenance needs a window and checks too."
+
+  - id: 106
+    rank: 18
+    time: 1200
+    record: 360
+    par: 7
+    host: node1
+    clock: "09:05"
+    cluster:
+      fsid: 8c3a7e52-1b94-4d6f-a2e8-5f0d9b7c3a61
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 38}
+      rgw: {service: s3, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+        - {name: logs, owner: shop, objects: 20000000, obj_kb: 2}
+      users:
+        - {uid: shop, name: "Shop app"}
+      seed: 607
+      down_for: 23400
+    faults:
+      - {type: rgw_reshard_stuck, bucket: logs, from: 101, to: 211}
+      - {type: rgw_stale_instance, bucket: logs}
+      - {type: recent_crash, daemon: rgw.s3.node2.kqzvhm, uuid: 4c7e1a92-3b5d-4f08-a6e1-9d2c8b7f3a50, ago: 23400, sig: abort, fn: "RGWBucketReshard::execute"}
+    diagnose: ["radosgw-admin reshard status --bucket logs", "radosgw-admin reshard list", "radosgw-admin reshard stale-instances list"]
+    root_cause: ["radosgw-admin bucket stats --bucket logs"]
+    fix: ["radosgw-admin reshard cancel --bucket logs", "radosgw-admin bucket check --bucket logs --fix --check-objects", "radosgw-admin reshard stale-instances rm", "radosgw-admin bucket reshard --bucket logs --num-shards 211", "ceph crash archive-all"]
+    traps:
+      - {cmd: "radosgw-admin bucket rm --bucket logs --purge-objects", fa: "۲۰ میلیون شیء را به خاطر یک ایندکس گیرکرده پاک می‌کند.", en: "Deletes 20 million objects over one stuck index."}
+      - {cmd: "radosgw-admin reshard stale-instances rm", by_model: true, fa: "ممکن است نمونه‌ای را که هنوز در کار است پاک کند؛ اول cancel.", en: "May delete an instance still in use; cancel first."}
+    title:
+      fa: "reshardی که نیمه‌کاره ماند"
+      en: "A reshard left half done"
+    story:
+      fa: "ساعت ۰۹:۰۵ است. از ساعت ۰۲:۳۰ که یک RGW کرش کرد، نوشتن در باکت `logs` گاهی ۵۰۰ می‌دهد و فهرست کردنش تعداد اشتباهی برمی‌گرداند."
+      en: "It's 09:05. Since an RGW crashed at 02:30, writes to bucket `logs` sometimes return 500 and listing it returns the wrong count."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-10-2", fa: "فصل ۴ · reshard پویا: کی و به چند shard؟", en: "Chapter 4 · Dynamic reshard: when, and to how many shards?"}
+    complaints:
+      - {who: "logs", fa: "تیم لاگ: یک درصد آپلودها ۵۰۰ می‌گیرند.", en: "Logs team: one percent of uploads get 500."}
+      - {who: "billing", fa: "صورت‌حساب: تعداد اشیاء باکت با دیروز نمی‌خواند.", en: "Billing: the bucket's object count doesn't match yesterday."}
+    hints:
+      - fa: "وضعیت reshard باکت را ببین: هنوز «in-progress» است؟"
+        en: "Check the bucket's reshard status: is it still 'in-progress'?"
+        ref: "04-object-storage-rgw#sec-04-10-2"
+        ref_t: {fa: "فصل ۴ · reshard پویا: کی و به چند shard؟", en: "Chapter 4 · Dynamic reshard: when, and to how many shards?"}
+      - fa: "اول reshard را لغو کن، بعد شاخص را بررسی و اصلاح کن."
+        en: "Cancel the reshard first, then check and fix the index."
+        ref: "40-spec-rgw-rados-data-model#sec-40-3"
+        ref_t: {fa: "فصل ۴۰ · bucket index", en: "Chapter 40 · The bucket index"}
+      - fa: "نمونه‌های کهنه را پاک کن و reshard را در ساعت آرام دوباره اجرا کن."
+        en: "Remove stale instances and rerun the reshard in a quiet hour."
+        ref: "04-object-storage-rgw#sec-04-10-1"
+        ref_t: {fa: "فصل ۴ · انتخاب shard ایندکس", en: "Chapter 4 · Choosing the index shard"}
+    debrief:
+      fa: "reshard یک عملیات چندمرحله‌ای است و قطع شدنش ردپا می‌گذارد. ترتیب اصلاح: لغو، بررسی، پاک‌سازی، تکرار. باکت‌های خیلی بزرگ را پیش از رسیدن به حد، دستی reshard کن."
+      en: "A reshard is a multi-step operation and an interruption leaves traces. Fix order: cancel, check, clean, repeat. Reshard very large buckets by hand before they hit the limit."
+
+  - id: 107
+    rank: 18
+    time: 1200
+    record: 360
+    par: 4
+    host: node1
+    clock: "13:10"
+    cluster:
+      fsid: 1f6d9b38-7e25-4c8a-b3f1-9a4e2d7c5b08
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 128, size: 3, min_size: 2, objects: 2560, app: rbd, stored_gib: 20}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 613
+      down_for: 86400
+    faults:
+      - {type: snaptrim_backlog, pool: rbd, snaps: 40000, sleep: 30, pcts: [86, 78, 79, 77, 87, 78]}
+      - {type: flag_set, flag: nosnaptrim}
+    diagnose: ["ceph health detail", "ceph config dump", "ceph pg ls snaptrim_wait"]
+    root_cause: ["ceph osd dump"]
+    fix: ["ceph config set osd osd_snap_trim_sleep 2", "ceph osd unset nosnaptrim"]
+    traps:
+      - {cmd: "ceph config set osd osd_snap_trim_sleep 0", fa: "۹۶ PG هم‌زمان با سرعت کامل trim می‌کنند و کلاینت‌ها کند می‌شوند.", en: "96 PGs trim at full speed together and clients slow down."}
+      - {cmd: "rbd snap purge rbd/vm-disk-01", fa: "snapshotها قبلاً حذف شده‌اند؛ مشکل در صف trim است.", en: "The snapshots are already deleted; the problem is the trim queue."}
+    title:
+      fa: "صف حذف snapshot که هرگز خالی نشد"
+      en: "A snapshot delete queue that never drained"
+    story:
+      fa: "ساعت ۱۳:۱۰ است. دیروز ۴۰ هزار snapshot قدیمی حذف شد تا فضا آزاد شود. امروز مصرف کلاستر نه‌تنها کم نشده، بلکه هشدار جدیدی هم آمده."
+      en: "It's 13:10. Yesterday 40,000 old snapshots were deleted to free space. Today usage not only hasn't dropped, but a new warning has appeared."
+    story_ref: {ref: "36-spec-rados-snapshots-watch-cls#sec-36-4", fa: "فصل ۳۶ · snaptrim و SnapMapper", en: "Chapter 36 · snaptrim and the SnapMapper"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: ۴۰ هزار snapshot پاک کردیم و هیچ فضایی برنگشت.", en: "Capacity: we deleted 40,000 snapshots and got no space back."}
+      - {who: "vm", fa: "VMها: لطفاً در ساعت کاری ما را کند نکنید.", en: "VMs: please don't slow us down during business hours."}
+    hints:
+      - fa: "فضا وقتی آزاد می‌شود که snaptrim کار کند. پرچم‌ها را ببین."
+        en: "Space is freed when snaptrim runs. Check the flags."
+        ref: "36-spec-rados-snapshots-watch-cls#sec-36-4"
+        ref_t: {fa: "فصل ۳۶ · snaptrim و SnapMapper", en: "Chapter 36 · snaptrim and the SnapMapper"}
+      - fa: "`osd_snap_trim_sleep` سرعت را کنترل می‌کند."
+        en: "`osd_snap_trim_sleep` controls the pace."
+        ref: "07-cluster-operations#sec-07-10-3"
+        ref_t: {fa: "فصل ۷ · کنترل سرعت بازیابی و backfill", en: "Chapter 7 · Controlling recovery and backfill speed"}
+      - fa: "پرچم را بردار و خواب را متعادل کن، نه صفر."
+        en: "Unset the flag and set a moderate sleep, not zero."
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+    debrief:
+      fa: "حذف snapshot دو مرحله دارد: فوری در فراداده و تدریجی در داده. تنظیم موقت ضدبار، اگر برداشته نشود، به مشکل ظرفیت تبدیل می‌شود."
+      en: "Snapshot deletion has two stages: instant in metadata, gradual in data. A temporary anti-load setting that is never removed turns into a capacity problem."
+
+  - id: 108
+    rank: 18
+    time: 1200
+    record: 360
+    par: 9
+    host: node1
+    clock: "05:30"
+    cluster:
+      fsid: 9a2e5c63-4f18-4b7d-8c09-3d6b1f8e2a74
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 5200, app: cephfs, stored_gib: 1}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 9600, app: cephfs, stored_gib: 40}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: lzkfwe}
+        - {fs: cephfs, host: node2, id: tqhrmo, standby: true}
+      seed: 617
+      down_for: 1800
+    faults:
+      - {type: mds_journal_damaged, fs: cephfs, rank: 0, missing: ["0x2a3", "0x2a4"]}
+      - {type: mds_damaged, fs: cephfs, rank: 0}
+    diagnose: ["ceph health detail", "ceph fs status", "cephfs-journal-tool --rank=cephfs:0 journal inspect"]
+    root_cause: ["ceph log last 50"]
+    fix: ["ceph fs fail cephfs", "cephfs-journal-tool --rank=cephfs:0 journal export /root/journal-backup.bin", "cephfs-journal-tool --rank=cephfs:0 event recover_dentries summary", "cephfs-journal-tool --rank=cephfs:0 journal reset --yes-i-really-really-mean-it", "cephfs-table-tool cephfs:all reset session", "ceph mds repaired cephfs:0", "ceph fs set cephfs joinable true"]
+    traps:
+      - {cmd: "cephfs-journal-tool --rank=cephfs:0 journal reset --yes-i-really-really-mean-it", by_model: true, fa: "تغییرات قابل‌بازیابی journal را هم دور می‌ریزی.", en: "Throws away the journal changes that could have been saved."}
+      - {cmd: "ceph fs rm cephfs --yes-i-really-mean-it", fa: "کل سیستم فایل را برای دو شیء journal حذف می‌کند.", en: "Removes the whole file system over two journal objects."}
+    title:
+      fa: "journal آسیب‌دیده‌ی MDS"
+      en: "A damaged MDS journal"
+    story:
+      fa: "ساعت ۰۵:۳۰ بامداد است. دیشب برای رفع یک شیء unfound در pool فراداده، شیء lost اعلام شد. حالا MDS در replay شکست می‌خورد و سیستم فایل بالا نمی‌آید."
+      en: "It's 05:30 AM. Last night an unfound object in the metadata pool was marked lost. Now the MDS fails in replay and the file system won't come up."
+    story_ref: {ref: "06-cephfs#sec-06-9-3", fa: "فصل ۶ · خرابی فراداده", en: "Chapter 6 · Metadata damage"}
+    complaints:
+      - {who: "users", fa: "کاربران: کل پوشه‌های مشترک از دسترس خارج است.", en: "Users: all shared folders are unavailable."}
+      - {who: "cto", fa: "مدیر فنی: پیش از هر دستور «reset» من را خبر کن.", en: "CTO: tell me before any 'reset' command."}
+    hints:
+      - fa: "`journal inspect` می‌گوید کدام بخش journal گم شده."
+        en: "`journal inspect` says which part of the journal is missing."
+        ref: "06-cephfs#sec-06-9-3"
+        ref_t: {fa: "فصل ۶ · خرابی فراداده", en: "Chapter 6 · Metadata damage"}
+      - fa: "قبل از هر چیز export؛ بعد recover_dentries تا تغییرات قابل‌خواندن به پایگاه فراداده بروند."
+        en: "Export before anything; then recover_dentries so readable changes go into the metadata store."
+        ref: "06-cephfs#sec-06-5-2"
+        ref_t: {fa: "فصل ۶ · journal، segment و dirfrag", en: "Chapter 6 · Journal, segments and dirfrags"}
+      - fa: "reset journal و sessionها، `mds repaired` و در پایان scrub بازگشتی با repair."
+        en: "Reset the journal and sessions, `mds repaired`, and finally a recursive scrub with repair."
+        ref: "06-cephfs#sec-06-2-4"
+        ref_t: {fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+    debrief:
+      fa: "ابزارهای بازیابی CephFS قدرتمند و خطرناک‌اند. ترتیب «export، recover، reset، scrub» حداکثر داده را نگه می‌دارد. ریشه‌ی ماجرا دیشب بود: `mark_unfound_lost` روی pool فراداده بدون فکر به MDS."
+      en: "CephFS recovery tools are powerful and dangerous. The order 'export, recover, reset, scrub' keeps the most data. The real root was last night: `mark_unfound_lost` on the metadata pool without thinking about the MDS."
