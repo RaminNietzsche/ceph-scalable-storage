@@ -144,6 +144,7 @@ strings:
     lost_mirror_disabled: "آینه‌سازی pool خاموش شد؛ همه‌ی ایمیج‌های سایت پشتیبان باید از صفر دوباره کپی شوند."
     lost_host_removed: "میزبان همراه با MON و OSDهایش از کلاستر حذف شد."
     lost_bucket_removed: "سطل همراه با همه‌ی اشیائش پاک شد."
+    lost_object_deleted: "شیء برای همیشه پاک شد؛ ماشین مجازی یک بلوک خالی می‌بیند."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -238,6 +239,7 @@ strings:
     lost_mirror_disabled: "Pool mirroring was switched off; every image on the DR site has to be copied again from scratch."
     lost_host_removed: "The host was removed from the cluster with its MON and OSDs."
     lost_bucket_removed: "The bucket was deleted with every object in it."
+    lost_object_deleted: "The object was deleted for good; the VM now reads an empty block."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -385,6 +387,24 @@ practice:
   rgw_large_omap:
     fa: {n: "فهرست بزرگ سطل", d: "فهرست یک سطل RGW در شاردهای کم بیش از حد بزرگ شده است."}
     en: {n: "Large bucket index", d: "An RGW bucket index has grown too large for its shards."}
+  object_unfound:
+    fa: {n: "شیء گم‌شده", d: "تازه‌ترین نسخه‌ی یک شیء فقط روی OSDی است که خاموش است."}
+    en: {n: "Unfound object", d: "The newest copy of an object sits only on an OSD that is down."}
+  pg_inconsistent:
+    fa: {n: "PG ناسازگار", d: "scrub عمیق یک نسخه‌ی خراب از یک شیء پیدا کرده است."}
+    en: {n: "Inconsistent PG", d: "A deep scrub found one bad copy of an object."}
+  osd_slow_disk:
+    fa: {n: "دیسک کند", d: "دیسک یک OSD در حال خرابی است و نوشتن روی آن ثانیه‌ها طول می‌کشد."}
+    en: {n: "Slow disk", d: "An OSD's disk is failing and writes to it take seconds."}
+  osd_flapping:
+    fa: {n: "OSDهای بالا و پایین‌رونده", d: "OSDهای یک میزبان مدام down و دوباره up می‌شوند."}
+    en: {n: "Flapping OSDs", d: "A host's OSDs keep going down and coming back."}
+  min_compat_client_old:
+    fa: {n: "حداقل نسخه‌ی کلاینت", d: "حداقل نسخه‌ی کلاینت قدیمی مانده و balancer نمی‌تواند از upmap استفاده کند."}
+    en: {n: "Client minimum", d: "The client minimum is old and the balancer cannot use upmap."}
+  rbd_mirror_no_schedule:
+    fa: {n: "آینه‌ی بی‌برنامه", d: "آینه‌سازی snapshot برنامه‌ای برای ساخت snapshot ندارد."}
+    en: {n: "Mirror without schedule", d: "Snapshot mirroring has no schedule to take snapshots."}
 
 levels:
   - id: 1
@@ -3154,3 +3174,334 @@ levels:
     debrief:
       fa: "MDS بیش از سقفش نگه می‌دارد اگر کلاینت‌ها همکاری نکنند، و هشدار آن نشانه‌ی سقف خیلی کم یا کلاینت بد است. اینجا سقف مقصر بود."
       en: "The MDS holds more than its limit when clients do not cooperate, and the warning points at a limit too low or a bad client. Here the limit was to blame."
+
+  - id: 49
+    rank: 9
+    time: 660
+    record: 200
+    par: 3
+    host: node1
+    clock: "04:15"
+    cluster:
+      fsid: e34e8055-9a83-4c83-8ad9-d2b35f788876
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 241
+      down_for: 420
+    faults:
+      - {type: object_unfound, pg: "2.9", osd: 4}
+      - {type: daemon_stopped, daemon: osd.4}
+    diagnose: ["ceph health detail", "ceph pg 2.9 list_unfound", "ceph pg 2.9 query"]
+    root_cause: ["ceph orch ps"]
+    fix: ["ceph orch daemon start osd.4"]
+    traps:
+      - {cmd: "ceph pg 2.9 mark_unfound_lost delete", fa: "تا وقتی osd.4 قابل برگشت است Ceph آن را رد می‌کند؛ پس از `osd lost` شیء را برای همیشه پاک می‌کرد.", en: "Refused while osd.4 can still come back; after `osd lost` it would delete the object for good."}
+      - {cmd: "ceph osd lost 4 --yes-i-really-mean-it", fa: "OSD سالم را «از دست رفته» اعلام می‌کند.", en: "Declares a healthy OSD lost."}
+    title:
+      fa: "شیء گم‌شده"
+      en: "The missing object"
+    story:
+      fa: "ساعت ۰۴:۱۵ بامداد است، استوار یکم. پس از چند ری‌استارت پشت‌سرهم در شب، کلاستر می‌گوید یک شیء را پیدا نمی‌کند. یک ماشین مجازی روی یک بلوک گیر کرده."
+      en: "It's 04:15 AM, Chief Warrant Officer. After a few back-to-back restarts overnight, the cluster says it cannot find one object. One VM hangs on one block."
+    story_ref: {ref: "17-troubleshooting#sec-17-11", fa: "فصل ۱۷ · اشیای unfound و ابزارهای خطرناک", en: "Chapter 17 · Unfound objects and dangerous tools"}
+    complaints:
+      - {who: "dba", fa: "DBA: یک جدول خوانده نمی‌شود و کوئری گیر کرده.", en: "DBA: one table cannot be read and the query hangs."}
+      - {who: "on-call", fa: "مدیر شیفت: HEALTH_ERR؟ داده از دست رفته؟", en: "Shift lead: HEALTH_ERR? Did we lose data?"}
+    hints:
+      - fa: "unfound یعنی کلاستر می‌داند نسخه‌ی تازه‌تری هست ولی دستش به آن نمی‌رسد."
+        en: "Unfound means the cluster knows a newer version exists but cannot reach it."
+        ref: "17-troubleshooting#sec-17-11"
+        ref_t: {fa: "فصل ۱۷ · اشیای unfound و ابزارهای خطرناک", en: "Chapter 17 · Unfound objects and dangerous tools"}
+      - fa: "`might_have_unfound` می‌گوید کدام OSD ممکن است آن را داشته باشد."
+        en: "`might_have_unfound` says which OSD may have it."
+        ref: "17-troubleshooting#sec-17-5"
+        ref_t: {fa: "فصل ۱۷ · وضعیت‌های PG", en: "Chapter 17 · PG states"}
+      - fa: "`osd.4` را برگردان؛ نیازی به هیچ دستور خطرناکی نیست."
+        en: "Bring `osd.4` back; no dangerous command is needed."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+    debrief:
+      fa: "پیش از `mark_unfound_lost`، همه‌ی OSDهای فهرست `might_have_unfound` را بررسی کن. تا وقتی یکی از آن‌ها قابل برگشت است، داده از دست نرفته."
+      en: "Before `mark_unfound_lost`, check every OSD in `might_have_unfound`. As long as one of them can come back, nothing is lost."
+
+  - id: 50
+    rank: 9
+    time: 660
+    record: 200
+    par: 3
+    host: node1
+    clock: "08:05"
+    cluster:
+      fsid: ef8e17db-a9ea-4f1d-ad04-d7b958a5c056
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 251
+      down_for: 4800
+    faults:
+      - {type: pg_inconsistent, pg: "2.7", osd: 5, error: read_error}
+    diagnose: ["ceph health detail", "rados list-inconsistent-obj 2.7 --format=json-pretty"]
+    root_cause: ["ceph device ls-by-daemon osd.5"]
+    fix: ["ceph pg repair 2.7"]
+    traps:
+      - {cmd: "ceph osd out 5", fa: "داده‌ی خراب را درست نمی‌کند و جابه‌جایی بزرگی راه می‌اندازد.", en: "Does not fix the bad copy and starts a big data move."}
+      - {cmd: "ceph pg 2.7 mark_unfound_lost delete", fa: "شیء unfound نیست؛ ابزار اشتباه و خطرناک.", en: "Nothing is unfound; the wrong and dangerous tool."}
+    title:
+      fa: "نسخه‌ای که با بقیه نمی‌خواند"
+      en: "A copy that does not match"
+    story:
+      fa: "ساعت ۰۸:۰۵ است. scrub عمیق شبانه یک PG ناسازگار پیدا کرده. کلاستر قرمز است ولی کاربران چیزی حس نکرده‌اند."
+      en: "It's 08:05. The nightly deep scrub found an inconsistent PG. The cluster is red but users have noticed nothing."
+    story_ref: {ref: "17-troubleshooting#sec-17-10", fa: "فصل ۱۷ · scrub و ناسازگاری", en: "Chapter 17 · Scrub and inconsistency"}
+    complaints:
+      - {who: "integrity", fa: "سلامت داده: این دیسک قابل اعتماد است؟", en: "Data integrity: can this disk be trusted?"}
+      - {who: "on-call", fa: "مدیر شیفت: HEALTH_ERR تا ظهر باید برود.", en: "Shift lead: the HEALTH_ERR must be gone by noon."}
+    hints:
+      - fa: "`rados list-inconsistent-obj` نشان می‌دهد کدام نسخه خراب است."
+        en: "`rados list-inconsistent-obj` shows which copy is bad."
+        ref: "17-troubleshooting#sec-17-10"
+        ref_t: {fa: "فصل ۱۷ · scrub و ناسازگاری", en: "Chapter 17 · Scrub and inconsistency"}
+      - fa: "با checksum در BlueStore، تعمیر نسخه‌ی سالم را به‌جای خراب می‌نویسد."
+        en: "With BlueStore checksums, repair writes the good copy over the bad one."
+        ref: "12-bluestore#sec-12-4-4"
+        ref_t: {fa: "فصل ۱۲ · فشرده‌سازی و checksum", en: "Chapter 12 · Compression and checksums"}
+      - fa: "`ceph pg repair 2.7`."
+        en: "`ceph pg repair 2.7`."
+        ref: "07-cluster-operations#sec-07-10-5"
+        ref_t: {fa: "فصل ۷ · scrub", en: "Chapter 7 · Scrub"}
+    debrief:
+      fa: "یک `read_error` تنها معمولاً یک بخش بد دیسک است. تعمیر را انجام بده، ولی سلامت دیسک (`ceph device`) را پیگیری کن؛ تکرارش یعنی تعویض."
+      en: "A single `read_error` is usually one bad sector. Repair it, but follow the disk's health (`ceph device`); if it repeats, replace the disk."
+
+  - id: 51
+    rank: 9
+    time: 660
+    record: 200
+    par: 3
+    host: node1
+    clock: "10:45"
+    cluster:
+      fsid: b4ffada7-59f6-4758-b85a-0ef8248babe1
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 257
+      down_for: 1800
+    faults:
+      - {type: osd_slow_disk, osd: 3, latency_ms: 2417}
+    diagnose: ["ceph health detail", "ceph osd perf", "ceph tell osd.3 dump_historic_ops"]
+    root_cause: ["ceph device ls-by-daemon osd.3"]
+    fix: ["ceph osd out 3"]
+    traps:
+      - {cmd: "ceph orch daemon restart osd.3", fa: "دیسک بیمار با ری‌استارت خوب نمی‌شود.", en: "A sick disk is not cured by a restart."}
+      - {cmd: "ceph config set osd osd_op_complaint_time 300", fa: "هشدار را پنهان می‌کند؛ کاربران هنوز کندند.", en: "Hides the warning; users are still slow."}
+    title:
+      fa: "دیسکی که آهسته می‌میرد"
+      en: "A disk dying slowly"
+    story:
+      fa: "ساعت ۱۰:۴۵ است. هیچ OSDی down نیست، ولی تأخیر نوشتن کل کلاستر بالا رفته و slow ops پشت هم می‌آیند."
+      en: "It's 10:45. No OSD is down, yet write latency is up across the cluster and slow ops keep coming."
+    story_ref: {ref: "17-troubleshooting#sec-17-9", fa: "فصل ۱۷ · slow ops: دنبال کردن یک عملیات", en: "Chapter 17 · slow ops: following an operation"}
+    complaints:
+      - {who: "dba", fa: "DBA: تأخیر fsync از ۵ میلی‌ثانیه به ۲ ثانیه رسیده.", en: "DBA: fsync latency went from 5 ms to 2 s."}
+      - {who: "web-app", fa: "وب: صفحه‌ها گاهی ۱۰ ثانیه طول می‌کشند.", en: "Web: pages sometimes take 10 seconds."}
+    hints:
+      - fa: "slow ops روی یک OSD متمرکزند؛ `ceph osd perf` آن را تأیید می‌کند."
+        en: "The slow ops center on one OSD; `ceph osd perf` confirms it."
+        ref: "17-troubleshooting#sec-17-9"
+        ref_t: {fa: "فصل ۱۷ · slow ops: دنبال کردن یک عملیات", en: "Chapter 17 · slow ops: following an operation"}
+      - fa: "`dump_historic_ops` نشان می‌دهد زمان در کدام مرحله می‌گذرد."
+        en: "`dump_historic_ops` shows which stage eats the time."
+        ref: "17-troubleshooting#sec-17-9-1"
+        ref_t: {fa: "فصل ۱۷ · TrackedOp و رویدادها", en: "Chapter 17 · TrackedOp and events"}
+      - fa: "OSD را out کن تا داده از آن خالی شود؛ دیسک را بعداً عوض کن."
+        en: "Mark the OSD out so data drains off it; replace the disk later."
+        ref: "19-operations-maintenance#sec-19-3"
+        ref_t: {fa: "فصل ۱۹ · جایگزینی دیسک", en: "Chapter 19 · Replacing a disk"}
+    debrief:
+      fa: "یک دیسک کند از یک دیسک مرده بدتر است، چون Ceph آن را down نمی‌کند. اینجا out کردن کار درست است؛ قاعده‌ی «out نکن» برای OSD سالمِ موقتاً خاموش است."
+      en: "A slow disk is worse than a dead one, because Ceph does not mark it down. Here marking out is correct; the 'do not mark out' rule is for a healthy OSD that is briefly off."
+
+  - id: 52
+    rank: 9
+    time: 660
+    record: 200
+    par: 3
+    host: node1
+    clock: "01:50"
+    cluster:
+      fsid: 8eb8cd47-a330-4a78-8c60-9e767de8dc90
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, caddr: "192.168.10.11"}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], caddr: "192.168.10.12"}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5], caddr: "192.168.10.13"}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 263
+    faults:
+      - {type: osd_flapping, osds: [2, 3]}
+      - {type: mtu_mismatch, host: node2, nic: ens19, mtu: 9000, path_mtu: 1500}
+    diagnose: ["ceph health detail", "ceph log last 50", "ssh node2 ip link show ens19"]
+    root_cause: ["ssh node2 ping -M do -s 8972 192.168.10.11"]
+    fix: ["ssh node2 sudo ip link set ens19 mtu 1500"]
+    traps:
+      - {cmd: "ceph osd set nodown", fa: "flapping را پنهان می‌کند و I/O را پشت OSDهای ناپاسخ‌گو گیر می‌اندازد.", en: "Hides the flapping and lets I/O hang on unresponsive OSDs."}
+      - {cmd: "ceph config set osd osd_heartbeat_grace 120", fa: "تشخیص خرابی واقعی را دو دقیقه کند می‌کند.", en: "Slows real failure detection to two minutes."}
+    title:
+      fa: "بسته‌های چاقی که رد نمی‌شوند"
+      en: "Fat packets that do not pass"
+    story:
+      fa: "ساعت ۰۱:۵۰ بامداد است. OSDهای `node2` هر چند دقیقه down و دوباره up می‌شوند. عصر امروز تیم شبکه «برای کارایی بهتر» jumbo frame را روی `node2` روشن کرده."
+      en: "It's 01:50 AM. The OSDs on `node2` go down and up every few minutes. This afternoon the network team enabled jumbo frames on `node2` 'for better performance'."
+    story_ref: {ref: "20-monitoring#sec-20-7-3", fa: "فصل ۲۰ · قاعده‌ی CephOSDFlapping", en: "Chapter 20 · The CephOSDFlapping rule"}
+    complaints:
+      - {who: "dba", fa: "DBA: هر چند دقیقه یک توقف چندثانیه‌ای داریم.", en: "DBA: we get a pause of a few seconds every few minutes."}
+      - {who: "network", fa: "شبکه: jumbo frame باید سریع‌ترش کند، نه کندتر!", en: "Network: jumbo frames should make it faster, not slower!"}
+    hints:
+      - fa: "`wrongly marked me down` یعنی OSD زنده است ولی هم‌تاها صدایش را نمی‌شنوند."
+        en: "`wrongly marked me down` means the OSD is alive but its peers cannot hear it."
+        ref: "20-monitoring#sec-20-7-3"
+        ref_t: {fa: "فصل ۲۰ · قاعده‌ی CephOSDFlapping", en: "Chapter 20 · The CephOSDFlapping rule"}
+      - fa: "هشدار روی شبکه‌ی back (خوشه‌ای) است؛ تغییر امروز روی همان شبکه بود."
+        en: "The warning is on the back (cluster) network; today's change was on that network."
+        ref: "01-introduction-and-first-cluster#sec-01-5-3"
+        ref_t: {fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+      - fa: "`ping -M do -s 8972` مسیر را می‌آزماید؛ MTU را با سوئیچ یکی کن."
+        en: "`ping -M do -s 8972` tests the path; match the MTU to the switch."
+        ref: "07-cluster-operations#sec-07-9-1"
+        ref_t: {fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+    debrief:
+      fa: "MTU باید روی همه‌ی میزبان‌ها و سوئیچ‌های یک شبکه یکی باشد. jumbo frame فقط وقتی کمک می‌کند که کل مسیر آن را بپذیرد."
+      en: "MTU must match on every host and switch of a network. Jumbo frames only help when the whole path accepts them."
+
+  - id: 53
+    rank: 9
+    time: 660
+    record: 200
+    par: 5
+    host: node1
+    clock: "15:00"
+    cluster:
+      fsid: 977bab89-546b-4b08-9311-cbaa45754db2
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 14000, app: rbd, stored_gib: 55}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 269
+    faults:
+      - {type: min_compat_client_old, value: jewel, clients: luminous, num: 14}
+      - {type: osd_imbalance, osd: 0, pct: 87, avg: 58}
+    diagnose: ["ceph features", "ceph osd dump"]
+    root_cause: ["ceph balancer status"]
+    fix: ["ceph osd set-require-min-compat-client luminous", "ceph balancer mode upmap", "ceph balancer on"]
+    traps:
+      - {cmd: "ceph osd set-require-min-compat-client reef --yes-i-really-mean-it", fa: "کلاینت‌های luminous را قطع می‌کند.", en: "Locks out the luminous clients."}
+      - {cmd: "ceph balancer mode crush-compat", fa: "کار می‌کند ولی دقت کمتری دارد؛ راه ریشه‌ای نیست.", en: "Works, but is less precise; not the root fix."}
+    title:
+      fa: "balancerی که اجازه ندارد"
+      en: "A balancer that is not allowed"
+    story:
+      fa: "ساعت ۱۵:۰۰ است. می‌خواهی balancer را در حالت upmap روشن کنی، ولی Ceph اجازه نمی‌دهد. این کلاستر از نسخه‌های خیلی قدیمی ارتقا یافته."
+      en: "It's 15:00. You want to run the balancer in upmap mode, but Ceph refuses. This cluster was upgraded from very old releases."
+    story_ref: {ref: "08-under-the-hood#sec-08-4-1", fa: "فصل ۸ · چرا tunable؟", en: "Chapter 8 · Why tunables?"}
+    complaints:
+      - {who: "capacity", fa: "ظرفیت: osd.0 به ۸۷٪ رسیده.", en: "Capacity: osd.0 reached 87%."}
+      - {who: "on-call", fa: "مدیر شیفت: آیا این کار کلاینتی را قطع می‌کند؟", en: "Shift lead: will this cut off any client?"}
+    hints:
+      - fa: "`ceph features` نسخه‌ی کلاینت‌های وصل‌شده را نشان می‌دهد."
+        en: "`ceph features` shows the releases of connected clients."
+        ref: "08-under-the-hood#sec-08-4-1"
+        ref_t: {fa: "فصل ۸ · چرا tunable؟", en: "Chapter 8 · Why tunables?"}
+      - fa: "upmap به کلاینت‌های luminous یا تازه‌تر نیاز دارد."
+        en: "upmap needs luminous or newer clients."
+        ref: "19-operations-maintenance#sec-19-6-2"
+        ref_t: {fa: "فصل ۱۹ · الگوریتم upmap", en: "Chapter 19 · The upmap algorithm"}
+      - fa: "`ceph osd set-require-min-compat-client luminous` و سپس balancer."
+        en: "`ceph osd set-require-min-compat-client luminous`, then the balancer."
+        ref: "07-cluster-operations#sec-07-7-3"
+        ref_t: {fa: "فصل ۷ · balancer", en: "Chapter 7 · The balancer"}
+    debrief:
+      fa: "پیش از بالا بردن حداقل نسخه‌ی کلاینت، همیشه `ceph features` را ببین. کلاینتی که فعلاً وصل نیست (مثلاً یک سرور پشتیبان ماهانه) دیده نمی‌شود؛ از تیم‌ها هم بپرس."
+      en: "Always read `ceph features` before raising the client minimum. A client not connected right now (say, a monthly backup host) does not show; ask the teams too."
+
+  - id: 54
+    rank: 9
+    time: 660
+    record: 200
+    par: 4
+    host: node1
+    clock: "12:15"
+    cluster:
+      fsid: 035b4433-755f-4094-98b4-a84e4792f29c
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 50
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 288, app: rbd}
+      images: [db01, web01, web02]
+      seed: 271
+      rbd_mirror: {host: node1, id: qhvzra, site: site-a, peer: site-b, mode: snapshot, primary: true, images: [db01], last_snap_days: 7}
+    faults:
+      - {type: rbd_mirror_no_schedule, pool: rbd}
+    diagnose: ["rbd mirror pool info rbd", "rbd mirror image status rbd/db01"]
+    root_cause: ["rbd mirror snapshot schedule ls --pool rbd --recursive"]
+    fix: ["rbd mirror snapshot schedule add --pool rbd 15m", "rbd mirror image snapshot rbd/db01"]
+    traps:
+      - {cmd: "rbd mirror image resync rbd/db01", fa: "روی سایت اصلی رد می‌شود؛ روی سایت پشتیبان کل تصویر را بی‌دلیل از صفر کپی می‌کرد.", en: "Refused on the primary; on the backup site it would copy the whole image again for nothing."}
+      - {cmd: "rbd feature enable rbd/db01 journaling", fa: "به حالت قدیمی برمی‌گردد و مشکل برنامه را حل نمی‌کند.", en: "Goes back to the old mode and does not fix the schedule."}
+    title:
+      fa: "آینه‌ای بی‌برنامه"
+      en: "A mirror with no schedule"
+    story:
+      fa: "ساعت ۱۲:۱۵ است. هفته‌ی پیش آینه‌سازی RBD از حالت journal به snapshot تغییر کرد. daemonها سالم‌اند، ولی سایت پشتیبان هنوز روی داده‌ی هفته‌ی پیش است."
+      en: "It's 12:15. Last week RBD mirroring was switched from journal to snapshot mode. The daemons are healthy, yet the backup site still has last week's data."
+    story_ref: {ref: "18-disaster-recovery#sec-18-3-1", fa: "فصل ۱۸ · دو حالت", en: "Chapter 18 · Two modes"}
+    complaints:
+      - {who: "dr", fa: "DR: RPO ما الان یک هفته است!", en: "DR: our RPO is now one week!"}
+      - {who: "audit", fa: "ممیزی: آزمون DR فردا است.", en: "Audit: the DR test is tomorrow."}
+    hints:
+      - fa: "در حالت snapshot، چه چیزی همگام‌سازی را شروع می‌کند؟"
+        en: "In snapshot mode, what triggers a sync?"
+        ref: "18-disaster-recovery#sec-18-3-1"
+        ref_t: {fa: "فصل ۱۸ · دو حالت", en: "Chapter 18 · Two modes"}
+      - fa: "برنامه‌ی snapshot آینه را ببین."
+        en: "Look at the mirror snapshot schedule."
+        ref: "18-disaster-recovery#sec-18-3-2"
+        ref_t: {fa: "فصل ۱۸ · راه‌اندازی (حالت snapshot)", en: "Chapter 18 · Setup (snapshot mode)"}
+      - fa: "`rbd mirror snapshot schedule add --pool rbd 15m` و یک snapshot دستی برای حالا."
+        en: "`rbd mirror snapshot schedule add --pool rbd 15m` and one manual snapshot for now."
+        ref: "18-disaster-recovery#sec-18-4-2"
+        ref_t: {fa: "فصل ۱۸ · حالت snapshot: الگوریتم", en: "Chapter 18 · Snapshot mode: the algorithm"}
+    debrief:
+      fa: "RPO در حالت snapshot برابر فاصله‌ی برنامه است. تغییر حالت آینه یک تغییر طراحی است و چک‌لیست خودش را لازم دارد."
+      en: "In snapshot mode, the RPO equals the schedule interval. Switching mirror mode is a design change and needs its own checklist."
