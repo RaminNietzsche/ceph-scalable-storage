@@ -551,7 +551,7 @@ r = play(LV(59)); r.exec('ceph config set global public_network 10.0.1.0/24'); r
 ok(!r.done, 'level 59: a public_network without the old subnet is no fix');
 r = play(LV(60));
 ok(/data is behind on 41 shards/.test(r.exec('radosgw-admin sync status').out) && /\(125\) Operation canceled/.test(r.exec('radosgw-admin sync error list').out), 'level 60: zone-b is behind on 41 data shards');
-r.exec('radosgw-admin data sync init --source-zone=zone-a'); r.exec('ceph orch start rgw.zone-b'); until(r, 0, 60);
+r.exec('radosgw-admin data sync init --source-zone=zone-a'); r.exec('ceph orch start rgw.zone-b'); until(r, 0, 15);
 ok(r.wrong === 1 && !r.done && /data is behind on/.test(r.exec('radosgw-admin sync status').out), 'level 60: a full sync init starts over from 128 shards');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
