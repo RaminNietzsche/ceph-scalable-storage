@@ -16,11 +16,10 @@
   },
   "d1_databases": [
     {
-      // users, identities, sessions, progress (migrations/0001_init.sql). Fill in the id after
-      // `wrangler d1 create ceph-drill`; the deploy workflow refuses to deploy while it is a placeholder.
+      // users, identities, sessions, progress (migrations/0001_init.sql)
       "binding": "DB",
       "database_name": "ceph-drill",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "c44da02d-f71b-4f38-8e14-fb760ab167f9",
       "migrations_dir": "migrations"
     },
     {
