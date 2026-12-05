@@ -153,6 +153,7 @@ strings:
     lost_container_storage: "انبار کانتینرهای node3 را پاک کردی؛ دیمن‌های روی آن میزبان مردند و ایمیجی برای بالا آمدن ندارند."
     lost_pool_purged: "همه‌ی اشیای استخر داده‌ی RGW را پاک کردی؛ داده‌ی زنده‌ی مشتری‌ها هم رفت."
     lost_mon_store_deleted: "فایل‌های پایگاه داده‌ی MON را پاک کردی؛ این MON دیگر بدون بازسازی بالا نمی‌آید."
+    lost_mon_store_partial: "MONها از storeی بالا آمدند که نقشه‌ی همه‌ی OSDها را نداشت؛ OSDهای جاافتاده و PGهایشان برای کلاستر ناشناخته‌اند."
     variant_note: "این بار جزئیات عوض شده است: نام میزبان‌ها یا شماره‌ی OSDها با دور قبل فرق دارد. دستور حفظ‌شده کافی نیست؛ اول نگاه کن."
     review: "مرور دستورها"
     k_diag: "تشخیص"
@@ -256,6 +257,7 @@ strings:
     lost_container_storage: "You deleted the container storage on node3; the daemons on that host died and have no image to start from."
     lost_pool_purged: "You purged every object in the RGW data pool; the live customer data went with the garbage."
     lost_mon_store_deleted: "You deleted files from the MON's database; this MON will not start again without a rebuild."
+    lost_mon_store_partial: "The MONs came up from a store that did not see every OSD; the missing OSDs and their PGs are unknown to the cluster."
     variant_note: "The details changed this time: the host names or the OSD ids differ from your last run. A memorised command is not enough; look first."
     review: "Command review"
     k_diag: "Diagnosis"
@@ -580,6 +582,15 @@ practice:
   credential_leaked:
     fa: {n: "کلید لو رفته", d: "کلید یک کاربر لو رفته و کسی از بیرون ایمیج‌ها را پاک می‌کند."}
     en: {n: "Leaked key", d: "A user's key leaked and someone outside is deleting images."}
+  mon_store_lost_all:
+    fa: {n: "همه‌ی MONها از دست رفته‌اند", d: "پایگاه داده‌ی هر سه MON پاک شده؛ نقشه‌ها فقط روی OSDها مانده‌اند."}
+    en: {n: "Every MON is lost", d: "All three MON stores are gone; only the OSDs still carry the maps."}
+  cephfs_metadata_lost:
+    fa: {n: "فایل‌سیستم بی متادیتا", d: "چند PG استخر متادیتا خالی از نو ساخته شده‌اند؛ ریشه و ژورنال رفته‌اند ولی داده سالم است."}
+    en: {n: "File system without metadata", d: "Some metadata PGs were recreated empty; the root and the journal are gone, the data is intact."}
+  bluestore_corrupt:
+    fa: {n: "دیسک‌هایی که دروغ گفتند", d: "بعد از قطع برق دو OSD در بوت خطای checksum می‌دهند؛ یکی تعمیرشدنی است و دیگری نه."}
+    en: {n: "Disks that lied", d: "After a power cut two OSDs fail checksums at boot; one can be repaired, the other cannot."}
 
 levels:
   - id: 1
@@ -7230,3 +7241,397 @@ levels:
     debrief:
       fa: "size 2 یعنی یک خرابی دیگر در حین بازسازی برابر با از دست رفتن داده است. اینجا یک دیسک خوانا داده را نجات داد. مهم‌ترین اقدام پس از حادثه: size 3 برای همه‌ی poolها."
       en: "size 2 means one more failure during recovery equals data loss. Here a readable disk saved the data. The most important follow-up: size 3 for every pool."
+
+  - id: 115
+    rank: 20
+    time: 1200
+    record: 360
+    par: 25
+    host: node1
+    clock: "03:20"
+    cluster:
+      fsid: 5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0], labels: _admin, mgr: kqzvtd}
+        - {name: node2, addr: "10.0.0.12", osds: [1], labels: _admin, mgr: rbwmfa}
+        - {name: node3, addr: "10.0.0.13", osds: [2]}
+      osd_gib: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 12800, app: rbd, stored_gib: 90}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 647
+      down_for: 7200
+    faults:
+      - {type: mon_store_lost_all, mons: [node1, node2, node3], backup: /root/backup/ceph.client.admin.keyring, backup_host: node1}
+      - {type: flag_set, flag: noout}
+    diagnose: ["ceph -s", "ssh node1 ls /var/lib/ceph/5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90", "ssh node1 cephadm logs --name mon.node1"]
+    root_cause: ["ssh node1 ls /root/backup"]
+    fix: ["ssh node1 sudo cephadm unit --name osd.0 stop", "ssh node2 sudo cephadm unit --name osd.1 stop", "ssh node3 sudo cephadm unit --name osd.2 stop", "ssh node3 sudo cephadm shell --name osd.2 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-2 --no-mon-config --op update-mon-db --mon-store-path /var/log/ceph/mon-store", "ssh node3 sudo rsync -a /var/log/ceph/mon-store/ node2:/var/log/ceph/mon-store/", "ssh node2 sudo cephadm shell --name osd.1 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-1 --no-mon-config --op update-mon-db --mon-store-path /var/log/ceph/mon-store", "ssh node2 sudo rsync -a /var/log/ceph/mon-store/ node1:/var/log/ceph/mon-store/", "ssh node1 sudo cephadm shell --name osd.0 -- ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-0 --no-mon-config --op update-mon-db --mon-store-path /var/log/ceph/mon-store", "ssh node1 sudo cp /root/backup/ceph.client.admin.keyring /var/log/ceph/admin.keyring", "ssh node1 sudo cephadm shell -- ceph-authtool /var/log/ceph/admin.keyring -n mon. --gen-key --cap mon 'allow *'", "ssh node1 sudo cephadm shell -- ceph-monstore-tool /var/log/ceph/mon-store rebuild -- --keyring /var/log/ceph/admin.keyring --mon-ids node1 node2 node3", "ssh node1 sudo rsync -a /var/log/ceph/mon-store/ node2:/var/log/ceph/mon-store/", "ssh node1 sudo rsync -a /var/log/ceph/mon-store/ node3:/var/log/ceph/mon-store/", "ssh node1 sudo cp -a /var/log/ceph/mon-store/store.db /var/lib/ceph/5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90/mon.node1/", "ssh node1 sudo cephadm unit --name mon.node1 start", "ssh node2 sudo cp -a /var/log/ceph/mon-store/store.db /var/lib/ceph/5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90/mon.node2/", "ssh node2 sudo cephadm unit --name mon.node2 start", "ssh node3 sudo cp -a /var/log/ceph/mon-store/store.db /var/lib/ceph/5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90/mon.node3/", "ssh node3 sudo cephadm unit --name mon.node3 start", "ssh node1 sudo cephadm unit --name osd.0 start", "ssh node2 sudo cephadm unit --name osd.1 start", "ssh node3 sudo cephadm unit --name osd.2 start", "ssh node1 sudo ceph auth import -i /var/lib/ceph/5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90/mgr.node1.kqzvtd/keyring", "ssh node2 sudo ceph auth import -i /var/lib/ceph/5b8e2d71-3c49-4f0a-9d6e-8a1f4c7b2e90/mgr.node2.rbwmfa/keyring", "ceph osd unset noout"]
+    traps:
+      - {cmd: "cephadm bootstrap --mon-ip 10.0.0.11", fa: "یک کلاستر تازه با fsid جدید؛ OSDهای قدیمی هرگز به آن نمی‌پیوندند.", en: "A new cluster with a new fsid; the old OSDs never join it."}
+      - {cmd: "ssh node1 sudo cephadm shell -- ceph-monstore-tool /var/log/ceph/mon-store rebuild -- --mon-ids node1 node2 node3", fa: "بدون --keyring، MONهای بازسازی‌شده نه کلید mon. دارند نه client.admin و هیچ‌کس نمی‌تواند با آن‌ها حرف بزند.", en: "Without --keyring the rebuilt MONs have neither a mon. nor a client.admin key, and nobody can talk to them."}
+    title:
+      fa: "همه‌ی MONها از دست رفتند"
+      en: "Every monitor is lost"
+    story:
+      fa: "ساعت ۰۳:۲۰ بامداد است. یک به‌روزرسانی firmware پارتیشن سیستم هر سه میزبان را خراب کرد. هر سه پایگاه داده‌ی MON رفته‌اند. OSDها روی دیسک‌های جدا سالم‌اند. نسخه‌ی پشتیبان از keyring مدیر داریم، از MON نه."
+      en: "It's 03:20 AM. A firmware update wrecked the system partition on all three hosts. All three MON databases are gone. The OSDs on separate disks are intact. We have a backup of the admin keyring, not of the MONs."
+    story_ref: {ref: "18-disaster-recovery#sec-18-8-2", fa: "فصل ۱۸ · بازسازی از روی OSDها", en: "Chapter 18 · Rebuilding from the OSDs"}
+    complaints:
+      - {who: "cto", fa: "مدیر فنی: داده هست یا نه؟", en: "CTO: is the data there or not?"}
+      - {who: "vendor", fa: "فروشنده‌ی firmware: ما فقط پارتیشن بوت را لمس کردیم... ظاهراً.", en: "Firmware vendor: we only touched the boot partition... apparently."}
+    hints:
+      - fa: "OSDها نقشه‌ها را دارند؛ fsid روی دیسک OSD هنوز همان است."
+        en: "The OSDs have the maps; the fsid on the OSD disks is still the same."
+        ref: "18-disaster-recovery#sec-18-8-2"
+        ref_t: {fa: "فصل ۱۸ · بازسازی از روی OSDها", en: "Chapter 18 · Rebuilding from the OSDs"}
+      - fa: "`update-mon-db` را روی همه‌ی OSDها اجرا کن و یک store جمع کن."
+        en: "Run `update-mon-db` on every OSD and collect one store."
+        ref: "18-disaster-recovery#sec-18-8"
+        ref_t: {fa: "فصل ۱۸ · وقتی همه‌ی MONها از دست می‌روند", en: "Chapter 18 · When all MONs are lost"}
+      - fa: "store را با `ceph-monstore-tool rebuild` و keyring مدیر بازسازی کن؛ کلیدهای daemonها را بعداً import کن."
+        en: "Rebuild the store with `ceph-monstore-tool rebuild` and the admin keyring; import daemon keys later."
+        ref: "18-disaster-recovery#sec-18-8-1"
+        ref_t: {fa: "فصل ۱۸ · پیشگیری", en: "Chapter 18 · Prevention"}
+    debrief:
+      fa: "حتی بدون هیچ MONی، داده از دست نرفته است. بازسازی از OSDها کند و دستی است و برخی چیزها (کلیدهای daemon، config-key) را باید جدا برگرداند. پیشگیری: پشتیبان منظم از store و keyringها."
+      en: "Even with no MON at all, the data isn't lost. Rebuilding from OSDs is slow and manual, and some things (daemon keys, config-key) must be restored separately. Prevention: regular backups of the store and keyrings."
+
+  - id: 116
+    rank: 20
+    time: 1200
+    record: 360
+    par: 13
+    host: node1
+    clock: "07:00"
+    cluster:
+      fsid: 3a7c9e15-2b84-4d6f-a1e0-7c5b8d2f4a69
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 5200, app: cephfs, stored_gib: 1}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 9600, app: cephfs, stored_gib: 40}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: wkqzpe}
+        - {fs: cephfs, host: node2, id: ntrbyl, standby: true}
+      seed: 649
+      down_for: 3600
+    faults:
+      - {type: cephfs_metadata_lost, fs: cephfs, pgs: 4}
+      - {type: mds_damaged, fs: cephfs, rank: 0}
+    diagnose: ["ceph health detail", "ceph fs status", "cephfs-journal-tool --rank=cephfs:0 journal inspect"]
+    root_cause: ["ceph df"]
+    fix: ["ceph fs fail cephfs", "cephfs-journal-tool --rank=cephfs:0 journal export /root/journal.bin", "cephfs-journal-tool --rank=cephfs:0 event recover_dentries summary", "cephfs-journal-tool --rank=cephfs:0 journal reset --yes-i-really-really-mean-it", "cephfs-table-tool cephfs:all reset session", "cephfs-table-tool cephfs:all reset snap", "cephfs-table-tool cephfs:all reset inode", "cephfs-data-scan init --force-init", "cephfs-data-scan scan_extents --filesystem cephfs", "cephfs-data-scan scan_inodes --filesystem cephfs", "cephfs-data-scan scan_links --filesystem cephfs", "ceph mds repaired cephfs:0", "ceph fs set cephfs joinable true"]
+    traps:
+      - {cmd: "ceph fs new cephfs2 cephfs.cephfs.meta cephfs.cephfs.data --force", fa: "روی pool فراداده‌ی موجود یک FS تازه می‌سازد و ردپای باقیمانده را پاک می‌کند.", en: "Builds a new FS on the existing metadata pool and wipes what's left."}
+      - {cmd: "cephfs-data-scan scan_inodes --filesystem cephfs", by_model: true, fa: "اندازه‌ی فایل‌ها اشتباه بازسازی می‌شود؛ ترتیب مراحل مهم است.", en: "File sizes are rebuilt wrong; the order of the phases matters."}
+    title:
+      fa: "سیستم فایل بدون فراداده"
+      en: "A file system without its metadata"
+    story:
+      fa: "ساعت ۰۷:۰۰ است. پس از یک خرابی سه‌گانه، چهار PG از pool فراداده‌ی CephFS خالی بازسازی شدند. داده‌ی فایل‌ها سالم است ولی MDS ریشه‌ی سیستم فایل را پیدا نمی‌کند. نسخه‌ی پشتیبان شبانه ۱۸ ساعت عقب است."
+      en: "It's 07:00. After a triple failure, four PGs of the CephFS metadata pool were recreated empty. File data is intact but the MDS can't find the file system root. The nightly backup is 18 hours behind."
+    story_ref: {ref: "06-cephfs#sec-06-9-3", fa: "فصل ۶ · خرابی فراداده", en: "Chapter 6 · Metadata damage"}
+    complaints:
+      - {who: "users", fa: "کاربران: ۱۸ ساعت کار ما در پشتیبان نیست.", en: "Users: 18 hours of our work isn't in the backup."}
+      - {who: "cto", fa: "مدیر فنی: دو گزینه و زمان هر کدام را بگو.", en: "CTO: give me both options and how long each takes."}
+    hints:
+      - fa: "داده سالم است و فراداده نه. Ceph ابزاری برای بازسازی فراداده از داده دارد."
+        en: "The data is fine, the metadata isn't. Ceph has tools to rebuild metadata from data."
+        ref: "06-cephfs#sec-06-9-3"
+        ref_t: {fa: "فصل ۶ · خرابی فراداده", en: "Chapter 6 · Metadata damage"}
+      - fa: "قبل از data-scan، journal را export و بازیابی کن و جدول‌ها را reset کن."
+        en: "Before data-scan, export and recover the journal and reset the tables."
+        ref: "06-cephfs#sec-06-5-2"
+        ref_t: {fa: "فصل ۶ · journal، segment و dirfrag", en: "Chapter 6 · Journal, segments and dirfrags"}
+      - fa: "مراحل data-scan: init، scan_extents، scan_inodes، scan_links؛ سپس scrub."
+        en: "data-scan phases: init, scan_extents, scan_inodes, scan_links; then scrub."
+        ref: "06-cephfs#sec-06-6-1"
+        ref_t: {fa: "فصل ۶ · فایل به شیء", en: "Chapter 6 · File to object"}
+    debrief:
+      fa: "بازیابی کامل فراداده‌ی CephFS ممکن است ولی کند است و نام برخی فایل‌ها از دست می‌رود. این تصمیم مشترک فنی و کسب‌وکار است: ۱۸ ساعت داده در برابر ساعت‌ها بازسازی. pool فراداده بیشترین حفاظت را لازم دارد."
+      en: "Full CephFS metadata recovery is possible but slow, and some file names are lost. It's a joint technical and business decision: 18 hours of data against hours of rebuilding. The metadata pool needs the strongest protection."
+
+  - id: 117
+    rank: 20
+    time: 1200
+    record: 360
+    par: 6
+    host: node1
+    clock: "16:45"
+    cluster:
+      fsid: 8c3f1a72-5e94-4b0d-a6c8-2f7d9e1b4a53
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 9800, app: rbd, stored_gib: 70}
+        - {id: 3, name: cephfs.cephfs.meta, pgs: 16, size: 3, min_size: 2, objects: 5200, app: cephfs, stored_gib: 1}
+        - {id: 4, name: cephfs.cephfs.data, pgs: 32, size: 3, min_size: 2, objects: 9600, app: cephfs, stored_gib: 40}
+        - {id: 5, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 6, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 7, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 8, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 9, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 10, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 352118, app: rgw, stored_gib: 50}
+      fs:
+        - {name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}
+      mds:
+        - {fs: cephfs, host: node1, id: wkqzpe}
+        - {fs: cephfs, host: node2, id: ntrbyl, standby: true}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      rgw: {service: s3, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 350912}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      seed: 653
+      down_for: 600
+    faults:
+      - {type: osd_full, osd: 1, pct: 95.4, avg: 80}
+      - {type: balancer_off}
+      - {type: mds_read_only, rank: 0}
+      - {type: rgw_insufficient_storage}
+    diagnose: ["ceph health detail", "ceph osd df", "ceph balancer status", "ceph fs status"]
+    root_cause: ["ceph df"]
+    fix: ["ceph osd set-full-ratio 0.96", "ceph osd reweight 1 0.85", "ceph osd set-full-ratio 0.95", "ceph balancer mode upmap", "ceph balancer on", "ceph mds fail cephfs:0"]
+    traps:
+      - {cmd: "ceph osd set-full-ratio 0.99", fa: "osd.1 تا BlueFS ENOSPC پر می‌شود (سناریوی ۱۰۲).", en: "osd.1 fills up to BlueFS ENOSPC (scenario 102)."}
+      - {cmd: "ceph osd out 1", fa: "۴۸ GiB داده روی OSDهای ۸۰٪ می‌ریزد و چند OSD دیگر full می‌شوند.", en: "Pours 48 GiB onto 80% OSDs and several more go full."}
+    title:
+      fa: "یک OSD پر، سه سرویس خاموش"
+      en: "One full OSD, three services down"
+    story:
+      fa: "ساعت ۱۶:۴۵ است. هم‌زمان سه تیم زنگ زده‌اند: VMها متوقف‌اند، CephFS فقط‌خواندنی است و S3 خطای «Insufficient Storage» می‌دهد. کلاستر در کل ۸۰٪ پر است."
+      en: "It's 16:45. Three teams called at once: VMs are paused, CephFS is read-only and S3 returns 'Insufficient Storage'. The cluster as a whole is 80% full."
+    story_ref: {ref: "01-introduction-and-first-cluster#sec-01-5-4", fa: "فصل ۱ · ظرفیت و نسبت پر شدن", en: "Chapter 1 · Capacity and fill ratios"}
+    complaints:
+      - {who: "vm", fa: "VMها: همه متوقف‌اند.", en: "VMs: all paused."}
+      - {who: "files", fa: "فایل‌ها: CephFS فقط‌خواندنی.", en: "Files: CephFS is read-only."}
+      - {who: "s3", fa: "S3: خطای ۵۰۷ برای هر PUT.", en: "S3: 507 on every PUT."}
+    hints:
+      - fa: "یک OSD پر کل کلاستر را می‌بندد. کدام و چرا فقط او؟"
+        en: "One full OSD blocks the whole cluster. Which one, and why only it?"
+        ref: "01-introduction-and-first-cluster#sec-01-5-4"
+        ref_t: {fa: "فصل ۱ · ظرفیت و نسبت پر شدن", en: "Chapter 1 · Capacity and fill ratios"}
+      - fa: "افزایش موقت و کوتاه full_ratio به‌علاوه‌ی reweight پایین برای osd.1."
+        en: "A short, temporary full_ratio bump plus a lower reweight for osd.1."
+        ref: "07-cluster-operations#sec-07-7-1"
+        ref_t: {fa: "فصل ۷ · نسبت‌های پر شدن", en: "Chapter 7 · Fullness ratios"}
+      - fa: "balancer را روشن کن، ratio را برگردان و MDS را fail کن."
+        en: "Turn the balancer on, restore the ratio and fail the MDS."
+        ref: "19-operations-maintenance#sec-19-6-2"
+        ref_t: {fa: "فصل ۱۹ · الگوریتم upmap", en: "Chapter 19 · The upmap algorithm"}
+    debrief:
+      fa: "کلاستر ۸۰٪ پر بود ولی یک OSD ۹۵٪. پیامدها زنجیره‌ای‌اند: RADOS نوشتن را می‌بندد، MDS محافظ می‌شود، RGW ۵۰۷ می‌دهد. علت ریشه‌ای یکی است و ترتیب رفع مهم است. balancer یک گزینه‌ی تزئینی نیست."
+      en: "The cluster was 80% full but one OSD was at 95%. The effects chain: RADOS blocks writes, the MDS turns protective, RGW returns 507. One root cause, and the fix order matters. The balancer isn't an optional extra."
+
+  - id: 118
+    rank: 20
+    time: 1200
+    record: 360
+    par: 8
+    host: node1
+    clock: "05:55"
+    vary: host
+    cluster:
+      fsid: 9e2b5f83-1d47-4c6a-b8e9-4f0a2c7d5b16
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 32, size: 3, min_size: 2, objects: 3200, app: rbd, stored_gib: 24}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 661
+      down_for: 1500
+    faults:
+      - {type: bluestore_corrupt, osd: 2, repairable: true}
+      - {type: bluestore_corrupt, osd: 4, repairable: false}
+      - {type: pg_down_peering_blocked, pg: "2.7", osd: 2}
+    diagnose: ["ceph orch ps --daemon-type osd", "ssh node2 cephadm shell --name osd.2 -- ceph-bluestore-tool fsck --path /var/lib/ceph/osd/ceph-2", "ssh node3 cephadm shell --name osd.4 -- ceph-bluestore-tool fsck --path /var/lib/ceph/osd/ceph-4", "ceph pg 2.7 query"]
+    root_cause: ["ceph health detail"]
+    fix: ["ceph osd set noout", "ssh node2 sudo cephadm shell --name osd.2 -- ceph-bluestore-tool repair --path /var/lib/ceph/osd/ceph-2", "ceph orch daemon start osd.2", "ceph osd lost 4 --yes-i-really-mean-it", "ceph orch osd rm 4 --replace --zap", "ceph pg deep-scrub 2.7", "ceph crash archive-all", "ceph osd unset noout"]
+    traps:
+      - {cmd: "ceph osd lost 2 --yes-i-really-mean-it", fa: "OSDی که قابل تعمیر بود و تازه‌ترین داده را داشت، lost می‌شود.", en: "The OSD that could be repaired and had the newest data is declared lost."}
+      - {cmd: "ssh node3 sudo cephadm shell --name osd.4 -- ceph-bluestore-tool repair --path /var/lib/ceph/osd/ceph-4", fa: "fsck گفته غیرقابل‌تعمیر است؛ وقت تلف می‌کنی و ریسک بیشتر.", en: "fsck said it can't be repaired; you waste time and add risk."}
+    title:
+      fa: "قطع برق و دیسک‌هایی که دروغ گفتند"
+      en: "A power cut and disks that lied"
+    story:
+      fa: "ساعت ۰۵:۵۵ است. برق کل اتاق سرور یک لحظه رفت. همه‌چیز برگشت جز `osd.2` و `osd.4` که در شروع خطای سازگاری می‌دهند. این SSDها ارزان‌اند و محافظت در برابر قطع برق ندارند."
+      en: "It's 05:55. Power to the whole server room dropped for a moment. Everything came back except `osd.2` and `osd.4`, which report consistency errors at start. These are cheap SSDs without power-loss protection."
+    story_ref: {ref: "12-bluestore#sec-12-5-3", fa: "فصل ۱۲ · ابزار ceph-bluestore-tool", en: "Chapter 12 · The ceph-bluestore-tool utility"}
+    complaints:
+      - {who: "dc", fa: "مرکز داده: برق فقط ۲ ثانیه رفت!", en: "DC: power was out for only 2 seconds!"}
+      - {who: "cto", fa: "مدیر فنی: چرا SSD سرور نخریدیم؟ بعداً حرف می‌زنیم.", en: "CTO: why didn't we buy server SSDs? We'll talk later."}
+    hints:
+      - fa: "PG منتظر دو OSD است. کدام یک قابل نجات است؟ fsck بگیر."
+        en: "The PG waits for two OSDs. Which one can be saved? Run fsck."
+        ref: "12-bluestore#sec-12-5-3"
+        ref_t: {fa: "فصل ۱۲ · ابزار ceph-bluestore-tool", en: "Chapter 12 · The ceph-bluestore-tool utility"}
+      - fa: "osd.2 را repair کن و راه بینداز؛ شاید PG همین را لازم دارد."
+        en: "Repair and start osd.2; that may be all the PG needs."
+        ref: "17-troubleshooting#sec-17-4"
+        ref_t: {fa: "فصل ۱۷ · مشکلات OSD", en: "Chapter 17 · OSD problems"}
+      - fa: "فقط پس از active شدن PG، osd.4 را lost کن و با deep-scrub مطمئن شو."
+        en: "Only after the PG is active, mark osd.4 lost and confirm with deep-scrub."
+        ref: "35-spec-rados-log-intervals-recovery#sec-35-3"
+        ref_t: {fa: "فصل ۳۵ · past intervals و prior set", en: "Chapter 35 · Past intervals and the prior set"}
+    debrief:
+      fa: "Ceph به fsync دیسک اعتماد می‌کند. دیسکی که بدون PLP دروغ می‌گوید، این قرارداد را می‌شکند. ترتیب نجات: آن‌چه قابل تعمیر است را تعمیر کن، بعد از دست رفته را اعلام کن، بعد scrub."
+      en: "Ceph trusts the disk's fsync. A disk without PLP that lies breaks that contract. Rescue order: repair what can be repaired, then declare the lost one, then scrub."
+
+  - id: 119
+    rank: 20
+    time: 1200
+    record: 360
+    par: 8
+    host: node1
+    clock: "09:30"
+    cluster:
+      fsid: 1f7b4d29-8c63-4e5a-b0f1-9d2e6a3c7b85
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, mgmt: "10.0.1.11"}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], mgmt: "10.0.1.12"}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5], mgmt: "10.0.1.13"}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7], mgmt: "10.0.1.14"}
+      osd_gib: 100
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 64, size: 3, min_size: 2, objects: 6400, app: rbd, stored_gib: 40}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03]
+      seed: 659
+      down_for: 36000
+    faults:
+      - {type: flag_set, flag: pause}
+      - {type: flag_set, flag: noout}
+      - {type: flag_set, flag: norebalance}
+      - {type: clock_skew, host: node2, seconds: 0.62, stopped_for: 36000}
+      - {type: host_nic_down, host: node4, nic: ens18, network: public}
+      - {type: device_failing, osd: 7, dead: true}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph time-sync-status", "ssh node4-mgmt ip -br link"]
+    root_cause: ["ceph device ls-by-daemon osd.7"]
+    fix: ["ssh node2 sudo systemctl enable --now chronyd", "ssh node2 sudo chronyc makestep", "ssh node4-mgmt sudo ip link set ens18 up", "ceph osd unset pauserd", "ceph osd unset pausewr", "ceph osd unset norebalance", "ceph orch osd rm 7 --replace", "ceph osd unset noout"]
+    traps:
+      - {cmd: "ceph osd unset noout", by_model: true, fa: "پیش از برگشت node4، OSDهای آن out می‌شوند و بازسازی بی‌مورد شروع می‌شود.", en: "Before node4 returns, its OSDs get marked out and needless rebuilding starts."}
+      - {cmd: "ceph osd unset pausewr", by_model: true, fa: "کلاینت‌ها با بلیت‌های ناپایدار cephx و MON ناپایدار شروع به نوشتن می‌کنند.", en: "Clients start writing with unstable cephx tickets and an unstable MON."}
+    title:
+      fa: "روشن کردن دوباره‌ی کل مرکز داده"
+      en: "Bringing the whole data centre back"
+    story:
+      fa: "ساعت ۰۹:۳۰ است. پس از قطع کامل برق، مرکز داده برگشته. طبق دستورالعمل خاموشی، دیشب `pause` تنظیم شد. حالا باید کلاستر را بالا بیاوری؛ چند چیز همزمان خراب است."
+      en: "It's 09:30. After a full power outage the data centre is back. Per the shutdown runbook, `pause` was set last night. Now you must bring the cluster up; several things are broken at once."
+    story_ref: {ref: "19-operations-maintenance#sec-19-10", fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+    complaints:
+      - {who: "management", fa: "مدیریت: ساعت ۱۰ همه‌ی سرویس‌ها باید بالا باشند.", en: "Management: every service must be up by 10:00."}
+      - {who: "dc", fa: "مرکز داده: کارت شبکه‌ها همه سالم‌اند، چراغشان روشن است.", en: "DC: all NICs are fine, their lights are on."}
+      - {who: "vm", fa: "VMها: منتظر اجازه‌ی شما برای بوت هستیم.", en: "VMs: waiting for your go to boot."}
+    hints:
+      - fa: "فهرست کن: کدام هشدار انتظار می‌رود (پرچم‌های خودت) و کدام خرابی واقعی است؟"
+        en: "Make a list: which warnings are expected (your own flags) and which are real faults?"
+        ref: "19-operations-maintenance#sec-19-10"
+        ref_t: {fa: "فصل ۱۹ · پرچم‌های نگه‌داری", en: "Chapter 19 · Maintenance flags"}
+      - fa: "ترتیب: زمان و شبکه، سپس I/O (pause)، سپس جابه‌جایی داده، و در پایان noout."
+        en: "Order: time and network, then I/O (pause), then data movement, and noout last."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "کارت شبکه‌ی عمومی node4 پایین است؛ از راه node4-mgmt وصل شو و لینک را بالا بیاور. osd.7 را جایگزین کن."
+        en: "node4: its public NIC is down; reach it through node4-mgmt and bring the link up. osd.7: replace it."
+        ref: "01-introduction-and-first-cluster#sec-01-5-3"
+        ref_t: {fa: "فصل ۱ · شبکه", en: "Chapter 1 · Network"}
+    debrief:
+      fa: "روشن کردن پس از خاموشی کامل، یک حادثه با چند خرابی هم‌زمان است. هشدارهای مورد انتظار را از خرابی‌ها جدا کن و پرچم‌ها را به ترتیب معکوس خاموشی بردار."
+      en: "Starting up after a full outage is one incident with several simultaneous faults. Separate expected warnings from faults and unset the flags in the reverse order of the shutdown."
+
+  - id: 120
+    rank: 20
+    time: 1200
+    record: 360
+    par: 6
+    host: node1
+    clock: "11:20"
+    cluster:
+      fsid: 6d1f8a42-9b37-4e5c-a0d2-3e7b9c4f1a58
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 200
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: vms, pgs: 64, size: 3, min_size: 2, objects: 52800, app: rbd, stored_gib: 196}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 39, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 22, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 32, size: 3, min_size: 2, objects: 88120, app: rgw, stored_gib: 21}
+        - {id: 9, name: cephfs.backupfs.meta, pgs: 16, size: 3, min_size: 2, objects: 3100, app: cephfs, stored_gib: 1}
+        - {id: 10, name: cephfs.backupfs.data, pgs: 32, size: 3, min_size: 2, objects: 41800, app: cephfs, stored_gib: 61}
+      fs:
+        - {name: backupfs, meta: cephfs.backupfs.meta, data: cephfs.backupfs.data}
+      mds:
+        - {fs: backupfs, host: node1, id: hxrvqa}
+        - {fs: backupfs, host: node2, id: pmzdlk, standby: true}
+      rbd_mirror: {pool: vms, peer: site-a, site: site-b, primary: false, mode: snapshot, host: node3, id: tqwnbe, last_snap_days: 0, images: [db01, db02, db03, db04, db05, db06, web01, web02, web03, web04, web05, web06, web07, web08, web09, web10, web11, web12, web13, web14, web15, web16, app01, app02, app03, app04, app05, app06, app07, app08, app09, app10, app11, app12, mq01, mq02, cache01, cache02, ci01, ci02]}
+      rgw: {service: zone-b, port: 80, placement: [node2, node3], daemons: [{host: node2, id: kqzvhm}, {host: node3, id: pwlmda}]}
+      buckets:
+        - {name: photos, owner: shop, objects: 87010}
+        - {name: carts, owner: shop, objects: 1004}
+      users:
+        - {uid: shop, name: "Shop app"}
+      multisite: {realm: gold, zonegroup: iran, zone: zone-b, master: zone-a}
+      seed: 667
+      down_for: 3000
+    faults:
+      - {type: site_unreachable, cluster: site-a}
+      - {type: rbd_mirror_need_failover, pool: vms, images: 40}
+      - {type: multisite_master_down, zone: zone-a}
+      - {type: cephfs_mirror_target, fs: backupfs, peer: site-a, path: /mnt/backupfs/shared, snaps: [scheduled-2026-12-05-07_00_00_UTC, scheduled-2026-12-05-08_00_00_UTC, scheduled-2026-12-05-09_00_00_UTC, scheduled-2026-12-05-10_00_00_UTC]}
+    diagnose: ["rbd mirror pool status vms", "radosgw-admin sync status", "radosgw-admin period get", "ceph fs snapshot mirror peer_list backupfs"]
+    root_cause: ["ls /mnt/backupfs/shared/.snap"]
+    fix: ["rbd mirror pool promote --force vms", "radosgw-admin zone modify --rgw-zone=zone-b --master --default", "radosgw-admin period update --commit", "ceph orch restart rgw.zone-b", "ceph fs snapshot mirror disable backupfs", "rsync -a /mnt/backupfs/shared/.snap/scheduled-2026-12-05-10_00_00_UTC/ /mnt/backupfs/shared/"]
+    traps:
+      - {cmd: "rbd mirror pool disable vms", fa: "رابطه‌ی آینه پاک می‌شود و تصویرهای غیراصلی ممکن است قابل استفاده نباشند.", en: "Removes the mirror relation and the non-primary images may be unusable."}
+      - {cmd: "rsync -a /mnt/backupfs/shared/.snap/scheduled-2026-12-05-10_00_00_UTC/ /mnt/backupfs/shared/", by_model: true, fa: "اگر سایت A یا پیکربندی آینه برگردد، تغییرات بازنویسی می‌شوند؛ اول آینه را جدا کن.", en: "If site A or the mirror config comes back, changes get overwritten; detach mirroring first."}
+    title:
+      fa: "بازیابی کامل از فاجعه‌ی سایت"
+      en: "Full site disaster recovery"
+    story:
+      fa: "ساعت ۱۱:۲۰ است. آتش‌سوزی سایت A را نابود کرده و برگشتی در کار نیست. هر سه سرویس ذخیره‌سازی باید روی سایت B بالا بیایند: دیسک VMها، S3 و پوشه‌های مشترک. این همان تمرینی است که سالی یک بار روی کاغذ انجام می‌دادیم."
+      en: "It's 11:20. A fire has destroyed site A and there is no coming back. All three storage services must come up on site B: VM disks, S3 and shared folders. This is the drill we did once a year on paper."
+    story_ref: {ref: "02-block-device-rbd#sec-02-9-5", fa: "فصل ۲ · ملاحظات طراحی DR", en: "Chapter 2 · DR design considerations"}
+    complaints:
+      - {who: "ceo", fa: "مدیرعامل: تا ظهر چه سرویس‌هایی برمی‌گردند؟", en: "CEO: which services are back by noon?"}
+      - {who: "vm", fa: "VMها: پایگاه داده اول.", en: "VMs: the database first."}
+      - {who: "s3", fa: "S3: مشتریان بزرگ منتظرند.", en: "S3: the big customers are waiting."}
+    hints:
+      - fa: "سه سرویس، سه روش. هر کدام را جدا ببین و RPOاش را بسنج."
+        en: "Three services, three methods. Look at each separately and measure its RPO."
+        ref: "02-block-device-rbd#sec-02-9-5"
+        ref_t: {fa: "فصل ۲ · ملاحظات طراحی DR", en: "Chapter 2 · DR design considerations"}
+      - fa: "RBD: promote اجباری. RGW: زون B را master کن و period را commit کن."
+        en: "RBD: force promote. RGW: make zone B master and commit the period."
+        ref: "05-rgw-multisite#sec-05-10-3"
+        ref_t: {fa: "فصل ۵ · یک runbook حداقلی", en: "Chapter 5 · A minimal runbook"}
+      - fa: "CephFS: آینه‌ی snapshot فقط snapshot می‌دهد؛ آخرین snapshot را به درخت زنده تبدیل کن."
+        en: "CephFS: snapshot mirroring only gives snapshots; turn the latest snapshot into the live tree."
+        ref: "06-cephfs#sec-06-8-1"
+        ref_t: {fa: "فصل ۶ · آینه‌سازی snapshot بین کلاسترها", en: "Chapter 6 · Snapshot mirroring between clusters"}
+    debrief:
+      fa: "هر سرویس Ceph روش DR خودش را دارد و RPOهای متفاوت. تمرین کاغذی ترتیب را نشان می‌دهد، تمرین واقعی جاهای خالی را: DNS، کلیدهای کاربران S3، صف‌بندی پایگاه داده. پس از این، DR سایت B به سایت C نیاز دارد."
+      en: "Each Ceph service has its own DR method and a different RPO. A paper drill shows the order; a real one shows the gaps: DNS, S3 user keys, database ordering. After this, site B itself needs a DR site C."
