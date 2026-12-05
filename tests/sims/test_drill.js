@@ -97,8 +97,8 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => Math.ceil(n / 6);
-eq(data.levels.length, 114, 'a hundred and fourteen levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
+eq(data.levels.length, 120, 'a hundred and twenty levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();
@@ -880,6 +880,49 @@ r = play(LV(114));
 ok(/pg 7\.9 is incomplete/.test(r.exec('ceph health detail').out) && /1 unfound/.test(r.exec('ceph health detail').out), 'level 114: two incomplete PGs and an unfound object on a two-copy pool');
 r.exec('ceph pg 7.14 mark_unfound_lost delete'); r.tick(1);
 ok(r.failed || r.wrong === 1, 'level 114: giving up on the unfound object while osd.6 still has it is wrong');
+
+// scenarios 115-120 (rank 20)
+r = play(LV(115));
+ok(/RADOS timed out/.test(r.exec('ceph -s').out) && /No such file or directory/.test(r.exec('ssh node1 cephadm logs --name mon.node1').out) && /ceph\.client\.admin\.keyring/.test(r.exec('ssh node1 ls /root/backup').out), 'level 115: no MON store anywhere, an admin keyring in the backup');
+ok(/Resource temporarily unavailable/.test(r.exec(LV(115).fix[3]).out), 'level 115: update-mon-db needs the OSD stopped');
+r = play(LV(115)); LV(115).fix.slice(0, 9).forEach((c) => r.exec(c));
+ok(/missing mon\. key/.test(r.exec(LV(115).fix[10]).out), 'level 115: the rebuild wants a mon. key in the keyring');
+r = play(LV(115)); LV(115).fix.slice(0, 4).forEach((c) => r.exec(c)); r.exec('ssh node3 sudo rsync -a /var/log/ceph/mon-store/ node1:/var/log/ceph/mon-store/');
+LV(115).fix.slice(8, 11).forEach((c) => r.exec(c)); LV(115).fix.slice(11, 13).forEach((c) => r.exec(c)); LV(115).fix.slice(13, 19).forEach((c) => r.exec(c)); r.tick(1);
+eq(r.failed, 'mon_store_partial', 'level 115: MONs started from a store that saw one OSD end the run');
+r = play(LV(115)); LV(115).fix.slice(0, 19).forEach((c) => r.exec(c)); until(r, 0, 20);
+ok(!/RADOS timed out/.test(r.exec('ceph -s').out) && /mgr init Authentication failed|no active mgr|MGR_DOWN|mgr: no daemons active/.test(r.exec('ceph -s').out + r.exec('ssh node1 cephadm logs --name mgr.node1.kqzvtd').out) && !r.done, 'level 115: quorum is back, the mgr keys are not');
+r = play(LV(116));
+ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && /DAMAGED\nObjects missing:\n  200\.00000000/.test(r.exec('cephfs-journal-tool --rank=cephfs:0 journal inspect').out), 'level 116: rank 0 damaged, journal objects missing');
+ok(/already contains some objects/.test(r.exec('ceph fs new cephfs2 cephfs.cephfs.meta cephfs.cephfs.data --force').out), 'level 116: a new file system on the old pools is refused');
+r = play(LV(116)); LV(116).fix.slice(0, 8).forEach((c) => r.exec(c));
+ok(/scan_links needs scan_inodes/.test(r.exec('cephfs-data-scan scan_links --filesystem cephfs').out), 'level 116: scan_links needs the earlier phases');
+const w116 = r.wrong; r.exec('ceph mds repaired cephfs:0'); until(r, 0, 20);
+ok(/MDS_DAMAGE/.test(r.exec('ceph health detail').out) && r.wrong === w116 + 1, 'level 116: mds repaired before the scans fails replay again');
+r = play(LV(117));
+ok(/MDS_READ_ONLY/.test(r.exec('ceph health detail').out) && /95\.40/.test(r.exec('ceph osd df').out) && /"active": false/.test(r.exec('ceph balancer status').out), 'level 117: one full OSD, a read-only MDS, the balancer off');
+r.exec('ceph mds fail cephfs:0'); until(r, 0, 20);
+ok(/MDS_READ_ONLY/.test(r.exec('ceph health detail').out), 'level 117: failing the MDS while osd.1 is still full brings the next one up read-only');
+r = play(LV(117)); r.exec('ceph osd set-full-ratio 0.96'); until(r, 0, 60);
+ok(!r.done, 'level 117: the raised full_ratio alone does not solve it');
+r = play(LV(118));
+ok(/remaining 14 error/.test(r.exec(LV(118).diagnose[1]).out) && /remaining 2291 error/.test(r.exec(LV(118).diagnose[2]).out) && /_verify_csum bad crc32c/.test(r.exec('ssh node2 cephadm logs --name osd.2').out), 'level 118: fsck finds 14 errors on osd.2, thousands on osd.4');
+r.exec('ceph osd lost 4 --yes-i-really-mean-it');
+eq(r.wrong, 1, 'level 118: osd.4 lost while pg 2.7 still waits for osd.2 is wrong');
+r = play(LV(118)); r.exec(LV(118).fix[1]); r.exec('ceph orch daemon start osd.2'); until(r, 0, 30);
+ok(r.cluster.osds[2].up && !/2\.7 is down/.test(r.exec('ceph health detail').out), 'level 118: the repaired osd.2 starts and pg 2.7 peers');
+r = play(LV(119));
+ok(/pauserd,pausewr,noout,norebalance flag\(s\) set/.test(r.exec('ceph health detail').out) && /MON_CLOCK_SKEW/.test(r.exec('ceph health detail').out) && /ens18 +DOWN/.test(r.exec('ssh node4-mgmt ip -br link').out), 'level 119: the shutdown flags, a skewed clock, a dead link and a dead disk');
+r.exec('ceph osd unset pausewr');
+eq(r.wrong, 1, 'level 119: writes before the clocks are fixed are wrong');
+r = play(LV(119)); LV(119).fix.slice(0, 3).forEach((c) => r.exec(c)); r.exec('ceph osd unset noout');
+eq(r.wrong, 1, 'level 119: noout off while osd.7 is not replaced is wrong');
+r = play(LV(120));
+ok(/images: 40 total/.test(r.exec('rbd mirror pool status vms --verbose').out) && /scheduled-2026-12-05-10_00_00_UTC/.test(r.exec('ls /mnt/backupfs/shared/.snap').out) && /site-a/.test(r.exec('ceph fs snapshot mirror peer_list backupfs').out), 'level 120: forty mirrored images, snapshots from site-a');
+r.exec(LV(120).fix[5]);
+eq(r.wrong, 1, 'level 120: restoring into the tree while mirroring is configured is wrong');
+r = play(LV(120)); r.exec('ceph fs snapshot mirror disable backupfs'); r.exec('rsync -a /mnt/backupfs/shared/.snap/scheduled-2026-12-05-09_00_00_UTC/ /mnt/backupfs/shared/');
+eq(r.wrong, 1, 'level 120: restoring an older snapshot throws away an hour');
 
 console.log(`drill: ${pass} passed, ${fail} failed`);
 if (fail) { fails.forEach((f) => console.log('  FAIL ' + f)); process.exit(1); }
