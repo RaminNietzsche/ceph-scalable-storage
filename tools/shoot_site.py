@@ -455,6 +455,8 @@ RANK_FINALS = {
     11: (66, ['ceph fs subvolume info cephfs projects', 'ceph df', 'ceph fs subvolume resize cephfs projects 4398046511104'], 'quota'),
     12: (72, ['ceph mon dump', 'ceph orch host set-addr node3 10.0.0.23', 'ceph orch daemon rm mon.node3 --force'], 'monaddr'),
     13: (78, ['ceph health detail', 'ceph pg repair 7.3', 'ceph mds repaired cephfs:0'], 'damaged'),
+    14: (84, ['ceph health detail', 'ceph pg dump_stuck inactive', 'ceph orch host maintenance exit node5'], 'ecshard'),
+    15: (90, ['ceph osd blocklist ls', 'ssh render1 sudo umount -f /mnt/shared', 'ssh render1 sudo mount -t ceph render@.cephfs=/ /mnt/shared -o recover_session=clean'], 'blocklist'),
 }
 
 
@@ -632,7 +634,7 @@ def drill_scenarios(browser):
             page.wait_for_timeout(300)
             snap(f'{18 + 2 * k}-s{n}-{look}')
             cmd(lines[-1])
-            if not solved(n):
+            if not solved(n, 20000 if n < 84 else 150000):   # from scenario 84 on, recovery after the fix can take minutes
                 continue
             promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
             if ('ارتقا' if lang == 'fa' else 'Promoted') not in promo:
