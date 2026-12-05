@@ -1476,6 +1476,7 @@ docs = []
 PRIVACY = esc(S['privacy_analytics'].format(svc=siteconf.analytics_name(CFG)) if CFG['analytics'] else S['privacy_none'])
 if CFG['ask']:
     PRIVACY += ' ' + esc(S['privacy_ask'])
+PRIVACY += f' <a href="privacy.html">{esc(S["privacy_page"])}</a>'
 
 
 def edit_url(path):
@@ -1880,6 +1881,20 @@ emit(DRILL_PAGE, f'<article class="content app app-drill" id="top"><header class
                  f'<noscript><p class="call note">{esc(DS["noscript"])}</p></noscript>'
                  f'<div id="drill-root" class="drill-root" aria-busy="true"></div></article>', f'{DS["title"]} · {BOOK}',
      seo.describe(DS['intro']))
+
+# privacy (templates/site/privacy.yaml): what the book pages and the incident drill keep; the drill's sign-in links here
+PRIV = yaml.safe_load(open(os.path.join(TPL, 'privacy.yaml'), encoding='utf-8'))
+if [(x['id'], len(x['p'])) for x in PRIV['fa']['sections']] != [(x['id'], len(x['p'])) for x in PRIV['en']['sections']]:
+    sys.exit('build_site: privacy.yaml: fa and en need the same section ids and paragraph counts')
+_pv = PRIV[LANG]
+_pv_secs = ''.join(f'<section class="priv-sec"><h2 id="{esc(x["id"])}">{esc(x["h"])}</h2>' + ''.join(f'<p>{esc(t)}</p>' for t in x['p']) +
+                   (f'<p><a href="{esc(CFG["repo"])}/issues" rel="noopener">{ICON["github"]}{esc(CFG["repo"].split("://", 1)[-1])}</a></p>' if x['id'] == 'services' and CFG['repo'] else '') +
+                   '</section>' for x in _pv['sections'])
+PRIVACY_PAGE = AppPage('privacy', _pv['title'])
+emit(PRIVACY_PAGE, f'<article class="content privacy-page" id="top"><header class="page-head"><h1>{esc(_pv["title"])}</h1></header>'
+                   f'<p class="lead">{esc(_pv["lead"])}</p>{_pv_secs}<p class="priv-upd"><small>{esc(_pv["updated"])}</small></p></article>',
+     f'{_pv["title"]} · {BOOK}', seo.describe(_pv['lead']))
+
 for n in SIM_NAMES:
     _ap = AppPage(f'lab-{n}', SIMY[n + '_t'])
     _ap.sims = [n]
