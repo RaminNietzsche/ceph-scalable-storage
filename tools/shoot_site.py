@@ -458,6 +458,8 @@ RANK_FINALS = {
     14: (84, ['ceph health detail', 'ceph pg dump_stuck inactive', 'ceph orch host maintenance exit node5'], 'ecshard'),
     15: (90, ['ceph osd blocklist ls', 'ssh render1 sudo umount -f /mnt/shared', 'ssh render1 sudo mount -t ceph render@.cephfs=/ /mnt/shared -o recover_session=clean'], 'blocklist'),
     16: (96, ['rbd mirror pool status vms', 'rbd --cluster site-a mirror pool status vms', 'rbd mirror pool promote --force vms'], 'failover'),
+    17: (102, ['ceph orch daemon stop osd.4', 'ssh node3 sudo lvextend -L +30G ceph-41fc8a9c-1f4c-4b2a-9e3d-000044d86499/osd-block-79c3d699-6a1d-4e0f-b2c7-00009483b4de', 'ssh node3 sudo cephadm shell --name osd.4 -- ceph-bluestore-tool bluefs-bdev-expand --path /var/lib/ceph/osd/ceph-4', 'ceph orch daemon start osd.4', 'ceph osd set-full-ratio 0.95', 'ceph osd unset noout', 'ceph crash archive-all'], 'enospc'),
+    18: (108, ['ceph fs fail cephfs', 'cephfs-journal-tool --rank=cephfs:0 journal export /root/journal-backup.bin', 'cephfs-journal-tool --rank=cephfs:0 event recover_dentries summary', 'cephfs-journal-tool --rank=cephfs:0 journal reset --yes-i-really-really-mean-it', 'cephfs-table-tool cephfs:all reset session', 'ceph mds repaired cephfs:0', 'ceph fs set cephfs joinable true'], 'journal'),
 }
 
 
@@ -635,6 +637,9 @@ def drill_scenarios(browser):
             page.wait_for_timeout(300)
             snap(f'{18 + 2 * k}-s{n}-{look}')
             cmd(lines[-1])
+            if n >= 102:   # from rank 17 on, backfill after the fix runs for minutes of drill time
+                page.wait_for_timeout(500)
+                page.evaluate('window.__drillSkip(240)')
             if not solved(n, 20000 if n < 84 else 150000):   # from scenario 84 on, recovery after the fix can take minutes
                 continue
             promo = page.locator('.dr-promo').inner_text() if page.locator('.dr-promo').count() else ''
