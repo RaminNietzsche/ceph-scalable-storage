@@ -1,6 +1,7 @@
 # Publish the lab-simulator branch on https://drill.ceph-s3.ir (Cloudflare Workers
 # static assets). This never deploys to GitHub Pages and never touches main.
-# Needs repository secret CLOUDFLARE_API_TOKEN (Account: Workers Scripts — Edit).
+# Needs repository secret CLOUDFLARE_API_TOKEN (Account: Workers Scripts — Edit). The Worker (sign-in, saved
+# progress) also needs the D1 database ceph-drill and its Worker secrets; see docs/DRILL.md, "Deploying sign-in".
 # Without it the job still builds and checks the site, and the summary says what
 # remains to be configured.
 name: drill-subdomain
@@ -73,6 +74,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ env.CF_ACCOUNT_ID }}
         run: |
+          if grep -q '"database_id": "00000000-0000-0000-0000-000000000000"' infra/drill-lab/wrangler.jsonc; then
+            echo "::error::infra/drill-lab/wrangler.jsonc still has the placeholder id of the D1 database ceph-drill; create it first (docs/DRILL.md, Deploying sign-in)."
+            exit 1
+          fi
           npx --yes wrangler@4 deploy --config infra/drill-lab/wrangler.jsonc | tee /tmp/drill-deploy.txt
           echo "status=deployed" >> "$GITHUB_OUTPUT"
       - name: Report

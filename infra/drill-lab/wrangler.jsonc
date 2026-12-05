@@ -1,14 +1,35 @@
-// Assets-only Worker that serves the web edition built from the lab-simulator branch
-// at https://drill.ceph-s3.ir. Production stays on GitHub Pages at https://book.ceph-s3.ir.
-// Deployed by .github/workflows/drill-subdomain.yml.
+// Worker for https://drill.ceph-s3.ir: the web edition built from the lab-simulator branch (static assets)
+// plus sign-in, saved drill progress and the newsletter opt-in (worker.js, only for /auth/* and /api/*).
+// Production stays on GitHub Pages at https://book.ceph-s3.ir.
+// Deployed by .github/workflows/drill-subdomain.yml. Secrets (never in this file): SESSION_SECRET,
+// GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and later GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET. See docs/DRILL.md.
 {
   "name": "ceph-drill",
+  "main": "worker.js",
   "compatibility_date": "2026-12-03",
   "workers_dev": true,
   "assets": {
     "directory": "../../build/site",
-    "not_found_handling": "404-page"
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/auth/*", "/api/*"]
   },
+  "d1_databases": [
+    {
+      // users, identities, sessions, progress (migrations/0001_init.sql). Fill in the id after
+      // `wrangler d1 create ceph-drill`; the deploy workflow refuses to deploy while it is a placeholder.
+      "binding": "DB",
+      "database_name": "ceph-drill",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    },
+    {
+      // the book's newsletter list (table subscribers), shared with the book-feedback Worker
+      "binding": "NL_DB",
+      "database_name": "book-feedback",
+      "database_id": "9ce8d9f0-b9f7-4ee1-a43c-ea81854863f6"
+    }
+  ],
   "routes": [
     {
       "pattern": "drill.ceph-s3.ir",
