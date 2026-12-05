@@ -145,7 +145,7 @@ pseudocode: نوشتن در ceph.ko (خلاصه‌ی این کتاب از منط
 ```
 
 ::: {.warn}
-اگر کلاینت هسته‌ای پاسخ revoke را ندهد (مثلاً چون OSDها کند هستند یا خود کلاینت گیر کرده است)، MDS هشدار سلامت با کد `MDS_HEALTH_CLIENT_LATE_RELEASE` و پیام «Client … failing to respond to capability release» می‌دهد (در `mds/Beacon.cc`) و کلاینت‌های دیگر منتظر می‌مانند. پس از `mds_session_blocklist_on_timeout` و timeoutهای session، MDS کلاینت را evict و blocklist می‌کند. سپس کلاینت هسته‌ای تا remount خطای I/O می‌گیرد، مگر آن‌که `recover_session=clean` تنظیم شده باشد.
+اگر کلاینت هسته‌ای پاسخ revoke را ندهد (مثلاً چون OSDها کند هستند یا خود کلاینت گیر کرده است)، MDS هشدار سلامت `MDS_CLIENT_LATE_RELEASE` را با پیام «Client … failing to respond to capability release» می‌دهد (در `mds/Beacon.cc` نام این معیار `MDS_HEALTH_CLIENT_LATE_RELEASE` است؛ `ceph health detail` کد کوتاه‌تر را نشان می‌دهد) و کلاینت‌های دیگر منتظر می‌مانند. پس از `mds_session_blocklist_on_timeout` و timeoutهای session، MDS کلاینت را evict و blocklist می‌کند. سپس کلاینت هسته‌ای تا remount خطای I/O می‌گیرد، مگر آن‌که `recover_session=clean` تنظیم شده باشد.
 :::
 
 # هسته در برابر فضای کاربر {#sec-29-6}
@@ -383,7 +383,7 @@ revoking = implemented & ~issued                # در __ceph_check_caps و hand
 6. مقادیر io_opt و io_min در krbd از کجا می‌آیند؟
 7. رشته‌ی caps به شکل `pAsLsXsFrwcb` را تفسیر کنید.
 8. چرا خواننده‌ی دوم یک فایل در حال نوشتن، Fc نمی‌گیرد؟
-9. هشدار MDS_HEALTH_CLIENT_LATE_RELEASE چه معنایی دارد؟
+9. هشدار MDS_CLIENT_LATE_RELEASE چه معنایی دارد؟
 10. دو مزیت و دو عیب krbd نسبت به librbd را بگویید.
 
 # منابع این فصل {#sec-29-12}

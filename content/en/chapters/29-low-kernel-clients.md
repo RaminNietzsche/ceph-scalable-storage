@@ -145,7 +145,7 @@ pseudocode: writing in ceph.ko (this book's summary of the logic of fs/ceph/file
 ```
 
 ::: {.warn}
-If a kernel client does not answer a revoke (for example because the OSDs are slow or the client itself is stuck), the MDS raises a health warning with the code `MDS_HEALTH_CLIENT_LATE_RELEASE` and the message "Client … failing to respond to capability release" (in `mds/Beacon.cc`), and the other clients wait. After `mds_session_blocklist_on_timeout` and the session timeouts, the MDS evicts and blocklists the client. The kernel client then gets I/O errors until a remount, unless `recover_session=clean` is set.
+If a kernel client does not answer a revoke (for example because the OSDs are slow or the client itself is stuck), the MDS raises the health warning `MDS_CLIENT_LATE_RELEASE` with the message "Client … failing to respond to capability release" (in `mds/Beacon.cc` the metric is `MDS_HEALTH_CLIENT_LATE_RELEASE`; `ceph health detail` shows the shorter code), and the other clients wait. After `mds_session_blocklist_on_timeout` and the session timeouts, the MDS evicts and blocklists the client. The kernel client then gets I/O errors until a remount, unless `recover_session=clean` is set.
 :::
 
 # Kernel versus user space {#sec-29-6}
@@ -383,7 +383,7 @@ revoking = implemented & ~issued                # in __ceph_check_caps and handl
 6. Where do the io_opt and io_min values in krbd come from?
 7. Interpret a caps string of the form `pAsLsXsFrwcb`.
 8. Why does the second reader of a file being written not get Fc?
-9. What does the MDS_HEALTH_CLIENT_LATE_RELEASE warning mean?
+9. What does the MDS_CLIENT_LATE_RELEASE warning mean?
 10. Name two advantages and two disadvantages of krbd compared with librbd.
 
 # Sources for this chapter {#sec-29-12}

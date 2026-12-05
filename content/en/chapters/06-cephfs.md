@@ -60,7 +60,7 @@ CephFS takes POSIX consistency seriously: if one client changes a file, another 
 ![Capability recall: when a second client opens the file, the MDS asks the first client to flush its buffered data and release its permission](figures/ch06/f05_caps.png){#fig-06-f05_caps}
 
 ::: {.warn}
-A client that does not release capabilities (for example because of a network outage, a bug or a hung process) can hold up everyone else's access. Warnings such as `MDS_HEALTH_CLIENT_LATE_RELEASE` and `MDS_CLIENT_RECALL` are signs of this. After a set timeout the MDS **evicts** such a client and puts it on the OSDs' blocklist so that it cannot write stale data. An evicted client must be mounted again.
+A client that does not release capabilities (for example because of a network outage, a bug or a hung process) can hold up everyone else's access. Warnings such as `MDS_CLIENT_LATE_RELEASE` and `MDS_CLIENT_RECALL` are signs of this. After a set timeout the MDS **evicts** such a client and puts it on the OSDs' blocklist so that it cannot write stale data. An evicted client must be mounted again.
 :::
 
 ## Creating a file system {#sec-06-2-3}
@@ -562,7 +562,7 @@ ceph tell mds.fs01:0 cache status
 |---|---|---|
 | MDS_CACHE_OVERSIZED | The cache has grown beyond its set limit | Find clients holding many capabilities; raise `mds_cache_memory_limit` if needed |
 | MDS_CLIENT_RECALL | A client does not respond to cache release requests | Check the client version; it may need to be evicted |
-| MDS_HEALTH_CLIENT_LATE_RELEASE | A client releases capabilities late | The network and hung processes on the client |
+| MDS_CLIENT_LATE_RELEASE | A client releases capabilities late | The network and hung processes on the client |
 | MDS_SLOW_REQUEST | Slow metadata requests | `dump_ops_in_flight`, slow OSDs in the metadata pool |
 | MDS_TRIM | The journal has fallen behind | Health and latency of the metadata pool |
 | FS_DEGRADED | One or more ranks are not active | The state of the MDSs and standbys |
