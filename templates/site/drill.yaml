@@ -2993,7 +2993,7 @@ levels:
     fix: ["ceph tell mds.cephfs:0 client evict id=4305"]
     traps:
       - {cmd: "ceph mds fail cephfs:0", fa: "کل فایل‌سیستم را برای همه به replay می‌برد و کلاینت خراب برمی‌گردد.", en: "Sends the whole file system into replay for everyone; the bad client comes back."}
-      - {cmd: "ceph tell mds.cephfs:0 client evict", by_model: true, fa: "بدون فیلتر، همه‌ی کلاینت‌ها را بیرون می‌اندازد!", en: "Without a filter it evicts every client!"}
+      - {cmd: "ceph tell mds.cephfs:0 client evict id=4267", by_model: true, fa: "web2 سالم است؛ بیرون انداختنش آن را blocklist می‌کند و mount آن از کار می‌افتد.", en: "web2 is healthy; evicting it blocklists it and breaks its mount."}
     title:
       fa: "کلاینتی که قابلیت‌ها را پس نمی‌دهد"
       en: "A client that will not give caps back"
@@ -6805,10 +6805,10 @@ levels:
       - {type: recent_crash, daemon: rgw.s3.node2.kqzvhm, uuid: 4c7e1a92-3b5d-4f08-a6e1-9d2c8b7f3a50, ago: 23400, sig: abort, fn: "RGWBucketReshard::execute"}
     diagnose: ["radosgw-admin reshard status --bucket logs", "radosgw-admin reshard list", "radosgw-admin reshard stale-instances list"]
     root_cause: ["radosgw-admin bucket stats --bucket logs"]
-    fix: ["radosgw-admin reshard cancel --bucket logs", "radosgw-admin bucket check --bucket logs --fix --check-objects", "radosgw-admin reshard stale-instances rm", "radosgw-admin bucket reshard --bucket logs --num-shards 211", "ceph crash archive-all"]
+    fix: ["radosgw-admin reshard cancel --bucket logs", "radosgw-admin bucket check --bucket logs --fix --check-objects", "radosgw-admin reshard stale-instances delete", "radosgw-admin bucket reshard --bucket logs --num-shards 211", "ceph crash archive-all"]
     traps:
       - {cmd: "radosgw-admin bucket rm --bucket logs --purge-objects", fa: "۲۰ میلیون شیء را به خاطر یک ایندکس گیرکرده پاک می‌کند.", en: "Deletes 20 million objects over one stuck index."}
-      - {cmd: "radosgw-admin reshard stale-instances rm", by_model: true, fa: "ممکن است نمونه‌ای را که هنوز در کار است پاک کند؛ اول cancel.", en: "May delete an instance still in use; cancel first."}
+      - {cmd: "radosgw-admin reshard stale-instances delete", by_model: true, fa: "ممکن است نمونه‌ای را که هنوز در کار است پاک کند؛ اول cancel.", en: "May delete an instance still in use; cancel first."}
     title:
       fa: "reshardی که نیمه‌کاره ماند"
       en: "A reshard left half done"
@@ -7597,10 +7597,10 @@ levels:
       - {type: device_failing, osd: 7, dead: true}
     diagnose: ["ceph health detail", "ceph osd tree", "ceph time-sync-status", "ssh node4-mgmt ip -br link"]
     root_cause: ["ceph device ls-by-daemon osd.7"]
-    fix: ["ssh node2 sudo systemctl enable --now chronyd", "ssh node2 sudo chronyc makestep", "ssh node4-mgmt sudo ip link set ens18 up", "ceph osd unset pauserd", "ceph osd unset pausewr", "ceph osd unset norebalance", "ceph orch osd rm 7 --replace", "ceph osd unset noout"]
+    fix: ["ssh node2 sudo systemctl enable --now chronyd", "ssh node2 sudo chronyc makestep", "ssh node4-mgmt sudo ip link set ens18 up", "ceph osd unset pause", "ceph osd unset norebalance", "ceph orch osd rm 7 --replace", "ceph osd unset noout"]
     traps:
       - {cmd: "ceph osd unset noout", by_model: true, fa: "پیش از برگشت node4، OSDهای آن out می‌شوند و بازسازی بی‌مورد شروع می‌شود.", en: "Before node4 returns, its OSDs get marked out and needless rebuilding starts."}
-      - {cmd: "ceph osd unset pausewr", by_model: true, fa: "کلاینت‌ها با بلیت‌های ناپایدار cephx و MON ناپایدار شروع به نوشتن می‌کنند.", en: "Clients start writing with unstable cephx tickets and an unstable MON."}
+      - {cmd: "ceph osd unset pause", by_model: true, fa: "کلاینت‌ها با بلیت‌های ناپایدار cephx و MON ناپایدار شروع به نوشتن می‌کنند.", en: "Clients start writing with unstable cephx tickets and an unstable MON."}
     title:
       fa: "روشن کردن دوباره‌ی کل مرکز داده"
       en: "Bringing the whole data centre back"
