@@ -47,27 +47,41 @@ function check(r, tag) {
   (out.match(/\(([\d.]+)%\)/g) || []).forEach((p) => ok(parseFloat(p.slice(1)) <= 100, `${tag}: percentage ${p} <= 100`));
   ok(!/recovery: /.test(out) || /recovering|backfilling/.test(Object.keys(s.states).join(' ')), `${tag}: recovery rate only while recovering`);
   ok(c.pgs.some((pg) => c.pgActive(pg)) || !/client: /.test(out), `${tag}: no client IO with no active PG`);
+  // the other views tell the same story as ceph -s
+  const ex = (x) => c.ceph(x.split(' ').slice(1)).out || '';
+  const deg = /(\d+\/\d+ objects degraded)/.exec(out), pgs = ex('ceph pg stat');
+  ok(!deg || pgs === "^CInterrupted" || pgs.indexOf(deg[1]) >= 0, `${tag}: pg stat shows the same degraded count (${deg && deg[1]})`);
+  const tree = ex('ceph osd tree'), downs = (tree.match(/^\s*\d+\s.*osd\.\d+\s+(down|destroyed)\b/mg) || []).length;
+  ok(downs === ids.filter((id) => !c.osds[id].up).length, `${tag}: osd tree lists ${downs} down OSDs\n${tree}`);
+  ['ceph health detail', 'ceph osd df', 'ceph pg dump_stuck', 'ceph osd dump', 'ceph df', 'ceph pg ls'].forEach((x) => ex(x));
 }
 
 function rnd(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
 
-data.levels.forEach((L) => {
-  const r = new D.Run(L), c = r.cluster, R = rnd(L.id * 7919);
+const ROUNDS = +(process.env.FUZZ_ROUNDS || 1), SEED = +(process.env.FUZZ_SEED || 7919);   // more rounds/seeds locally: FUZZ_ROUNDS=20 node tests/drill/test_model.mjs
+for (let round = 0; round < ROUNDS; round++) data.levels.forEach((L) => {
+  const r = new D.Run(L), c = r.cluster, R = rnd(L.id * (SEED + round * 104729));
   r.tick(0);
   check(r, `level ${L.id} start`);
   const ids = Object.keys(c.osds).map(Number), pool = c.pools[0] && c.pools[0].name;
-  const pick = () => ids[Math.floor(R() * ids.length)];
+  const pick = () => { const live = Object.keys(c.osds).map(Number); return live.length ? live[Math.floor(R() * live.length)] : ids[0]; };
   const cmds = [() => 'ceph osd out ' + pick(), () => 'ceph osd down ' + pick(), () => 'ceph orch daemon stop osd.' + pick(), () => 'ceph osd in ' + pick(),
     () => 'ceph osd set ' + ['noout', 'norecover', 'nobackfill', 'noup'][Math.floor(R() * 4)], () => 'ceph osd unset ' + ['norecover', 'nobackfill', 'noup'][Math.floor(R() * 3)],
     () => 'ceph osd reweight ' + pick() + ' 0.5', () => pool ? 'ceph osd pool set ' + pool + ' min_size 1' : 'ceph -s', () => pool ? 'ceph osd pool set ' + pool + ' size 2' : 'ceph -s',
-    () => 'ceph orch daemon start osd.' + pick()];
+    () => 'ceph orch daemon start osd.' + pick(), () => 'ceph osd purge ' + pick() + ' --yes-i-really-mean-it', () => 'ceph osd destroy ' + pick() + ' --yes-i-really-mean-it',
+    () => 'ceph osd rm ' + pick(), () => 'ceph osd crush rm osd.' + pick(), () => 'ceph osd crush reweight osd.' + pick() + ' 0', () => 'ceph osd reweight ' + pick() + ' 0',
+    () => 'ceph orch host maintenance enter ' + c.hosts[Math.floor(R() * c.hosts.length)].name, () => pool ? 'ceph osd pool set ' + pool + ' size 1 --yes-i-really-mean-it' : 'ceph -s'];
   let t = 0;
-  for (let k = 0; k < 14; k++) {
-    r.tick(++t);
-    try { r.exec(cmds[Math.floor(R() * cmds.length)]()); } catch (e) { ok(false, `level ${L.id}: command threw ${e.message}`); }
-    if (k % 3 === 2) check(r, `level ${L.id} step ${k}`);
-  }
-  for (let k = 0; k < 40; k++) { r.tick(++t); if (k % 10 === 9) check(r, `level ${L.id} +${k}s`); }
+  const hist = [];
+  try {
+    for (let k = 0; k < 14; k++) {
+      r.tick(++t);
+      const x = cmds[Math.floor(R() * cmds.length)](); hist.push(x);
+      r.exec(x);
+      if (k % 3 === 2) check(r, `level ${L.id} step ${k}`);
+    }
+    for (let k = 0; k < 40; k++) { r.tick(++t); if (k % 10 === 9) check(r, `level ${L.id} +${k}s`); }
+  } catch (e) { ok(false, `level ${L.id}: threw ${e.stack.split('\n').slice(0, 3).join(' ')} after ${hist.join('; ')}`); }
 });
 
 // Ramin's sequence (level 1, the replay with osd.4 down): five OSDs out, then every OSD marked down
@@ -109,6 +123,37 @@ data.levels.forEach((L) => {
   r2.exec('ceph osd set noout'); r2.exec('ceph orch daemon stop osd.0');
   for (let k = 0; k < 700; k++) r2.tick(++t);
   ok(c2.osds[0].inn, 'noout keeps a down OSD in');
+}
+
+// destructive commands on level 1 (osd.2 stopped): proportionate damage, counted, never a crash
+const L1 = data.levels[0];
+function fresh(cmds, secs) {
+  const r = new D.Run(L1); r.tick(0); r.tick(1);
+  const outs = cmds.map((x) => r.exec(x));
+  for (let t = 2; t <= secs; t++) r.tick(t);
+  return { r, c: r.cluster, outs };
+}
+{
+  let x = fresh(['ceph osd purge 2 --yes-i-really-mean-it'], 30);
+  ok(x.outs[0].out === 'purged osd.2' && x.r.wrong === 1 && x.r.failed === 'osd_removed' && !x.r.done, `purging the stopped but healthy osd.2 loses the mission (${x.r.failed})`);
+  check(x.r, 'after purge');
+  x = fresh(['ceph osd rm 2'], 30);
+  ok(x.r.failed === 'osd_removed' && x.c.health().checks.some((k) => k.code === 'OSD_ORPHAN'), 'osd rm leaves a CRUSH orphan and loses the mission');
+  x = fresh(['ceph orch daemon stop osd.0', 'ceph orch daemon stop osd.4'], 40);
+  const h = x.c.health();
+  ok(x.r.wrong === 2 && h.checks.some((k) => k.code === 'PG_AVAILABILITY') && h.checks.some((k) => k.code === 'SLOW_OPS') && /3 osds down/.test(h.checks.map((k) => k.summary).join()), 'two more OSDs stopped: PGs inactive, slow ops, 3 osds down');
+  check(x.r, 'three OSDs down');
+  x = fresh(['ceph osd pool set rbd min_size 3'], 40);
+  ok(x.r.wrong === 1 && x.c.pgs.some((pg) => !x.c.pgActive(pg)), 'min_size = size with an OSD down stops IO and counts as wrong');
+  x = fresh(['ceph osd reweight 0 0'], 3);
+  ok(x.r.wrong === 1 && x.c.pgs.some((pg) => pg.acting.includes(0) && !pg.up.includes(0)), 'reweight 0 sends the PGs off the OSD');
+  x = fresh(['ceph osd reweight 0 0'], 60);
+  ok(!x.c.pgs.some((pg) => pg.up.includes(0)), 'reweight 0: CRUSH maps nothing to the OSD');
+  x = fresh(['ceph config set global mon_osd_down_out_interval 0'], 5);
+  ok(x.r.wrong === 1 && x.c.health().checks.some((k) => k.code === 'OSD_NO_DOWN_OUT_INTERVAL'), 'switching off the automatic out counts as wrong');
+  x = fresh(['ceph osd pool set rbd size 1 --yes-i-really-mean-it'], 5);
+  ok(x.r.wrong === 1 && x.c.pgs.filter((pg) => pg.pool.name === 'rbd').every((pg) => pg.acting.length === 1 && x.c.osds[pg.acting[0]].up), 'size 1 keeps a live copy rather than the down CRUSH target');
+  check(x.r, 'size 1');
 }
 
 if (fail) console.error(fails.map((f) => '  FAIL ' + f).join('\n'));
