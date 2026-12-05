@@ -451,6 +451,7 @@ RANK_FINALS = {
     7: (42, ['rbd mirror pool status', 'ceph orch ps --daemon-type rbd-mirror', 'ceph orch daemon start rbd-mirror.node1.qhvzra'], 'mirror'),
     8: (48, ['ceph health detail', 'ceph tell mds.cephfs:0 cache status', 'ceph config set mds mds_cache_memory_limit 4294967296'], 'cache'),
     9: (54, ['rbd mirror image status rbd/db01', 'rbd mirror snapshot schedule add --pool rbd 15m', 'rbd mirror image snapshot rbd/db01'], 'snapshot'),
+    10: (60, ['radosgw-admin sync status', 'ceph orch ps --daemon-type rgw', 'ceph orch start rgw.zone-b'], 'sync'),
 }
 
 
