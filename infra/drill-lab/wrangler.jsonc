@@ -12,7 +12,7 @@
     "directory": "../../build/site",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/auth/*", "/api/*"]
+    "run_worker_first": ["/*", "!/assets/*", "!/figures/*"]
   },
   "d1_databases": [
     {

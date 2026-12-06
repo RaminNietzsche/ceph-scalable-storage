@@ -18,8 +18,8 @@ on the rank tab and in the site footer.
 | `templates/site/drill.css` | the monitor, terminal, HUD, hint and message boxes, medals, rank ladder |
 | `tools/build_site.py` | checks `drill.yaml`, writes `<lang>/drill-data.js`, emits `drill.html` |
 | `tests/sims/test_drill.js` | `make check-sims`: data shape, the rules of level 1, every level's start, fix and traps (also on three replay variants of each), the command review and free practice |
-| `infra/drill-lab/worker.js`, `drill-api.js` | the drill Worker (entry point; the code): sign-in, sessions, saved progress, newsletter opt-in, delete-my-data; static assets otherwise |
-| `infra/drill-lab/wrangler.jsonc` | Worker config: assets, `run_worker_first` for `/auth/*` and `/api/*`, D1 bindings `DB` and `NL_DB` |
+| `infra/drill-lab/worker.js`, `drill-api.js` | the drill Worker (entry point; the code): sign-in, sessions, saved progress, newsletter opt-in, delete-my-data; the drill host's routing (`/` and `/fa/`, `/en/` to the drill page, other book pages to the same path on book.ceph-s3.ir); static assets otherwise |
+| `infra/drill-lab/wrangler.jsonc` | Worker config: assets, `run_worker_first` for every path except `/assets/*` and `/figures/*`, D1 bindings `DB` and `NL_DB` |
 | `infra/drill-lab/migrations/0001_init.sql` | D1 `ceph-drill` schema (the Worker also creates it on first use) |
 | `infra/book-feedback/migrations/0001_subscriber_source.sql` | adds `source` (`book` / `drill`) to the book's newsletter list |
 | `templates/site/privacy.yaml` | the privacy page (`<lang>/privacy.html`), linked from the sign-in gate |

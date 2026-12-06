@@ -283,8 +283,30 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
   const bare = freshEnv({ SESSION_SECRET: '' });
   r = await call(bare.env, null, 'GET', '/api/me');
   eq(r.status, 503, 'no SESSION_SECRET: sign-in reports it is not configured');
-  r = await call(bare.env, null, 'GET', '/en/index.html');
+  r = await call(bare.env, null, 'GET', '/en/drill');
   eq(r.status, 200, 'the static site still works without secrets');
+}
+
+// ---- the drill host is only the drill: the roots go to the drill page, other book pages to the book host
+{
+  const { env, assets } = freshEnv();
+  const go = async (p) => { const r = await call(env, null, 'GET', p); return [r.status, r.headers.get('Location')]; };
+  const B = 'https://book.ceph-s3.ir';
+  const redirects = [
+    ['/', '/fa/drill'], ['/index.html', '/fa/drill'], ['/fa', '/fa/drill'], ['/fa/', '/fa/drill'], ['/fa/index.html', '/fa/drill'],
+    ['/en/', '/en/drill'], ['/en/index.html', '/en/drill'], ['/en', '/en/drill'],
+    ['/fa/01-introduction-and-first-cluster.html', B + '/fa/01-introduction-and-first-cluster.html'],
+    ['/en/cheatsheet', B + '/en/cheatsheet'], ['/en/badges.html?x=1', B + '/en/badges.html?x=1'], ['/fa/contents.html', B + '/fa/contents.html'],
+    ['/en/cheatsheet.md', B + '/en/cheatsheet.md'], ['/llms.txt', B + '/llms.txt'], ['/sitemap.xml', B + '/sitemap.xml'], ['/fa/some/dir/', B + '/fa/some/dir/'],
+  ];
+  for (const [p, to] of redirects) eq(await go(p), [302, to], `drill host: ${p} redirects to ${to}`);
+  const served = ['/fa/drill', '/en/drill.html', '/fa/scoreboard', '/en/scoreboard.html', '/fa/privacy.html', '/en/privacy', '/fa/drill/',
+    '/fa/drill-data.js', '/en/board-data.js', '/404.html', '/robots.txt', '/manifest.webmanifest', '/features.json', '/fa/sim-data-ssdwear.js'];
+  for (const p of served) { const before = assets.length; const r = await call(env, null, 'GET', p); eq([r.status, assets.length - before], [200, 1], `drill host: ${p} is served from the assets`); }
+  const cfg = readFileSync(path.join(root, 'infra', 'drill-lab', 'wrangler.jsonc'), 'utf8');
+  ok(/"run_worker_first": \["\/\*", "!\/assets\/\*", "!\/figures\/\*"\]/.test(cfg), 'wrangler.jsonc: the Worker runs first on every path but /assets/* and /figures/*');
+  const r = await call(env, null, 'GET', '/api/me');
+  ok(r.status !== 302, 'the api is answered by the Worker, not redirected');
 }
 
 // ---- the D1 migration is the Worker's schema

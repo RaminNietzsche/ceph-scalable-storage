@@ -696,6 +696,28 @@ async function logout(request, env) {
   return json(200, { signedOut: true }, { 'Set-Cookie': [cookie(SESSION_COOKIE, '', 0)] });
 }
 
+// ---------------------------------------------------------------- what the drill host serves
+// The assets are the whole web edition (the drill page needs its chrome, fonts and scripts), but drill.ceph-s3.ir
+// is only the drill: the root and the language roots go to the drill page, the drill's own pages (drill, scoreboard,
+// privacy, 404) are served, and every other page of the book (a navigation: no extension, .html, .md, the PDF, the
+// llms texts, sitemap and feed) is sent to the same path on the book host. Scripts, data, styles, images and the
+// like are served as they are, so the drill page keeps working. /assets/* and /figures/* never reach the Worker
+// (run_worker_first in wrangler.jsonc). Returns null to serve the asset, or the URL to redirect to.
+export const BOOK_HOST = 'https://book.ceph-s3.ir';
+const DRILL_PAGES = new Set(['drill', 'scoreboard', 'privacy']);
+export function drillHostRoute(path, search = '') {
+  if (path === '/' || path === '/index.html' || path === '/index') return '/fa/drill';
+  const lr = path.match(/^\/(fa|en)(?:\/|\/index(?:\.html)?)?$/);
+  if (lr) return '/' + lr[1] + '/drill';
+  if (path === '/404.html' || path === '/404' || path === '/robots.txt') return null;
+  const pg = path.match(/^\/(fa|en)\/([^/]+?)(\.html|\/)?$/);
+  if (pg && DRILL_PAGES.has(pg[2])) return null;
+  const last = path.slice(path.lastIndexOf('/') + 1), dot = last.lastIndexOf('.');
+  const ext = dot > 0 ? last.slice(dot + 1).toLowerCase() : '';
+  const page = path.endsWith('/') || ext === '' || ['html', 'md', 'pdf', 'xml'].includes(ext) || /^llms(-full)?\.txt$/.test(last);
+  return page ? BOOK_HOST + path + search : null;
+}
+
 export async function handle(request, env, fetchFn = fetch) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -712,5 +734,7 @@ export async function handle(request, env, fetchFn = fetch) {
       return json(500, { error: 'server error' });
     }
   }
+  const to = drillHostRoute(path, url.search);
+  if (to) return new Response(null, { status: 302, headers: { Location: to, 'Cache-Control': 'public, max-age=3600' } });
   return env.ASSETS.fetch(request);
 }
