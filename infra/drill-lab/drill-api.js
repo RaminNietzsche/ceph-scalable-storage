@@ -3,10 +3,12 @@
 // progress and the newsletter opt-in. Only /auth/* and /api/* reach this code (assets.run_worker_first);
 // every other path is the static web edition from the ASSETS binding.
 //
-// Bindings (infra/drill-lab/wrangler.jsonc): DB = D1 `ceph-drill` (users, identities, sessions, progress),
+// Bindings (infra/drill-lab/wrangler.jsonc): DB = D1 `ceph-drill` (users, identities, sessions, progress, scoreboard),
 // NL_DB = D1 `book-feedback` (the book's newsletter list, table `subscribers`), ASSETS.
 // Secrets: SESSION_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, optional GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
 // A provider is offered only when both of its secrets are set.
+
+import { META } from './drill-meta.js';
 
 export const SESSION_COOKIE = '__Host-drill_sid';
 export const OAUTH_COOKIE = '__Host-drill_oauth';
@@ -17,6 +19,9 @@ const MAX_BODY = 65536;
 const MAX_LEVEL = 999;
 const WRITE_LIMIT = 240;   // progress writes per user per hour
 const AUTH_LIMIT = 30;     // sign-in starts per visitor per hour
+const BOARD_SET_LIMIT = 20;   // scoreboard opt-in / rename / opt-out per user per hour
+const BOARD_READ_LIMIT = 600; // scoreboard reads per visitor per hour
+const BOARD_PAGE = 100;       // entries in one scoreboard answer
 const MEDAL_RE = /^[a-z]{2,16}$/;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}$/;
 
@@ -141,7 +146,7 @@ export function selfOrigin(url) {
 function now() { return Date.now(); }
 function iso(t) { return new Date(t).toISOString(); }
 
-// ---------------------------------------------------------------- schema (same as migrations/0001_init.sql)
+// ---------------------------------------------------------------- schema (same as migrations/0001_init.sql + 0002_scoreboard.sql)
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,6 +187,21 @@ export const SCHEMA = [
   count INTEGER NOT NULL,
   reset_at INTEGER NOT NULL
 )`,
+  // migrations/0002_scoreboard.sql: only players who opted in; the numbers are counted here from the saved progress
+  `CREATE TABLE IF NOT EXISTS scoreboard (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL UNIQUE,
+  solved INTEGER NOT NULL DEFAULT 0,
+  rank INTEGER NOT NULL DEFAULT 0,
+  score INTEGER NOT NULL DEFAULT 0,
+  medals INTEGER NOT NULL DEFAULT 0,
+  achievements INTEGER NOT NULL DEFAULT 0,
+  reached_ts INTEGER NOT NULL,
+  joined_ts TEXT NOT NULL,
+  updated_ts TEXT NOT NULL
+)`,
+  `CREATE INDEX IF NOT EXISTS scoreboard_order ON scoreboard(solved DESC, score DESC, reached_ts ASC)`,
 ];
 let schemaReady = null;
 export function resetSchemaFlag() { schemaReady = null; }
@@ -260,6 +280,44 @@ export function mergeProgress(a, b) {
   o.cur = newer.cur != null ? newer.cur : older.cur;
   o.last = newer.last || older.last;
   return o;
+}
+
+// ---------------------------------------------------------------- the service record (same as DrillCore.career in drill.js)
+// Counted from a saved progress record only: the levels solved along the unlock chain (level n opens when n-1 is
+// solved, so 1, 2, 3, ... with no gap; anything past a gap is not counted), the rank those levels earn, the sum of
+// their best scores (each at most 1000), their medals and the achievements they meet. meta = drill-meta.js.
+export function career(meta, lv) {
+  lv = lv || {};
+  const L = meta.levelRanks, ids = [];
+  for (let i = 1; i <= L.length; i++) {
+    const r = lv[i];
+    if (!r || !(r.solves > 0) || r.bestTime == null) break;
+    ids.push(i);
+  }
+  let rank = 0;
+  for (let n = 1; n <= meta.ranks; n++) {
+    let any = false, all = true;
+    for (let i = 0; i < L.length; i++) if (L[i] === n) { any = true; if (i >= ids.length) all = false; }
+    if (!any || !all) break;
+    rank = n;
+  }
+  let score = 0, medals = 0, full = 0, replays = 0;
+  const per = {};
+  ids.forEach((i) => {
+    const r = lv[i], ms = (r.medals || []).filter((m) => meta.medals.indexOf(m) >= 0);
+    score += Math.min(1000, Math.max(0, r.best || 0));
+    medals += ms.length;
+    if (meta.medals.every((m) => ms.indexOf(m) >= 0)) full++;
+    if (r.solves >= 3) replays++;
+    ms.forEach((m) => { per[m] = (per[m] || 0) + 1; });
+  });
+  const have = { solved: ids.length, all: ids.length, rank, fullset: full, replays };
+  const ach = meta.achievements.map((a) => {
+    const got = a.kind === 'medal' ? per[a.medal] || 0 : have[a.kind] || 0;
+    const need = a.kind === 'all' ? L.length : a.n;
+    return { id: a.id, have: Math.min(got, need), need, on: need > 0 && got >= need };
+  });
+  return { solved: ids.length, rank, score, medals, achievements: ach.filter((a) => a.on).length, ach };
 }
 
 // ---------------------------------------------------------------- users and sessions
@@ -353,12 +411,67 @@ async function setNewsletter(env, user, join, lang) {
   }
 }
 
+// ---------------------------------------------------------------- the public scoreboard (opt-in)
+// A display name chosen by the player: 3-24 letters (Latin or Persian/Arabic script), digits, spaces, - and _,
+// plus the zero-width non-joiner Persian needs. No @, dots or other symbols (no emails or links), no other scripts
+// (no look-alike letters), and no names that look official. name_key is the folded form that must be unique.
+const NAME_OK = /^[\p{Script=Latin}\p{Script=Arabic}\p{N}\p{M} _\-\u200c]+$/u;
+const RESERVED = /^(admin|administrator|moderator|mod|staff|support|system|root|official|null|undefined|anonymous|guest|ceph|cephteam|cephproject|cephfoundation|linuxfoundation|lfprojects)$/;
+export function cleanName(raw) {
+  if (typeof raw !== 'string') return { error: 'type' };
+  const name = raw.normalize('NFKC').replace(/[\s\u00a0]+/g, ' ').replace(/\u200c{2,}/g, '\u200c').trim();
+  const len = [...name].length;
+  if (len < 3 || len > 24) return { error: 'length' };
+  if (!NAME_OK.test(name)) return { error: 'chars' };
+  if (!/[\p{L}\p{N}]/u.test(name)) return { error: 'chars' };
+  const key = name.toLowerCase().replace(/[ _\-\u200c\p{M}]/gu, '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+  if (!key) return { error: 'chars' };
+  if (RESERVED.test(key) || /official|admin|moderator/.test(key) || /^ceph(team|project|foundation|official|io|admin)/.test(key)) return { error: 'reserved' };
+  return { name, key };
+}
+
+async function boardRow(env, uid) {
+  return env.DB.prepare('SELECT * FROM scoreboard WHERE user_id = ?').bind(uid).first();
+}
+// recount an opted-in player's numbers from the progress the server keeps; the time the solved count last went up
+// breaks ties (who got there first)
+async function refreshBoard(env, uid, data, row) {
+  row = row === undefined ? await boardRow(env, uid) : row;
+  if (!row) return null;
+  const c = career(META, sanitizeProgress(data).lv);
+  const t = now();
+  const reached = c.solved > Number(row.solved) || c.solved < Number(row.solved) ? t : Number(row.reached_ts);
+  await env.DB.prepare('UPDATE scoreboard SET solved = ?, rank = ?, score = ?, medals = ?, achievements = ?, reached_ts = ?, updated_ts = ? WHERE user_id = ?')
+    .bind(c.solved, c.rank, c.score, c.medals, c.achievements, reached, iso(t), uid).run();
+  return { ...row, solved: c.solved, rank: c.rank, score: c.score, medals: c.medals, achievements: c.achievements, reached_ts: reached };
+}
+function boardEntry(r, pos) {
+  return { pos, name: r.name, solved: Number(r.solved), rank: Number(r.rank), score: Number(r.score), medals: Number(r.medals), achievements: Number(r.achievements) };
+}
+async function boardPos(env, r) {
+  const x = await env.DB.prepare(`SELECT COUNT(*) AS n FROM scoreboard WHERE solved > ?1 OR (solved = ?1 AND score > ?2)
+    OR (solved = ?1 AND score = ?2 AND reached_ts < ?3) OR (solved = ?1 AND score = ?2 AND reached_ts = ?3 AND user_id < ?4)`)
+    .bind(Number(r.solved), Number(r.score), Number(r.reached_ts), Number(r.user_id)).first();
+  return Number(x.n) + 1;
+}
+async function boardMe(env, uid) {
+  const r = await boardRow(env, uid);
+  return r ? boardEntry(r, await boardPos(env, r)) : null;
+}
+async function boardList(env) {
+  const rows = await env.DB.prepare('SELECT * FROM scoreboard ORDER BY solved DESC, score DESC, reached_ts ASC, user_id ASC LIMIT ?').bind(BOARD_PAGE).all();
+  const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM scoreboard').first();
+  return { entries: (rows.results || []).map((r, i) => boardEntry(r, i + 1)), total: Number(total.n), levels: META.levelRanks.length, ranks: META.ranks };
+}
+
 // ---------------------------------------------------------------- handlers
 async function oauthStart(request, env, provider) {
   const url = new URL(request.url);
   const P = PROVIDERS[provider];
   const back = safeReturn(url.searchParams.get('return'));
   if (!P || !enabledProviders(env).includes(provider)) return redirect(`${back}?auth_error=provider`);
+  await ensureSchema(env);   // the rate limit below needs its table on a fresh database
   const ip = request.headers.get('CF-Connecting-IP') || '';
   if (await rateLimited(env, `auth:${await sha256(ip + (env.SESSION_SECRET || ''))}`, AUTH_LIMIT, 3600e3)) return redirect(`${back}?auth_error=busy`);
   const state = randomToken(24), verifier = randomToken(48);
@@ -457,6 +570,7 @@ async function meBody(env, s) {
       providers: (ids.results || []).map((r) => r.provider),
       newsletter: await newsletterStatus(env, u),
       asked: !!u.newsletter_asked_ts,
+      board: await boardMe(env, Number(u.id)),
     },
     providers,
     consent: CONSENT_VERSION,
@@ -483,8 +597,37 @@ async function api(request, env, path) {
   const s = await currentSession(request, env);
   const extra = s && s.renew ? { 'Set-Cookie': [s.renew] } : {};
   if (path === '/api/me' && m === 'GET') return json(200, await meBody(env, s), extra);
+  if (path === '/api/scoreboard' && m === 'GET') {
+    // public: names and numbers of the players who opted in, no emails; signed-in players also get their own place
+    const ip = request.headers.get('CF-Connecting-IP') || '';
+    if (await rateLimited(env, `b:${await sha256(ip + (env.SESSION_SECRET || ''))}`, BOARD_READ_LIMIT, 3600e3)) return json(429, { error: 'too many requests' }, { 'Retry-After': '600' });
+    const list = await boardList(env);
+    return json(200, { ...list, me: s ? await boardMe(env, Number(s.user.id)) : null, signedIn: !!s }, extra);
+  }
   if (!s) return json(401, { error: 'signed out' });
   const user = s.user, uid = Number(user.id);
+
+  if (path === '/api/scoreboard' && (m === 'PUT' || m === 'DELETE')) {
+    if (await rateLimited(env, `s:${uid}`, BOARD_SET_LIMIT, 3600e3)) return json(429, { error: 'too many requests' }, { 'Retry-After': '600' });
+    if (m === 'DELETE') {
+      await env.DB.prepare('DELETE FROM scoreboard WHERE user_id = ?').bind(uid).run();
+      return json(200, { board: null }, extra);
+    }
+    const r = await readJson(request);
+    if (r.tooLarge) return json(413, { error: 'too large' });
+    if (r.invalid || !r.body || typeof r.body !== 'object') return json(400, { error: 'invalid body' });
+    const c = cleanName(r.body.name);
+    if (c.error) return json(400, { error: 'name', reason: c.error });
+    const taken = await env.DB.prepare('SELECT user_id FROM scoreboard WHERE name_key = ? AND user_id <> ?').bind(c.key, uid).first();
+    if (taken) return json(409, { error: 'name', reason: 'taken' });
+    const t = now();
+    await env.DB.prepare(`INSERT INTO scoreboard (user_id, name, name_key, reached_ts, joined_ts, updated_ts) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, updated_ts = excluded.updated_ts`)
+      .bind(uid, c.name, c.key, t, iso(t), iso(t)).run();
+    const cur = await loadProgress(env, uid);
+    await refreshBoard(env, uid, cur.data);
+    return json(200, { board: await boardMe(env, uid) }, extra);
+  }
 
   if (path === '/api/progress') {
     if (m === 'GET') {
@@ -502,13 +645,14 @@ async function api(request, env, path) {
       // a browser that never synced (no epoch: progress from before sign-in) is merged in
       const stale = r.body.epoch != null && Number(r.body.epoch) < cur.epoch;
       const data = stale ? sanitizeProgress(cur.data) : cur.data ? mergeProgress(cur.data, incoming) : incoming;
-      if (!stale) await storeProgress(env, uid, data, cur.epoch);
+      if (!stale) { await storeProgress(env, uid, data, cur.epoch); await refreshBoard(env, uid, data); }
       return json(200, { data, epoch: cur.epoch, stale }, extra);
     }
     if (m === 'DELETE') {
       const cur = await loadProgress(env, uid);
       const data = sanitizeProgress({ lang: cur.data && cur.data.lang, ts: now() });
       await storeProgress(env, uid, data, cur.epoch + 1);
+      await refreshBoard(env, uid, data);
       return json(200, { data, epoch: cur.epoch + 1 }, extra);
     }
     return json(405, { error: 'method' }, { Allow: 'GET, PUT, DELETE' });
@@ -529,6 +673,8 @@ async function api(request, env, path) {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(uid),
       env.DB.prepare('DELETE FROM progress WHERE user_id = ?').bind(uid),
+      env.DB.prepare('DELETE FROM scoreboard WHERE user_id = ?').bind(uid),
+      env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`s:${uid}`),
       env.DB.prepare('DELETE FROM identities WHERE user_id = ?').bind(uid),
       env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(`w:${uid}`),
       env.DB.prepare('DELETE FROM users WHERE id = ?').bind(uid),

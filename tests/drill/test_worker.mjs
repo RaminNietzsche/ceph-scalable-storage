@@ -11,6 +11,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as W from '../../infra/drill-lab/drill-api.js';
@@ -288,9 +289,9 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
 
 // ---- the D1 migration is the Worker's schema
 {
-  const sql = readFileSync(path.join(root, 'infra', 'drill-lab', 'migrations', '0001_init.sql'), 'utf8').replace(/^--.*$/gm, '');
+  const sql = ['0001_init.sql', '0002_scoreboard.sql'].map((f) => readFileSync(path.join(root, 'infra', 'drill-lab', 'migrations', f), 'utf8')).join('\n').replace(/^--.*$/gm, '');
   const stmts = sql.split(';').map((s) => s.trim()).filter(Boolean);
-  eq(stmts, W.SCHEMA.map((s) => s.trim()), 'migrations/0001_init.sql = SCHEMA in worker.js');
+  eq(stmts, W.SCHEMA.map((s) => s.trim()), 'migrations 0001_init.sql + 0002_scoreboard.sql = SCHEMA in drill-api.js');
 }
 
 // ---- the client merge (DrillCore.mergeProgress) is the Worker's
@@ -334,9 +335,152 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
   eq(Core.authMode(loc('http://localhost:8787/fa/drill.html'), H, T).mode, 'api', 'wrangler dev (localhost:8787) uses the API');
 }
 
+// ---- guests: nothing needs an account to read; a guest's progress merges into the account on first sign-in
+{
+  const { env, main } = freshEnv();
+  const g = jar();
+  let r = await call(env, g, 'GET', '/api/scoreboard');
+  let b = await r.json();
+  eq([r.status, b.entries, b.total, b.me, b.signedIn, b.levels], [200, [], 0, null, false, W.META ? W.META.levelRanks.length : b.levels], 'guest: the scoreboard is public (empty), no own place');
+  r = await call(env, g, 'PUT', '/api/scoreboard', { name: 'Guest Player' }, same);
+  eq(r.status, 401, 'guest: cannot join the scoreboard');
+  r = await call(env, g, 'PUT', '/api/progress', { data: { v: 1, lv: {} } }, same);
+  eq(r.status, 401, 'guest: progress is not stored on the server');
+  eq(main.prepare('SELECT COUNT(*) AS n FROM users').get().n, 0, 'guest visits create no rows');
+  // a guest solved levels 1-3 in the browser, then signs in: the first PUT (no epoch) merges everything in
+  const guest = { v: 1, rank: 0, lv: { 1: { plays: 2, solves: 1, best: 900, bestTime: 120, medals: ['nohint', 'clean'] }, 2: { plays: 1, solves: 1, best: 700, bestTime: 300, medals: ['clean'] },
+    3: { plays: 1, solves: 1, best: 650, bestTime: 200, medals: [] } }, lang: 'fa', cur: 4, ts: 1000 };
+  await signIn(env, g);
+  r = await call(env, g, 'PUT', '/api/progress', { data: { v: 1, lv: { 1: { plays: 5, solves: 2, best: 950, bestTime: 400, medals: ['half'] } }, ts: 10 } }, same);
+  r = await call(env, g, 'PUT', '/api/progress', { data: guest, epoch: null }, same);
+  b = await r.json();
+  eq([Object.keys(b.data.lv), b.data.lv[1].plays, b.data.lv[1].best, b.data.lv[1].bestTime, b.data.lv[1].medals.sort(), b.data.cur],
+    [['1', '2', '3'], 5, 950, 120, ['clean', 'half', 'nohint'], 4], 'sign-in merge: nothing from the guest or the account is lost');
+}
+
+// ---- the service record: the client (DrillCore.career) counts exactly what the Worker counts for the scoreboard
+{
+  const M = (await import('../../infra/drill-lab/drill-meta.js')).META;
+  let seed = 11;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  let same = 0;
+  for (let k = 0; k < 400; k++) {
+    const lv = {}, upto = rnd(M.levelRanks.length + 1);
+    for (let i = 1; i <= upto; i++) lv[i] = { plays: 1 + rnd(5), solves: rnd(12) ? 1 + rnd(4) : 0, best: rnd(1100), bestTime: rnd(15) ? rnd(900) : null, medals: M.medals.filter(() => rnd(2)) };
+    if (rnd(3) === 0) lv[upto + 2] = { plays: 1, solves: 1, best: 999, bestTime: 1, medals: M.medals };
+    if (JSON.stringify(Core.career(M, lv)) === JSON.stringify(W.career(M, lv))) same++;
+  }
+  eq(same, 400, 'client career = Worker career on 400 random records');
+  const all = {};
+  M.levelRanks.forEach((_, i) => { all[i + 1] = { plays: 3, solves: 3, best: 2000, bestTime: 60, medals: M.medals.concat(['bogus']) }; });
+  const c = W.career(M, all);
+  eq([c.solved, c.rank, c.score, c.medals, c.achievements], [M.levelRanks.length, M.ranks, 1000 * M.levelRanks.length, M.medals.length * M.levelRanks.length, M.achievements.length],
+    'everything solved: every rank, scores capped at 1000, unknown medals ignored, every achievement');
+  const gap = W.career(M, { 1: all[1], 3: all[3], 4: all[4] });
+  eq([gap.solved, gap.rank, gap.ach.find((a) => a.id === 'first').on], [1, 0, true], 'levels past a gap in the unlock chain do not count');
+  eq(W.career(M, { 1: { plays: 1, solves: 1, best: 500, bestTime: null, medals: [] } }).solved, 0, 'a solve without a time does not count');
+  const six = {};
+  for (let i = 1; i <= 6; i++) six[i] = { plays: 1, solves: 1, best: 500, bestTime: 100, medals: ['clean'] };
+  const c6 = W.career(M, six);
+  eq([c6.rank, c6.ach.find((a) => a.id === 'steady').have, c6.ach.find((a) => a.id === 'steady').on], [1, 6, false], 'rank 1 after 6 levels; Steady hands 6/10');
+  const ids = M.achievements.map((a) => a.id);
+  eq(new Set(ids).size, ids.length, 'achievement ids are unique');
+  eq(execFileSync('python3', [path.join(root, 'tools', 'drill_meta.py'), '--check'], { encoding: 'utf8' }).trim(), 'drill_meta: up to date', 'drill-meta.js matches drill.yaml');
+}
+
+// ---- display names: validation
+{
+  const okNames = [['Ramin', 'ramin'], ['  ceph   lover ', 'cephlover'], ['رامین نجارباشی', 'رامیننجارباشی'], ['می‌خواهم', 'میخواهم'], ['sre_42-x', 'sre42x'], ['كيان', 'کیان'], ['۱۲۳ab', '123ab']];
+  for (const [n, k] of okNames) { const c = W.cleanName(n); eq([c.error, c.key], [undefined, k], `name ok: ${n}`); }
+  const bad = [['ab', 'length'], ['x'.repeat(25), 'length'], ['me@example.com', 'chars'], ['www.example.com', 'chars'], ['Ρamin', 'chars'], ['Рамин', 'chars'], ['a<b>c', 'chars'],
+    ['___', 'chars'], ['\u202eevil', 'chars'], ['admin', 'reserved'], ['Ceph Team', 'reserved'], ['Ceph-Foundation', 'reserved'], ['the official one', 'reserved'], [42, 'type'], [null, 'type']];
+  for (const [n, e] of bad) eq(W.cleanName(n).error, e, `name refused (${e}): ${JSON.stringify(n)}`);
+}
+
+// ---- the scoreboard: opt-in, server-side numbers, order, rename, unique names, opt-out, rate limits, delete
+{
+  const { env, main } = freshEnv();
+  const players = [];
+  const mk = async (id, email, name) => {
+    accounts.gh = { id, login: 'p' + id, name, emails: [{ email, primary: true, verified: true }] };
+    const j = jar(); await signIn(env, j); players.push(j); return j;
+  };
+  const lvN = (n, best, medals = []) => { const lv = {}; for (let i = 1; i <= n; i++) lv[i] = { plays: 1, solves: 1, best, bestTime: 100, medals }; return lv; };
+  const a = await mk(501, 'a@example.com', 'Alice Example');
+  const bb = await mk(502, 'b@example.com', 'Bob');
+  const c = await mk(503, 'c@example.com', 'Carol');
+  await call(env, a, 'PUT', '/api/progress', { data: { v: 1, lv: lvN(7, 800, ['clean']), ts: 1 } }, same);
+  await call(env, bb, 'PUT', '/api/progress', { data: { v: 1, lv: lvN(7, 900), ts: 1 } }, same);
+  await call(env, c, 'PUT', '/api/progress', { data: { v: 1, lv: lvN(3, 1000), ts: 1 } }, same);
+  let r = await call(env, a, 'GET', '/api/scoreboard');
+  let b = await r.json();
+  eq([b.total, b.me], [0, null], 'signed in but not opted in: not on the board');
+  r = await call(env, a, 'GET', '/api/me');
+  eq((await r.json()).user.board, null, 'me: board is null before opting in');
+  r = await call(env, a, 'PUT', '/api/scoreboard', { name: 'Alice' });
+  eq(r.status, 403, 'joining needs the same origin');
+  r = await call(env, a, 'PUT', '/api/scoreboard', { name: 'a@b.c' }, same);
+  b = await r.json();
+  eq([r.status, b.error, b.reason], [400, 'name', 'chars'], 'an email-like name is refused');
+  r = await call(env, a, 'PUT', '/api/scoreboard', { name: 'Alice' }, same);
+  b = await r.json();
+  eq([r.status, b.board.name, b.board.pos, b.board.solved, b.board.rank, b.board.score, b.board.medals], [200, 'Alice', 1, 7, 1, 5600, 7], 'Alice joins: numbers counted on the server');
+  r = await call(env, bb, 'PUT', '/api/scoreboard', { name: 'ALICE' }, same);
+  b = await r.json();
+  eq([r.status, b.reason], [409, 'taken'], 'names are unique ignoring case');
+  await call(env, bb, 'PUT', '/api/scoreboard', { name: 'Bob' }, same);
+  await call(env, c, 'PUT', '/api/scoreboard', { name: 'کارول' }, same);
+  r = await call(env, null, 'GET', '/api/scoreboard');
+  b = await r.json();
+  eq(b.entries.map((e) => [e.pos, e.name, e.solved, e.score]), [[1, 'Bob', 7, 6300], [2, 'Alice', 7, 5600], [3, 'کارول', 3, 3000]], 'order: solved, then score');
+  ok(!JSON.stringify(b).includes('@example.com') && !JSON.stringify(b).includes('user_id') && !JSON.stringify(b).includes('Alice Example'), 'no emails, account ids or account names on the board');
+  // a client that claims more than it played: levels past the unlock chain do not count, a sneaky rank is recounted
+  r = await call(env, c, 'PUT', '/api/progress', { data: { v: 1, rank: 21, lv: { 9: { plays: 1, solves: 1, best: 1000, bestTime: 5, medals: ['perfect'] }, 50: { plays: 1, solves: 1, best: 1000, bestTime: 5 } }, ts: 2 } }, same);
+  r = await call(env, c, 'GET', '/api/me');
+  b = (await r.json()).user.board;
+  eq([b.solved, b.rank, b.score, b.pos], [3, 0, 3000, 3], 'claimed levels past a gap and a claimed rank are not counted');
+  // a tie on solved and score: who got there first
+  await call(env, c, 'PUT', '/api/progress', { data: { v: 1, lv: { ...lvN(7, 900) }, ts: 3 } }, same);
+  r = await call(env, null, 'GET', '/api/scoreboard');
+  b = await r.json();
+  eq([b.entries.map((e) => e.name), b.entries[0].score], [['کارول', 'Bob', 'Alice'], 6600], 'Carol catches up: 7 solved, best scores merged (3 x 1000 + 4 x 900)');
+  main.prepare("UPDATE scoreboard SET score = 6300, reached_ts = reached_ts + 1000 WHERE name = 'کارول'").run();
+  r = await call(env, null, 'GET', '/api/scoreboard');
+  eq((await r.json()).entries.map((e) => e.name), ['Bob', 'کارول', 'Alice'], 'a tie on solved and score: the one who got there first is ahead');
+  // rename, then reset progress drops the numbers, then opt out
+  r = await call(env, a, 'PUT', '/api/scoreboard', { name: 'Alice R' }, same);
+  eq((await r.json()).board.name, 'Alice R', 'rename keeps the row');
+  eq(main.prepare('SELECT COUNT(*) AS n FROM scoreboard').get().n, 3, 'still three rows');
+  await call(env, a, 'DELETE', '/api/progress', undefined, same);
+  r = await call(env, a, 'GET', '/api/me');
+  b = (await r.json()).user.board;
+  eq([b.solved, b.score, b.pos], [0, 0, 3], 'a progress reset zeroes the row');
+  r = await call(env, a, 'DELETE', '/api/scoreboard', undefined, same);
+  eq([r.status, (await r.json()).board], [200, null], 'opt-out');
+  eq(main.prepare("SELECT COUNT(*) AS n FROM scoreboard WHERE name LIKE 'Alice%'").get().n, 0, 'opt-out removes the row');
+  r = await call(env, a, 'PUT', '/api/progress', { data: { v: 1, lv: lvN(9, 900), ts: 9 } }, same);
+  eq(main.prepare('SELECT COUNT(*) AS n FROM scoreboard').get().n, 2, 'progress after opting out does not bring the row back');
+  // rate limit on joins / renames
+  let last = 0;
+  for (let i = 0; i < 25; i++) { r = await call(env, bb, 'PUT', '/api/scoreboard', { name: 'Bob ' + 'x'.repeat(1 + (i % 5)) }, same); last = r.status; }
+  eq(last, 429, 'too many scoreboard changes in an hour: 429');
+  // rate limit on reads per visitor
+  main.prepare("UPDATE rate_limits SET count = 600 WHERE key LIKE 'b:%'").run();
+  r = await call(env, null, 'GET', '/api/scoreboard');
+  eq(r.status, 429, 'too many scoreboard reads from one visitor: 429');
+  // delete my data removes the board row
+  const cid = main.prepare("SELECT user_id FROM scoreboard WHERE name = 'کارول'").get().user_id;
+  await call(env, c, 'PUT', '/api/scoreboard', { name: 'کارول' }, same);
+  ok(main.prepare('SELECT COUNT(*) AS n FROM rate_limits WHERE key = ?').get('s:' + cid).n === 1, 'a scoreboard rate-limit row exists before deleting');
+  r = await call(env, c, 'DELETE', '/api/me', undefined, same);
+  eq(main.prepare("SELECT COUNT(*) AS n FROM scoreboard WHERE name = 'کارول'").get().n, 0, 'delete my data removes the scoreboard row');
+  eq(main.prepare('SELECT COUNT(*) AS n FROM rate_limits WHERE key = ?').get('s:' + cid).n, 0, 'and the scoreboard rate-limit row');
+}
+
 // ---- no banned words in the new sign-in text and files
 {
-  const files = ['infra/drill-lab/worker.js', 'infra/drill-lab/drill-api.js', 'infra/drill-lab/wrangler.jsonc', 'infra/drill-lab/migrations/0001_init.sql', 'templates/site/drill.yaml',
+  const files = ['infra/drill-lab/worker.js', 'infra/drill-lab/drill-api.js', 'infra/drill-lab/drill-meta.js', 'infra/drill-lab/wrangler.jsonc', 'infra/drill-lab/migrations/0001_init.sql',
+    'infra/drill-lab/migrations/0002_scoreboard.sql', 'templates/site/board.js', 'templates/site/drill.yaml',
     'templates/site/privacy.yaml', 'templates/site/drill.js', 'docs/DRILL.md', 'infra/book-feedback/migrations/0001_subscriber_source.sql'];
   for (const f of files) {
     const t = readFileSync(path.join(root, f), 'utf8');

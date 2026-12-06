@@ -16,7 +16,7 @@
   },
   "d1_databases": [
     {
-      // users, identities, sessions, progress (migrations/0001_init.sql)
+      // users, identities, sessions, progress, scoreboard (migrations/0001_init.sql, 0002_scoreboard.sql)
       "binding": "DB",
       "database_name": "ceph-drill",
       "database_id": "c44da02d-f71b-4f38-8e14-fb760ab167f9",

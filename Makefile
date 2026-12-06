@@ -58,7 +58,7 @@ export REPO_URL REPO_BRANCH FEEDBACK_ENDPOINT FEEDBACK_ISSUES ASK_ENDPOINT NEWSL
 SITE_SRC    := tools/build_site.py tools/render_cheatsheet.py tools/render_badges.py references/badges.yaml tools/booklib/clirefs.py references/cli-reference.yaml tools/booklib/seo.py tools/booklib/siteconf.py CHANGELOG.md tools/sim_fallback.js $(wildcard templates/site/*) $(wildcard templates/site/sims/*) $(wildcard references/quizzes/*.yaml)
 WEBFIG_STAMP := build/webfig/.stamp
 
-.PHONY: help all pdf cheatsheet html epub docx book figures cover lint markdownlint spell check-commands check-cheatsheet \
+.PHONY: help all drill-meta pdf cheatsheet html epub docx book figures cover lint markdownlint spell check-commands check-cheatsheet \
         check check-labs check-quizzes check-links check-links-online check-refs check-parity check-versions check-tldr check-publish check-sims check-paths \
         html-single site check-site shoot-site webfig fonts \
         check-cli-reference check-badges cli-reference sync-translations stats clean distclean dist
@@ -169,6 +169,9 @@ check-sims: ## simulator math (CRUSH, autoscaler, Striper, ...) against Ceph's o
 	node tests/drill/test_model.mjs
 	node tests/drill/test_incident.mjs
 	node tests/drill/test_cli.mjs
+
+drill-meta: ## infra/drill-lab/drill-meta.js from templates/site/drill.yaml (level ranks, medals, achievements for the drill Worker)
+	$(PYTHON) tools/drill_meta.py
 
 check-paths: ## references/reading-paths.yaml: every step resolves (fa + en), times, text rules
 	$(PYTHON) tools/check_paths.py
