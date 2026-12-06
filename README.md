@@ -2,6 +2,8 @@
 
 An original Persian book on Ceph, with a parallel English edition (*The Comprehensive Ceph Guide*). It goes from first cluster to source code and on-disk bytes, in 42 chapters with 375 figures and 188 algorithm boxes, and is built from Markdown sources with one `make` command.
 
+> **Unofficial.** This book, its labs and the [incident drill](https://drill.ceph-s3.ir) are a personal, unofficial project. They are not affiliated with or endorsed by the Ceph project, the Ceph Foundation or the Linux Foundation. Ceph is a trademark of its owner and is used here only to refer to the Ceph software. The book is free to read under a non-commercial licence, [CC BY-NC-SA 4.0](LICENSE).
+
 **Read it:** [book.ceph-s3.ir](https://book.ceph-s3.ir) · [Persian](https://book.ceph-s3.ir/fa/) · [English](https://book.ceph-s3.ir/en/) · Cheat Sheet ([FA](https://book.ceph-s3.ir/fa/cheatsheet.html) / [EN](https://book.ceph-s3.ir/en/cheatsheet.html) · [PDF FA](https://book.ceph-s3.ir/fa/ceph-cheatsheet-fa.pdf) / [PDF EN](https://book.ceph-s3.ir/en/ceph-cheatsheet-en.pdf)) · [Releases](https://github.com/RaminNietzsche/ceph-scalable-storage/releases)
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24253822.svg)](https://doi.org/10.5281/zenodo.24253822)
@@ -114,3 +116,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow, Markdown conventions an
 ## Licence
 
 The text, figures, templates and the tools/scripts are under a single licence, [CC BY-NC-SA 4.0](LICENSE) (Attribution-NonCommercial-ShareAlike 4.0 International): free to share and adapt with attribution, under the same licence, and **not for commercial use**. Quoted upstream code excerpts keep their original licences; see [NOTICE.md](NOTICE.md).
+
+**Trademarks.** Ceph is a trademark of its owner (the Ceph trademark policy is administered by LF Projects, LLC: <https://ceph.io/en/trademarks/>). This is a personal, unofficial project, not affiliated with or endorsed by the Ceph project, the Ceph Foundation or the Linux Foundation; the name Ceph is used only to refer to the Ceph software, and the site uses no Ceph logo.
