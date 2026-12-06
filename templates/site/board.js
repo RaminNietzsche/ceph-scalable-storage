@@ -42,7 +42,7 @@
     },
     join: function (name) {
       var es = test.board = (test.board || []).filter(function (e) { return e.uid !== test.user.id; });
-      es.unshift({ uid: test.user.id, name: name, solved: 0, rank: 0, score: 0, medals: 0, achievements: 0 });
+      es.push({ uid: test.user.id, name: name, solved: 0, rank: 0, score: 0, medals: 0, achievements: 0 });
       setLS(TKEY, JSON.stringify(test)); return Promise.resolve({});
     },
     leave: function () { test.board = (test.board || []).filter(function (e) { return e.uid !== test.user.id; }); setLS(TKEY, JSON.stringify(test)); return Promise.resolve({}); }
