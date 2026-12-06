@@ -62,11 +62,41 @@ removing a service, lowering a pool size, ...) or one of the level's `traps` (a 
 trap that is an otherwise harmless change, such as `ceph osd set noout` in scenario 13, still counts).
 Read-only commands never count against the reader.
 
+## Multi-stage incidents (rank 22)
+
+Levels 129 and 130 are incidents rather than single faults. A level-level `incident` block (only on the
+incident rank; `tools/build_site.py` checks both ways) names its `stages` (fa/en; a stage with `msg` and
+`who` pages the on-call in the complaints feed when it happens), the `first` stage that does real damage,
+the `worst` stage, the `root` cause and a `better` response. The model records each stage once with its time
+(`cluster.inc`, `incStage`/`incAt`); stages that start with `p_` are the player's (`p_mitigate`, `p_root`,
+`p_restart`). Left alone, an incident gets worse on a fixed timeline; a mitigation (a flag, a rate limit, a
+short full-ratio raise, an OSD compaction) is classed *no effect* and does not finish the level; only the
+root-cause fix plus HEALTH_OK does. `Core.postmortem(level, run)` puts the stages and the player's changes
+(and the first diagnostic command) on one timeline with a verdict: *early* (the cause fixed before the
+`first` stage), *contained* (fix or mitigation before the `worst` stage) or *late*. The result and failure
+cards show it with the root cause and the better response. Incidents are not free-practice entries.
+`tests/drill/test_incident.mjs` walks both: the stall timeline, the early, contained and late paths,
+mitigation only, and every trap.
+
+- **129, the port that dropped big frames** (`incident_mtu_cascade` with `mtu_mismatch` and `osd_flapping`):
+  a switch port at MTU 1500 behind a host at 9000 drops the 2000-byte heartbeats, the host's OSDs flap,
+  each shuts itself down after more than `osd_max_markdown_count` (5) markdowns in `osd_max_markdown_period`
+  (600 s), a lowered `mon_osd_down_out_interval` (120 s) marks them out, and a 62% full cluster with a running
+  backup job goes nearfull, backfillfull and full (HEALTH_ERR). `nodown` or a long heartbeat grace hide the
+  flapping and leave the ops hanging.
+- **130, the index that took OSDs down one by one** (`incident_index_meltdown` with `rgw_large_omap` and
+  `config_set`): a bucket far over `rgw_max_objs_per_shard`, listed all the time by one user, blocks the op
+  threads of the index PG's primary until `osd_op_thread_suicide_timeout` aborts it (crash report, `hit
+  suicide timeout`); systemd restarts it (RestartSec 10 s) while client retries raise the load, gives up after
+  five restarts (StartLimitBurst), the next replica becomes primary and fails too, and the index PG goes
+  inactive (503 for every tenant in the beast access log). `dump_historic_ops` on the hot OSD shows
+  `call rgw.bucket_list` on the `.dir.` object; a reshard is refused while the PG is inactive.
+
 ## Ranks and medals
 
-Twenty-one ranks, سرباز (Private) to ارتشبد (General). The first twenty are planned with six scenarios each
-(`per_rank` in `drill.yaml`); ارتشبد has its own `levels: 8`. Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم, 55-60 to ستوان سوم, 61-66 to ستوان دوم, 67-72 to ستوان یکم, 73-78 to سروان, 79-84 to سرگرد, 85-90 to سرهنگ دوم, 91-96 to سرهنگ, 97-102 to سرتیپ دوم, 103-108 to سرتیپ, 109-114 to سرلشکر 115-120 to سپهبد (Lieutenant General) and 121-128 to ارتشبد (General), so all twenty-one ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; سپهبد needs scenarios 1-120 and ارتشبد needs 1-128. A rank once earned is never taken away, also when more scenarios of it are added
+Twenty-two ranks, سرباز (Private) to ارتشبد (General) and, above them, فرمانده‌ی حادثه (Incident Commander). The first twenty are planned with six scenarios each
+(`per_rank` in `drill.yaml`); ارتشبد has its own `levels: 8`. Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم, 55-60 to ستوان سوم, 61-66 to ستوان دوم, 67-72 to ستوان یکم, 73-78 to سروان, 79-84 to سرگرد, 85-90 to سرهنگ دوم, 91-96 to سرهنگ, 97-102 to سرتیپ دوم, 103-108 to سرتیپ, 109-114 to سرلشکر 115-120 to سپهبد (Lieutenant General) 121-128 to ارتشبد (General) and 129-130 to فرمانده‌ی حادثه (Incident Commander, `levels: 2`, `incident: true`), so all twenty-two ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; سپهبد needs scenarios 1-120, ارتشبد needs 1-128 and فرمانده‌ی حادثه needs 1-130. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
