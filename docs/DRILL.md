@@ -68,7 +68,7 @@ Read-only commands never count against the reader.
 
 ## Multi-stage incidents (rank 22)
 
-Levels 129 and 130 are incidents rather than single faults. A level-level `incident` block (only on the
+Levels 129-134 are incidents rather than single faults, ordered by difficulty (134 is the final). A level-level `incident` block (only on the
 incident rank; `tools/build_site.py` checks both ways) names its `stages` (fa/en; a stage with `msg` and
 `who` pages the on-call in the complaints feed when it happens), the `first` stage that does real damage,
 the `worst` stage, the `root` cause and a `better` response. The model records each stage once with its time
@@ -79,7 +79,7 @@ root-cause fix plus HEALTH_OK does. `Core.postmortem(level, run)` puts the stage
 (and the first diagnostic command) on one timeline with a verdict: *early* (the cause fixed before the
 `first` stage), *contained* (fix or mitigation before the `worst` stage) or *late*. The result and failure
 cards show it with the root cause and the better response. Incidents are not free-practice entries.
-`tests/drill/test_incident.mjs` walks both: the stall timeline, the early, contained and late paths,
+`tests/drill/test_incident.mjs` walks all six: the stall timeline, the early, contained and late paths,
 mitigation only, and every trap.
 
 - **129, the port that dropped big frames** (`incident_mtu_cascade` with `mtu_mismatch` and `osd_flapping`):
@@ -95,12 +95,43 @@ mitigation only, and every trap.
   five restarts (StartLimitBurst), the next replica becomes primary and fails too, and the index PG goes
   inactive (503 for every tenant in the beast access log). `dump_historic_ops` on the hot OSD shows
   `call rgw.bucket_list` on the `.dir.` object; a reshard is refused while the PG is inactive.
+- **131, the clock that ran two hours ahead** (`incident_time_jump` with `ntp_source_bad`): the only time
+  server comes back from a reboot two hours ahead. Hosts with `makestep 1 -1` step at their next poll (node4,
+  then node3, then node2); an OSD whose clock is far from the MONs' logs `_check_auth_rotating possible clock
+  skew, rotating keys expired way too early` and `could not find secret_id`, is marked down after the 20 s
+  grace and is not let back while its clock is off (`bootBlock`); a MON that far off leaves quorum. node1
+  (`makestep 1.0 3`) only slews (at most 83 ms/s), so MON_CLOCK_SKEW names node2 and node3, not the leader.
+  When two of three MONs have jumped, the median MON clock flips and node1 is the one thrown out. Holding
+  chronyd (stop it, or point it elsewhere) on a host that has not jumped is the mitigation; restarting it while
+  it still points at the bad server steps the clock at once and is wrong. The fix is every host on `ntp2.lab`
+  and chronyd restarted. The host journals stamp lines with the host clock (`ulog` entries carry the offset).
+- **132, the client that gave no caps back** (`incident_caps_hoard`): a backup host with
+  `vm.vfs_cache_pressure = 10` crawls a kernel CephFS mount and answers no cap recall (MDS_CLIENT_RECALL);
+  the MDS cache and RSS grow until the kernel OOM killer ends the active MDS. The standby stays in replay for
+  20 s (FS_DEGRADED), the clients reconnect with the same caps, and the next MDS dies sooner; after five
+  failures in 30 minutes systemd gives up and the file system is offline. Evicting that one client is the
+  mitigation; `cache drop`, a bigger `mds_cache_memory_limit`, restarting or failing the MDS and evicting the
+  wrong client are traps. The fix is the sysctl back at 100 plus `drop_caches`.
+- **133, the MONs that kept every old map** (`incident_mon_store_growth`): `noout` left from a maintenance
+  keeps a dead OSD in, the PGs are never clean, and the MONs keep every OSD map since (`ceph report`:
+  `osdmap_first_committed` tens of thousands of epochs behind). Snapshot epochs grow the stores until a MON
+  falls under `mon_data_avail_crit` and shuts itself down, then a second one and quorum is lost. Journal
+  vacuum and `compact` buy time; `ceph osd out 5` lets recovery finish and the maps trim, then `unset noout`.
+  The dead OSD may stay down once it is out (`goneOk`/`outOk` hooks of `solved()`).
+- **134, the upgrade that went around cephadm** (`incident_hand_upgrade`): `require_osd_release` left at
+  quincy on a Squid cluster; cephadm refuses Tentacle (`--ceph-version`: the error at once; `--image`:
+  paused on UPGRADE_BAD_TARGET_VERSION), so the MONs and MGRs were redeployed by hand and a systemd unit on
+  node1 redeploys one OSD every two minutes. The MONs refuse each Tentacle OSD (`disallowing boot of
+  tentacle+ OSD ... because require_osd_release < reef`): a host, then a second host, then most PGs are
+  inactive. Stopping the unit is the mitigation; the fix is `require-osd-release squid`, the upgrade handed
+  back to cephadm (which sets tentacle when the OSDs are done), and `unset noout`. The level ends only when
+  no hand-run unit is still redeploying.
 
 ## Ranks and medals
 
 Twenty-two ranks, سرباز (Private) to ارتشبد (General) and, above them, فرمانده‌ی حادثه (Incident Commander). The first twenty are planned with six scenarios each
-(`per_rank` in `drill.yaml`); ارتشبد has its own `levels: 8`. Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم, 55-60 to ستوان سوم, 61-66 to ستوان دوم, 67-72 to ستوان یکم, 73-78 to سروان, 79-84 to سرگرد, 85-90 to سرهنگ دوم, 91-96 to سرهنگ, 97-102 to سرتیپ دوم, 103-108 to سرتیپ, 109-114 to سرلشکر 115-120 to سپهبد (Lieutenant General) 121-128 to ارتشبد (General) and 129-130 to فرمانده‌ی حادثه (Incident Commander, `levels: 2`, `incident: true`), so all twenty-two ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
-solved; سپهبد needs scenarios 1-120, ارتشبد needs 1-128 and فرمانده‌ی حادثه needs 1-130. A rank once earned is never taken away, also when more scenarios of it are added
+(`per_rank` in `drill.yaml`); ارتشبد has its own `levels: 8`. Every level carries its `rank`. Scenarios 1-6 belong to سرباز, 7-12 to سرباز دوم, 13-18 to سرباز یکم, 19-24 to سرجوخه, 25-30 to گروهبان سوم, 31-36 to گروهبان دوم, 37-42 to گروهبان یکم, 43-48 to استوار دوم, 49-54 to استوار یکم, 55-60 to ستوان سوم, 61-66 to ستوان دوم, 67-72 to ستوان یکم, 73-78 to سروان, 79-84 to سرگرد, 85-90 to سرهنگ دوم, 91-96 to سرهنگ, 97-102 to سرتیپ دوم, 103-108 to سرتیپ, 109-114 to سرلشکر 115-120 to سپهبد (Lieutenant General) 121-128 to ارتشبد (General) and 129-134 to فرمانده‌ی حادثه (Incident Commander, `levels: 6`, `incident: true`), so all twenty-two ranks are complete. A rank is earned when every built scenario of that rank and of every rank below is
+solved; سپهبد needs scenarios 1-120, ارتشبد needs 1-128 and فرمانده‌ی حادثه needs 1-134. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
 Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
