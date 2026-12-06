@@ -52,6 +52,9 @@ eq([data.fa.includes('{a}') && data.fa.includes('{b}') && data.fa.includes('{r}'
   const upto = (n) => { const o = {}; for (let i = 1; i <= n; i++) o[i] = rec([]); return o; };
   eq([on(upto(29)).includes('chevrons'), on(upto(30)).includes('chevrons')], [false, true], 'rank 5 (Sergeant) after 30 levels');
   eq([on(upto(59)).includes('commission'), on(upto(60)).includes('commission'), on(upto(84)).includes('fieldofficer'), on(upto(102)).includes('generalstar')], [false, true, true, true], 'rank milestones 10, 14, 17');
+  const firstInc = data.levels.findIndex((l) => data.ranks[l.rank - 1].incident) + 1;
+  eq([on(upto(firstInc - 1)).includes('underfire'), on(upto(firstInc)).includes('underfire')], [false, true], 'Under fire: the first multi-stage incident solved');
+  eq(M.incidentRanks, data.ranks.map((r, i) => (r.incident ? i + 1 : 0)).filter(Boolean), 'the Worker meta lists the incident ranks the page counts');
   eq([on(upto(data.levels.length - 1)).includes('allclear'), on(upto(data.levels.length)).includes('allclear')], [false, true], 'All clear needs every level');
   const lv2 = { ...lv }; delete lv2[5];
   eq(Core.career(M, lv2).solved, 4, 'a gap stops the count (levels open one after another)');

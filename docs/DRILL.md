@@ -113,10 +113,10 @@ fewest commands (`par`), root cause, book reader (a book link opened from the st
 back to back (the previous scenario solved in time just before, from level 2 on), perfect score and
 time record (`record`).
 
-Eighteen achievements (`achievements` in `drill.yaml`, the service record on the medals tab) span the whole
+Nineteen achievements (`achievements` in `drill.yaml`, the service record on the medals tab) span the whole
 drill. Each rule is one of `solved` (n levels solved), `all` (every level), `medal` (n levels with a given
 medal), `fullset` (n levels with all ten medals), `replays` (n levels solved three times or more, so on
-variants) or `rank` (rank n earned). They are counted from the saved progress only, by `DrillCore.career`
+variants), `rank` (rank n earned) or `incident` (n levels of an `incident: true` rank solved). They are counted from the saved progress only, by `DrillCore.career`
 in the page and by `career()` in the Worker for the scoreboard (the two must agree; `tests/drill/test_worker.mjs`
 compares them on random records), and only the levels solved along the unlock chain 1, 2, 3, ... count.
 `tools/drill_meta.py` writes the Worker's copy of the level ranks, medal ids and achievement rules to

@@ -183,6 +183,11 @@ achievements:
     n: 17
     fa: {n: "ستاره‌ی سرتیپی", d: "به درجه‌ی سرتیپ دوم برس."}
     en: {n: "General's star", d: "Earn the rank of Brigadier General, Second Class."}
+  - id: underfire
+    kind: incident
+    n: 1
+    fa: {n: "زیر آتش", d: "یک حادثه‌ی چندمرحله‌ای را مهار و حل کن."}
+    en: {n: "Under fire", d: "Contain and solve a multi-stage incident."}
 
 strings:
   fa:

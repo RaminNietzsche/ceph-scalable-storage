@@ -1895,11 +1895,11 @@ def drill_data():
     if not aids or len(set(aids)) != len(aids):
         sys.exit('build_site: drill.yaml needs achievements with unique ids')
     for a in d['achievements']:
-        ok = a.get('kind') in ('solved', 'all', 'medal', 'fullset', 'replays', 'rank') and all(isinstance(a.get(l), dict) and a[l].get('n') and a[l].get('d') for l in ('fa', 'en'))
+        ok = a.get('kind') in ('solved', 'all', 'medal', 'fullset', 'replays', 'rank', 'incident') and all(isinstance(a.get(l), dict) and a[l].get('n') and a[l].get('d') for l in ('fa', 'en'))
         ok = ok and (a['kind'] == 'all' or (isinstance(a.get('n'), int) and a['n'] >= 1)) and (a['kind'] != 'medal' or a.get('medal') in mids)
         ok = ok and (a['kind'] != 'rank' or a['n'] <= nr) and (a['kind'] != 'solved' or a['n'] <= len(d['levels']))
         if not ok:
-            sys.exit(f'build_site: drill.yaml achievement {a.get("id")}: needs kind (solved|all|medal|fullset|replays|rank), n, medal for kind medal, and fa/en n and d')
+            sys.exit(f'build_site: drill.yaml achievement {a.get("id")}: needs kind (solved|all|medal|fullset|replays|rank|incident), n, medal for kind medal, and fa/en n and d')
     import drill_meta  # the Worker's copy of the level ranks, medals and achievements (infra/drill-lab/drill-meta.js)
     if open(drill_meta.OUT, encoding='utf-8').read() != drill_meta.render():
         sys.exit('build_site: infra/drill-lab/drill-meta.js is out of date; run python3 tools/drill_meta.py')

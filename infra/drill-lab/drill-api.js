@@ -301,7 +301,8 @@ export function career(meta, lv) {
     if (!any || !all) break;
     rank = n;
   }
-  let score = 0, medals = 0, full = 0, replays = 0;
+  let score = 0, medals = 0, full = 0, replays = 0, incidents = 0;
+  const inc = meta.incidentRanks || [];
   const per = {};
   ids.forEach((i) => {
     const r = lv[i], ms = (r.medals || []).filter((m) => meta.medals.indexOf(m) >= 0);
@@ -309,9 +310,10 @@ export function career(meta, lv) {
     medals += ms.length;
     if (meta.medals.every((m) => ms.indexOf(m) >= 0)) full++;
     if (r.solves >= 3) replays++;
+    if (inc.indexOf(L[i - 1]) >= 0) incidents++;
     ms.forEach((m) => { per[m] = (per[m] || 0) + 1; });
   });
-  const have = { solved: ids.length, all: ids.length, rank, fullset: full, replays };
+  const have = { solved: ids.length, all: ids.length, rank, fullset: full, replays, incident: incidents };
   const ach = meta.achievements.map((a) => {
     const got = a.kind === 'medal' ? per[a.medal] || 0 : have[a.kind] || 0;
     const need = a.kind === 'all' ? L.length : a.n;

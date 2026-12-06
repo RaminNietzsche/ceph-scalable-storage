@@ -7544,16 +7544,17 @@
       if (!any || !all) break;
       rank = n;
     }
-    var score = 0, medals = 0, full = 0, replays = 0, per = {};
+    var score = 0, medals = 0, full = 0, replays = 0, incidents = 0, per = {}, inc = meta.incidentRanks || [];
     ids.forEach(function (id) {
       var r = lv[id], ms = (r.medals || []).filter(function (m) { return meta.medals.indexOf(m) >= 0; });
       score += Math.min(1000, Math.max(0, r.best || 0));
       medals += ms.length;
       if (meta.medals.every(function (m) { return ms.indexOf(m) >= 0; })) full++;
       if (r.solves >= 3) replays++;
+      if (inc.indexOf(L[id - 1]) >= 0) incidents++;
       ms.forEach(function (m) { per[m] = (per[m] || 0) + 1; });
     });
-    var have = { solved: ids.length, all: ids.length, rank: rank, fullset: full, replays: replays };
+    var have = { solved: ids.length, all: ids.length, rank: rank, fullset: full, replays: replays, incident: incidents };
     var ach = meta.achievements.map(function (a) {
       var got = a.kind === 'medal' ? per[a.medal] || 0 : have[a.kind] || 0, need = a.kind === 'all' ? L.length : a.n;
       return { id: a.id, have: Math.min(got, need), need: need, on: need > 0 && got >= need };
@@ -7605,7 +7606,8 @@
   }
   P.rank = Math.max(P.rank || 0, earnedRank());   // older saves (level 1 = rank 1) keep what they had
   // the service record (achievements), counted from the saved progress the same way the scoreboard counts it
-  var META = { ranks: D.ranks.length, levelRanks: D.levels.map(lvRank), medals: D.medals.map(function (m) { return m.id; }), achievements: D.achievements || [] };
+  var META = { ranks: D.ranks.length, levelRanks: D.levels.map(lvRank), medals: D.medals.map(function (m) { return m.id; }), achievements: D.achievements || [],
+    incidentRanks: D.ranks.map(function (r, i) { return r.incident ? i + 1 : 0; }).filter(Boolean) };
   function career() { return Core.career(META, P.lv); }
   function achDef(id) { return META.achievements.filter(function (a) { return a.id === id; })[0]; }
 
@@ -7666,7 +7668,8 @@
   // achievements: a hexagonal badge (medals are round discs on a ribbon); the icon follows the rule's kind
   var ACH_ICON = {
     solved: 'M8 12.5l3 3 5.5-6', all: MEDAL_ICON.perfect, fullset: 'M6 8h12v8H6zM9 8v8M12 8v8M15 8v8',
-    replays: 'M7 12a5 5 0 0 1 8.5-3.5M17 12a5 5 0 0 1-8.5 3.5M15.5 5.5v3h-3M8.5 18.5v-3h3', rank: 'M7 12l5-3 5 3M7 16l5-3 5 3'
+    replays: 'M7 12a5 5 0 0 1 8.5-3.5M17 12a5 5 0 0 1-8.5 3.5M15.5 5.5v3h-3M8.5 18.5v-3h3', rank: 'M7 12l5-3 5 3M7 16l5-3 5 3',
+    incident: 'M12 5c1 2.5 4 4 4 7.5a4 4 0 0 1-8 0c0-1.6.8-2.6 1.6-3.4.2 1.4 1 2.2 1.9 2.4C11 9.5 11.2 7 12 5z'
   };
   function achSvg(a, on) {
     var ic = a.kind === 'medal' ? MEDAL_ICON[a.medal] : ACH_ICON[a.kind] || ACH_ICON.solved;

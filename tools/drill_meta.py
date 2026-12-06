@@ -16,6 +16,7 @@ def render():
     meta = {
         'ranks': len(d['ranks']),
         'levelRanks': [lv['rank'] for lv in d['levels']],
+        'incidentRanks': [n for n, r in enumerate(d['ranks'], 1) if r.get('incident')],
         'medals': [m['id'] for m in d['medals']],
         'achievements': [{k: a[k] for k in ('id', 'kind', 'n', 'medal') if k in a} for a in d['achievements']],
     }
