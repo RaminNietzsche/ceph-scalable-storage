@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * The multi-stage incidents of the drill (levels 129 and 130, the incident commander rank; `make check-sims`).
+ * The multi-stage incidents of the drill (levels 129-134, the incident commander rank; `make check-sims`).
  * Each incident is walked stage by stage: left alone it gets worse on a fixed timeline; a mitigation stops the
  * bleeding but does not finish the level; the root-cause fix finishes it early, contained or late, and the
  * postmortem says which; every trap does real damage.
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const D = createRequire(import.meta.url)(path.join(root, 'templates', 'site', 'drill.js'));
 const data = JSON.parse(execFileSync('python3', ['-c', 'import json,sys,yaml;json.dump(yaml.safe_load(open(sys.argv[1],encoding="utf-8")),sys.stdout)',
-  path.join(root, 'templates', 'site', 'drill.yaml')], { encoding: 'utf8' }));
+  path.join(root, 'templates', 'site', 'drill.yaml')], { encoding: 'utf8', maxBuffer: 1 << 26 }));
 let pass = 0, fail = 0;
 const fails = [];
 function ok(c, what) { if (c) pass++; else { fail++; fails.push(what); } }
@@ -35,10 +35,10 @@ function play(L, plan, end, until) {
 const at = (r, k) => r.cluster.incAt(k);
 const codes = (r) => r.cluster.health().checks.map((x) => x.code);
 
-eq([data.ranks.length, data.ranks[21].abbr, data.ranks[21].levels, data.ranks[21].incident], [22, 'IC', 2, true], 'rank 22: the incident commander, two levels');
-eq(data.levels.filter((l) => l.incident).map((l) => [l.id, l.rank]), [[129, 22], [130, 22]], 'the incidents are levels 129 and 130, on rank 22');
+eq([data.ranks.length, data.ranks[21].abbr, data.ranks[21].levels, data.ranks[21].incident], [22, 'IC', 6, true], 'rank 22: the incident commander, six levels');
+eq(data.levels.filter((l) => l.incident).map((l) => [l.id, l.rank]), [[129, 22], [130, 22], [131, 22], [132, 22], [133, 22], [134, 22]], 'the incidents are levels 129-134, on rank 22');
 ok(!D.practiceTypes(data.levels).some((p) => p.level.incident), 'incidents are not practice entries');
-[129, 130].forEach((id) => {
+[129, 130, 131, 132, 133, 134].forEach((id) => {
   const ic = lv(id).incident;
   ok(ic.stages[ic.first] && ic.stages[ic.worst] && ic.root.fa && ic.root.en && ic.better.fa && ic.better.en, `level ${id}: stages, first, worst, root, better`);
 });
@@ -137,6 +137,145 @@ ok(!D.practiceTypes(data.levels).some((p) => p.level.incident), 'incidents are n
   eq([t3.wrong, t3.done], [1, false], '130: suspending the user is wrong and does not end it');
   const t4 = play(L, { 10: ['radosgw-admin bucket rm --bucket=ingest --purge-objects'] }, 20);
   eq([t4.wrong, t4.failed], [1, 'bucket_removed'], '130: purging the bucket ends the run');
+}
+
+// ---------------------------------------------------------------- 131: a time server comes back two hours ahead; hosts jump one by one
+{
+  const L = lv(131);
+  const SED = (h) => `ssh ${h} sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf`;
+  const FIX = L.fix;
+  const HOLD = ['ssh node2 sudo systemctl stop chronyd', 'ssh node3 sudo systemctl stop chronyd'];
+  const s = play(L, {}, 600);
+  const order = ['jump', 'first_host', 'mon_out', 'inactive', 'flip'];
+  ok(order.every((k) => at(s, k) !== null), `131 stall: every stage happens by t=600 (${JSON.stringify(s.cluster.inc.ev)})`);
+  ok(order.every((k, i) => i === 0 || at(s, order[i - 1]) <= at(s, k)), '131 stall: stages in order');
+  ok(at(s, 'mon_out') > 100 && at(s, 'mon_out') < 200 && at(s, 'flip') > 250 && at(s, 'flip') < 400, `131: node3 jumps at ${at(s, 'mon_out')}, the majority flips at ${at(s, 'flip')}`);
+  eq([s.cluster.quorum().indexOf('node1'), s.cluster.osds[0].up, s.cluster.osds[6].up, s.done], [-1, false, true, false], '131 stall: after the flip node1 is out and node4 is back');
+  const p = play(L, {}, 5);
+  const hd = p.cluster.run('ceph health detail').out;
+  ok(/mon\.node2 clock skew/.test(hd) && /mon\.node3 clock skew/.test(hd) && !/mon\.node1 clock skew/.test(hd), '131: MON_CLOCK_SKEW names node2 and node3, not the drifting leader');
+  ok(p.cluster.daemon('osd.6').jlog.some((x) => /rotating keys expired way too early/.test(x[2])) && p.cluster.daemon('osd.6').jlog.some((x) => /could not find secret_id=/.test(x[2])), '131: the OSD log shows the cephx key errors');
+  ok(/System clock was stepped by 7200\.\d+ seconds/.test(p.cluster.run('ssh node4 journalctl -u chronyd').out), '131: chronyd on node4 logs the two-hour step');
+  ok(/05:4\d/.test(p.cluster.run('ssh node4 date').out) && /03:4\d/.test(p.cluster.run('ssh node1 date').out), '131: node4 is two hours ahead of node1');
+  const e = play(L, { 40: FIX }, 600, (r) => r.done);
+  eq([e.done, e.wrong, at(e, 'mon_out'), D.postmortem(L, e).verdict], [true, 0, null, 'early'], '131: the chrony fix at t=40 ends it early');
+  const m = play(L, { 60: HOLD }, 600);
+  eq([m.res[HOLD[0]].cls, m.done, at(m, 'mon_out'), at(m, 'flip'), at(m, 'p_mitigate') !== null], ['noop', false, null, null, true], '131: holding chrony on node2 and node3 stops the spread, nothing ends');
+  const c = play(L, { 200: HOLD.slice(0, 1), 240: FIX }, 900, (r) => r.done);
+  eq([c.done, c.wrong, at(c, 'mon_out') !== null, at(c, 'flip'), D.postmortem(L, c).verdict], [true, 0, true, null, 'contained'], '131: node2 held after node3 jumped, then the fix: contained');
+  const l = play(L, { 350: FIX }, 1200, (r) => r.done);
+  eq([l.done, l.wrong, D.postmortem(L, l).verdict], [true, 0, 'late'], '131: the fix after the flip ends it, verdict late');
+  const t1 = play(L, { 10: ['ssh node1 sudo chronyc makestep'] }, 20);
+  eq(t1.wrong, 1, '131: makestep on node1 is wrong');
+  const t2 = play(L, { 10: ['ceph config set mon mon_clock_drift_allowed 7200'] }, 20);
+  eq(t2.wrong, 1, '131: raising the allowed drift is wrong');
+  const t3 = play(L, { 10: ['ssh node1 sudo systemctl restart chronyd'] }, 20);
+  eq([t3.wrong, Math.round(t3.cluster.host('node1').skew)], [1, 7200], '131: restarting chronyd on the bad server steps node1 two hours ahead');
+  const t4 = play(L, { 10: ['ceph mon remove node3'] }, 20);
+  eq(t4.wrong, 1, '131: removing a MON is wrong');
+  const t5 = play(L, { 10: ['ceph osd out 6'] }, 20);
+  eq(t5.wrong, 1, '131: marking out an OSD whose clock is wrong is wrong');
+  const pm = D.postmortem(L, c);
+  ok(pm.rows.some((x) => x.key === 'first_host') && pm.rows.some((x) => x.key === 'p_mitigate') && pm.rows.some((x) => x.kind === 'fix') && pm.rows.every((x, i) => !i || pm.rows[i - 1].t <= x.t), '131: postmortem timeline');
+  ok(SED('node1') === FIX[0], '131: the fix list starts with the chrony.conf edit');
+}
+
+// ---------------------------------------------------------------- 132: a crawling client hoards caps until the MDSs are OOM-killed
+{
+  const L = lv(132);
+  const FIX = L.fix;
+  const EVICT = 'ceph tell mds.cephfs:0 client evict id=4302';
+  const s = play(L, {}, 600);
+  const order = ['pressure', 'oom1', 'gave_up', 'offline'];
+  ok(order.every((k) => at(s, k) !== null), `132 stall: every stage happens by t=600 (${JSON.stringify(s.cluster.inc.ev)})`);
+  ok(order.every((k, i) => i === 0 || at(s, order[i - 1]) <= at(s, k)), '132 stall: stages in order');
+  ok(at(s, 'oom1') > 100 && at(s, 'oom1') < 250, `132: the first OOM kill at t=${at(s, 'oom1')}`);
+  eq([s.cluster.health().status, codes(s).includes('MDS_ALL_DOWN'), s.done], ['HEALTH_ERR', true, false], '132 stall: no MDS left, HEALTH_ERR');
+  ok((s.cluster.host('node1').klog || []).concat(s.cluster.host('node2').klog || []).some((x) => /Out of memory: Killed process \d+ \(ceph-mds\)/.test(x[1])), '132: the kernel log shows the OOM kill');
+  ok(s.cluster.daemons.some((d) => d.type === 'mds' && (d.jlog || []).some((x) => /Start request repeated too quickly/.test(x[2]))), '132: systemd gives up on an MDS');
+  const p = play(L, {}, 5);
+  ok(codes(p).includes('MDS_CLIENT_RECALL') && codes(p).includes('MDS_CACHE_OVERSIZED'), '132: MDS_CLIENT_RECALL and MDS_CACHE_OVERSIZED from the start');
+  const sl = JSON.parse(p.cluster.run('ceph tell mds.cephfs:0 session ls').out), hog = sl.find((x) => x.id === 4302);
+  ok(hog && hog.num_caps > 1000000 && sl.filter((x) => x.id !== 4302).every((x) => x.num_caps < 10000), '132: session ls shows the client with millions of caps');
+  ok(/vm\.vfs_cache_pressure = 10/.test(p.cluster.run('ssh backup01 cat /etc/sysctl.d/90-backup.conf').out), '132: the sysctl file on backup01');
+  const e = play(L, { 40: FIX }, 600, (r) => r.done);
+  eq([e.done, e.wrong, at(e, 'oom1'), D.postmortem(L, e).verdict], [true, 0, null, 'early'], '132: the sysctl fix at t=40 ends it early');
+  const m = play(L, { 40: [EVICT] }, 600);
+  eq([m.res[EVICT].cls, m.done, at(m, 'oom1'), at(m, 'p_mitigate') !== null], ['noop', false, null, true], '132: evicting the backup client is a mitigation only');
+  const c = play(L, { 185: [EVICT], 260: [FIX[0], 'ssh backup01 sudo umount -f /mnt/cephfs', 'ssh backup01 sudo mount -t ceph backup@.cephfs=/ /mnt/cephfs'] }, 900, (r) => r.done);
+  eq([c.done, c.wrong, D.postmortem(L, c).verdict], [true, 0, 'contained'], '132: evict after the first OOM kill, then the sysctl and a fresh mount: contained');
+  const l = play(L, { 440: FIX.concat(['ceph orch daemon start mds.cephfs.node1.kqzvbt', 'ceph orch daemon start mds.cephfs.node2.wmhrxa']) }, 1200, (r) => r.done);
+  eq([l.done, l.wrong, D.postmortem(L, l).verdict], [true, 0, 'late'], '132: after the file system went offline the fix and the MDSs started end it, verdict late');
+  L.traps.forEach((tp) => {
+    const t = play(L, { 20: [tp.cmd] }, 30);
+    eq(t.wrong, 1, `132: trap ${tp.cmd} is wrong`);
+  });
+}
+
+// ---------------------------------------------------------------- 133: noout keeps a dead OSD in; the MONs stop trimming and fill their disks
+{
+  const L = lv(133);
+  const FIX = L.fix;
+  const s = play(L, {}, 720);
+  const order = ['noout', 'dead', 'disk_low', 'mon_down', 'no_quorum'];
+  ok(order.every((k) => at(s, k) !== null), `133 stall: every stage happens by t=720 (${JSON.stringify(s.cluster.inc.ev)})`);
+  ok(order.every((k, i) => i === 0 || at(s, order[i - 1]) <= at(s, k)), '133 stall: stages in order');
+  ok(at(s, 'mon_down') > 120 && at(s, 'mon_down') < 300 && at(s, 'no_quorum') < 500, `133: a MON stops at ${at(s, 'mon_down')}, quorum is lost at ${at(s, 'no_quorum')}`);
+  eq([s.cluster.quorum().length * 2 > s.cluster.monmap.length, s.done], [false, false], '133 stall: no quorum');
+  ok(s.cluster.daemon('mon.node3').jlog.some((x) => /reached critical levels of available space on local monitor storage -- shutdown!/.test(x[2])), '133: the MON log says why it stopped');
+  const p = play(L, {}, 5);
+  const rp = JSON.parse(p.cluster.run('ceph report').out);
+  ok(rp.osdmap_last_committed - rp.osdmap_first_committed > 20000, '133: ceph report shows tens of thousands of untrimmed epochs');
+  ok(codes(p).includes('MON_DISK_BIG') && codes(p).includes('OSDMAP_FLAGS') && codes(p).includes('OSD_DOWN'), '133: MON_DISK_BIG, the flag and the down OSD from the start');
+  const e = play(L, { 40: FIX }, 720, (r) => r.done);
+  eq([e.done, e.wrong, at(e, 'mon_down'), D.postmortem(L, e).verdict], [true, 0, null, 'early'], '133: out and unset at t=40 end it early');
+  ok(e.cluster.mapsTrimmed, '133: ...after the PGs got clean the maps were trimmed');
+  const MIT = ['ssh node3 sudo journalctl --vacuum-size=200M', 'ceph tell mon.node3 compact'];
+  const m = play(L, { 100: MIT }, 720);
+  eq([m.done, at(m, 'p_mitigate') !== null, at(m, 'mon_down') > at(s, 'mon_down')], [false, true, true], `133: vacuum and compact buy time (${at(m, 'mon_down')}), nothing ends`);
+  const c = play(L, { 250: FIX, 330: ['ceph orch daemon start mon.node3'] }, 900, (r) => r.done);
+  eq([c.done, c.wrong, D.postmortem(L, c).verdict], [true, 0, 'contained'], '133: the fix after the first MON stopped: contained');
+  const l = play(L, { 400: ['ssh node2 sudo journalctl --vacuum-size=200M', 'ssh node2 sudo cephadm unit --name mon.node2 start'], 410: FIX.concat(['ssh node3 sudo journalctl --vacuum-size=200M', 'ceph orch daemon start mon.node3']) }, 1200, (r) => r.done);
+  eq([l.done, l.wrong, D.postmortem(L, l).verdict], [true, 0, 'late'], '133: quorum back by hand, then the fix: verdict late');
+  L.traps.forEach((tp) => {
+    const t = play(L, { 20: [tp.cmd] }, 30);
+    eq(t.wrong, 1, `133: trap ${tp.cmd} is wrong`);
+  });
+}
+
+// ---------------------------------------------------------------- 134: a hand-run OSD upgrade past require_osd_release
+{
+  const L = lv(134);
+  const FIX = L.fix;
+  const STOP = FIX[0];
+  const s = play(L, {}, 720);
+  const order = ['script', 'host_down', 'inactive', 'outage'];
+  ok(order.every((k) => at(s, k) !== null), `134 stall: every stage happens by t=720 (${JSON.stringify(s.cluster.inc.ev)})`);
+  ok(order.every((k, i) => i === 0 || at(s, order[i - 1]) <= at(s, k)), '134 stall: stages in order');
+  eq([s.done, s.cluster.health().status === 'HEALTH_OK'], [false, false], '134 stall: not over');
+  const p = play(L, {}, 20);
+  ok(/disallowing boot of tentacle\+ OSD osd\.0 v2:[\d.]+:\d+\/\d+ because require_osd_release < reef/.test(p.cluster.run('ceph log last 50 info cluster').out), '134: the cluster log says why the OSDs are refused (Tentacle wording)');
+  ok(codes(p).includes('OSD_UPGRADE_FINISHED'), '134: OSD_UPGRADE_FINISHED: require_osd_release is behind');
+  ok(/osd-upgrade\.service +loaded active running/.test(p.cluster.run('ssh node1 systemctl list-units').out), '134: the script runs as a unit on node1');
+  const v = p.cluster.run('ceph orch upgrade start --ceph-version 20.2.5');
+  ok(v.err && /first complete an upgrade to an earlier release/.test(v.out || v.err), '134: cephadm refuses --ceph-version past two releases');
+  const bi = play(L, { 10: ['ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5'] }, 15);
+  ok(codes(bi).includes('UPGRADE_BAD_TARGET_VERSION'), '134: with --image cephadm pauses on UPGRADE_BAD_TARGET_VERSION');
+  const e = play(L, { 40: FIX }, 720, (r) => r.done);
+  eq([e.done, e.wrong, at(e, 'host_down'), D.postmortem(L, e).verdict], [true, 0, null, 'early'], '134: the fix at t=40 ends it early');
+  eq(e.cluster.requireRelease, 'tentacle', '134: ...and cephadm set require_osd_release to tentacle');
+  const m = play(L, { 40: [STOP] }, 720);
+  eq([m.res[STOP].cls, m.done, at(m, 'host_down'), at(m, 'p_mitigate') !== null], ['noop', false, null, true], '134: stopping the script is a mitigation only');
+  const c = play(L, { 100: [STOP], 150: FIX.slice(1) }, 900, (r) => r.done);
+  eq([c.done, c.wrong, D.postmortem(L, c).verdict], [true, 0, 'contained'], '134: stop, then the fix: contained');
+  const l = play(L, { 400: FIX }, 1200, (r) => r.done);
+  eq([l.done, l.wrong, D.postmortem(L, l).verdict], [true, 0, 'late'], '134: the fix after the outage, verdict late');
+  const nr = play(L, { 40: FIX.slice(1) }, 720, (r) => r.done);
+  eq(nr.done, false, '134: while the script still runs, the incident is not over');
+  L.traps.forEach((tp) => {
+    const t = play(L, { 20: [tp.cmd] }, 30);
+    eq(t.wrong, 1, `134: trap ${tp.cmd} is wrong`);
+  });
 }
 
 console.log(`incident: ${pass} passed, ${fail} failed`);

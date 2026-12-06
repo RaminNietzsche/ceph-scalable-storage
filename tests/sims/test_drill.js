@@ -16,7 +16,7 @@ const { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..', '..');
 const D = require(path.join(root, 'templates', 'site', 'drill.js'));
 const data = JSON.parse(execFileSync('python3', ['-c', 'import json,sys,yaml;json.dump(yaml.safe_load(open(sys.argv[1],encoding="utf-8")),sys.stdout)',
-  path.join(root, 'templates', 'site', 'drill.yaml')], { encoding: 'utf8' }));
+  path.join(root, 'templates', 'site', 'drill.yaml')], { encoding: 'utf8', maxBuffer: 1 << 26 }));
 let pass = 0, fail = 0;
 const fails = [];
 function ok(c, what) { if (c) pass++; else { fail++; fails.push(what); } }
@@ -27,7 +27,7 @@ eq(data.ranks.length, 22, 'ranks');
 eq(data.ranks[0].fa, 'سرباز', 'first rank');
 eq(data.ranks[19].fa, 'سپهبد', 'twentieth rank');
 eq([data.ranks[20].fa, data.ranks[20].levels], ['ارتشبد', 8], 'last rank: eight scenarios');
-eq([data.ranks[21].en, data.ranks[21].levels, data.ranks[21].incident], ['Incident Commander', 2, true], 'incident rank: two multi-stage incidents');
+eq([data.ranks[21].en, data.ranks[21].levels, data.ranks[21].incident], ['Incident Commander', 6, true], 'incident rank: six multi-stage incidents');
 eq(data.medals.map((m) => m.id), ['nohint', 'half', 'diagnose', 'clean', 'fewest', 'rootcause', 'reader', 'streak', 'perfect', 'record'], 'medal ids');
 eq(Object.keys(data.strings.fa).sort(), Object.keys(data.strings.en).sort(), 'string keys fa = en');
 data.levels.forEach((L, i) => {
@@ -99,7 +99,7 @@ eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
 const RANK_OF = (n) => (n <= 120 ? Math.ceil(n / 6) : n <= 128 ? 21 : 22);
-eq(data.levels.length, 130, 'a hundred and thirty levels');
+eq(data.levels.length, 134, 'a hundred and thirty-four levels');
 [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.ranks[k - 1].levels || data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
@@ -148,7 +148,8 @@ data.levels.forEach((L) => {
     if (!V) return;
     ok(JSON.stringify(V.cluster) !== JSON.stringify(L.cluster), `${tag} changes the cluster (${V.variant.kind} ${V.variant.from} -> ${V.variant.to})`);
     checkLevel(V, tag);
-    if (JSON.stringify(V.fix) !== JSON.stringify(L.fix)) ok(!solvedBy(V, L.fix), `${tag}: the memorised fix of the original does not solve it`);
+    // a fix that touches every host (131: chrony on all of them) is the same set in every variant; only its order changes
+    if (JSON.stringify(V.fix.slice().sort()) !== JSON.stringify(L.fix.slice().sort())) ok(!solvedBy(V, L.fix), `${tag}: the memorised fix of the original does not solve it`);
   });
   eq(JSON.stringify(D.vary(L, 2)), JSON.stringify(D.vary(L, 2)), `level ${L.id} variants are repeatable`);
 });

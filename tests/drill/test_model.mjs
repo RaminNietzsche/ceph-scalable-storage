@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const D = createRequire(import.meta.url)(path.join(root, 'templates', 'site', 'drill.js'));
 const data = JSON.parse(execFileSync('python3', ['-c', 'import json,sys,yaml;json.dump(yaml.safe_load(open(sys.argv[1],encoding="utf-8")),sys.stdout)',
-  path.join(root, 'templates', 'site', 'drill.yaml')], { encoding: 'utf8' }));
+  path.join(root, 'templates', 'site', 'drill.yaml')], { encoding: 'utf8', maxBuffer: 1 << 26 }));
 let pass = 0, fail = 0;
 const fails = [];
 function ok(c, what) { if (c) pass++; else { fail++; if (fails.length < 60) fails.push(what); } }
