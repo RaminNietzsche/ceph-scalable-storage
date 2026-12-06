@@ -1,9 +1,13 @@
 # The Ceph incident drill
 
-`drill.html` in both editions («شبیه‌ساز حادثه‌ی Ceph» / "Ceph incident drill") is a troubleshooting
+`drill.html` in both editions («شبیه‌ساز حادثه برای Ceph» / "Incident drill for Ceph") is a troubleshooting
 game on a simulated cluster. The cluster, the shell and the scoring run entirely in the browser (no real
-cluster). Playing needs sign-in (GitHub, later Google) so that progress is saved to the player's account;
-see [Sign-in and saved progress](#sign-in-and-saved-progress).
+cluster). Playing needs no account: a guest plays every level and keeps progress, medals, achievements and
+ranks in the browser. Signing in (GitHub, later Google) is optional; it merges that progress into an account
+and lets the player opt in to the public [scoreboard](#scoreboard); see
+[Sign-in and saved progress](#sign-in-and-saved-progress). It is a personal, unofficial project, not
+affiliated with or endorsed by the Ceph project, the Ceph Foundation or the Linux Foundation; the page says so
+on the rank tab and in the site footer.
 
 ## Files
 
@@ -109,7 +113,17 @@ fewest commands (`par`), root cause, book reader (a book link opened from the st
 back to back (the previous scenario solved in time just before, from level 2 on), perfect score and
 time record (`record`).
 
-Progress is saved to the player's account (see below) with a copy in `localStorage` under `ceph-drill`
+Eighteen achievements (`achievements` in `drill.yaml`, the service record on the medals tab) span the whole
+drill. Each rule is one of `solved` (n levels solved), `all` (every level), `medal` (n levels with a given
+medal), `fullset` (n levels with all ten medals), `replays` (n levels solved three times or more, so on
+variants) or `rank` (rank n earned). They are counted from the saved progress only, by `DrillCore.career`
+in the page and by `career()` in the Worker for the scoreboard (the two must agree; `tests/drill/test_worker.mjs`
+compares them on random records), and only the levels solved along the unlock chain 1, 2, 3, ... count.
+`tools/drill_meta.py` writes the Worker's copy of the level ranks, medal ids and achievement rules to
+`infra/drill-lab/drill-meta.js`; the build stops when it is out of date. The result card lists the
+achievements a solve adds; nothing new is stored for them.
+
+Progress is saved in this browser for a guest, and to the player's account when signed in (see below), in `localStorage` under `ceph-drill`
 (format `v: 1`; `uid` is the account the copy belongs to, `epoch` the server's reset count, `ts` the
 time of the last save), apart from the book's `book-progress` record, so the 12 levels and 52 badges of
 the reading game are not affected. A save from the one-level version keeps its level 1 record and its
@@ -328,8 +342,11 @@ production site at https://book.ceph-s3.ir, which is deployed from `main` only.
 
 ## Sign-in and saved progress
 
-Login is required: until the player is signed in, a gate covers the page (the drill behind it is
-`inert`). There is no sign-up form; the first sign-in creates the account.
+Sign-in is optional. A first visit opens straight on the briefing; a guest plays everything and the copy in
+`localStorage` (no `uid`) is the whole record. The header has a sign-in button that opens a dialog
+(provider buttons, "Continue as a guest", close, Esc); the dialog opens by itself only when a sign-in comes
+back with `?auth_error=…`. Signed-in players are synced in the background (the game stays playable and a run
+in progress is not interrupted). There is no sign-up form; the first sign-in creates the account.
 
 - **Providers.** GitHub now; Google is a configuration addition. The Worker offers a provider only when
   both of its secrets exist (`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`),
@@ -374,6 +391,22 @@ Login is required: until the player is signed in, a gate covers the page (the dr
   no requests. `tools/shoot_site.py` sets it; on a real host it is ignored (`tests/drill` checks this),
   and the Worker never trusts the client anyway. To play a local build, set it in the browser console:
   `localStorage.setItem('ceph-drill-test-auth', '{"user":{"id":1,"email":"me@example.com","asked":true}}')`.
+
+## Scoreboard
+
+`scoreboard.html` (`templates/site/board.js`, text in `<lang>/board-data.js`) lists signed-in players who opted
+in. `GET /api/scoreboard` is public (top 100, the total, and the caller's own place when signed in and listed);
+`PUT /api/scoreboard {name}` joins or renames, `DELETE /api/scoreboard` leaves; both need a session and the
+same origin. Table `scoreboard` (`migrations/0002_scoreboard.sql`): user id, display name, its folded
+`name_key` (unique), solved, rank, score, medals, achievements, `reached_ts` (when the solved count last
+changed) and join/update times; no email or account name. The Worker recounts a listed player's row from the
+stored progress on every progress write and reset (`career()`), so the browser never sends the numbers.
+Order: solved, score (sum of best scores, each at most 1000), `reached_ts`, user id. Names: NFKC, 3-24
+characters of Latin or Arabic-script letters, digits, marks, space, `-`, `_` and ZWNJ; no `@`, dots or other
+scripts; official-looking names (admin, ceph team, ...) are refused; uniqueness ignores case, separators and
+Arabic/Persian letter variants. Rate limits: 600 reads per visitor per hour, 20 changes per user per hour.
+Deleting the account deletes the row. Guests see a prompt to sign in; the page also merges a guest copy of
+this browser into the account, as the drill page does. Away from the drill host it links there.
 
 ### Deploying sign-in
 
