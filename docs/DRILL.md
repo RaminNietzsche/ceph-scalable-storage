@@ -134,10 +134,13 @@ Twenty-two ranks, سرباز (Private) to ارتشبد (General) and, above them
 solved; سپهبد needs scenarios 1-120, ارتشبد needs 1-128 and فرمانده‌ی حادثه needs 1-134. A rank once earned is never taken away, also when more scenarios of it are added
 later (a save that earned سرجوخه with 19 and 20 keeps it).
 
-Scenario *n* + 1 opens once scenario *n* is solved; solved scenarios stay open for replay. The rank
-tab lists every rank with its scenarios (number, title, best score and medal count, open or locked)
-and opens a playable one; ranks with no scenario yet say "coming soon". The result card has a
-"next scenario" button.
+Every scenario is open to everyone, guest or signed in, in any order (the incident scenarios too): nothing
+unlocks by solving the one before it. Only solved scenarios count, for ranks, medals, achievements and the
+scoreboard; a rank is still earned when every scenario of it and of the ranks below is solved. The rank
+tab lists every rank with its scenarios (number, title, best score and medal count) and every one is a
+button; a gentle "recommended next" marker sits on the first scenario not solved yet, and a first
+visit opens on it. Ranks with no scenario yet say "coming soon". The result card has a "next scenario"
+button that leads to the next unsolved scenario after this one.
 
 Ten medals can be earned on every level: no hints, half time, correct diagnosis, no wrong commands,
 fewest commands (`par`), root cause, book reader (a book link opened from the story or a hint),
@@ -149,7 +152,7 @@ drill. Each rule is one of `solved` (n levels solved), `all` (every level), `med
 medal), `fullset` (n levels with all ten medals), `replays` (n levels solved three times or more, so on
 variants), `rank` (rank n earned) or `incident` (n levels of an `incident: true` rank solved). They are counted from the saved progress only, by `DrillCore.career`
 in the page and by `career()` in the Worker for the scoreboard (the two must agree; `tests/drill/test_worker.mjs`
-compares them on random records), and only the levels solved along the unlock chain 1, 2, 3, ... count.
+compares them on random records), and every solved level counts, in any order (a level counts with `solves` above 0 and a best time).
 `tools/drill_meta.py` writes the Worker's copy of the level ranks, medal ids and achievement rules to
 `infra/drill-lab/drill-meta.js`; the build stops when it is out of date. The result card lists the
 achievements a solve adds; nothing new is stored for them.
@@ -176,9 +179,8 @@ rank; the current scenario is stored as `cur`.
 - **Free practice** (تمرین آزاد, the header button). One entry per fault type (`practice` in `drill.yaml`, a
   name and a line in fa and en; the key is the first fault of a level that is not a flag). That first level
   is the scenario that introduces the type. Every type stays visible in the picker, but a type is locked
-  until the player has solved its introducing scenario: if that scenario is already open on the ladder, the
-  lock names it (number and title, already visible there); if it is still ahead, the lock only says it
-  unlocks after a later scenario is solved, and does not name it. The picker never shows a scenario's
+  until the player has solved its introducing scenario; the lock names it (number and title, all of
+  which are open on the ladder). The picker never shows a scenario's
   story, hints or fix. The practice cluster is that level's cluster and faults with changed details,
   without story, hints, traps, timer or score; the terminal labels each command `[read-only]`, `[fix]`,
   `[no effect]` or `[wrong]`. Nothing is saved: rank, medals and records stay as they were.
