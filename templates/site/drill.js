@@ -7525,8 +7525,44 @@
     return { earned: earned, next: nx.length ? earned + 1 : 0, done: nx.filter(function (l) { return solved(l.id); }).length, total: nx.length };
   }
 
+  // the service record (same as career() in infra/drill-lab/drill-api.js, which counts the scoreboard with it; tests/drill
+  // compares them): the levels solved along the unlock chain 1, 2, 3, ... (nothing past a gap counts), the rank they
+  // earn, the sum of their best scores (each at most 1000), their medals and the achievements they meet.
+  // meta = { ranks, levelRanks: [rank of level 1, 2, ...], medals: [ids], achievements: [{ id, kind, n, medal }] }
+  function career(meta, lv) {
+    lv = lv || {};
+    var L = meta.levelRanks, ids = [], i, n;
+    for (i = 1; i <= L.length; i++) {
+      var r = lv[i];
+      if (!r || !(r.solves > 0) || r.bestTime == null) break;
+      ids.push(i);
+    }
+    var rank = 0;
+    for (n = 1; n <= meta.ranks; n++) {
+      var any = false, all = true;
+      for (i = 0; i < L.length; i++) if (L[i] === n) { any = true; if (i >= ids.length) all = false; }
+      if (!any || !all) break;
+      rank = n;
+    }
+    var score = 0, medals = 0, full = 0, replays = 0, per = {};
+    ids.forEach(function (id) {
+      var r = lv[id], ms = (r.medals || []).filter(function (m) { return meta.medals.indexOf(m) >= 0; });
+      score += Math.min(1000, Math.max(0, r.best || 0));
+      medals += ms.length;
+      if (meta.medals.every(function (m) { return ms.indexOf(m) >= 0; })) full++;
+      if (r.solves >= 3) replays++;
+      ms.forEach(function (m) { per[m] = (per[m] || 0) + 1; });
+    });
+    var have = { solved: ids.length, all: ids.length, rank: rank, fullset: full, replays: replays };
+    var ach = meta.achievements.map(function (a) {
+      var got = a.kind === 'medal' ? per[a.medal] || 0 : have[a.kind] || 0, need = a.kind === 'all' ? L.length : a.n;
+      return { id: a.id, have: Math.min(got, need), need: need, on: need > 0 && got >= need };
+    });
+    return { solved: ids.length, rank: rank, score: score, medals: medals, achievements: ach.filter(function (a) { return a.on; }).length, ach: ach };
+  }
+
   var Core = { Cluster: Cluster, Run: Run, cliValidate: cliValidate, split: split, complete: complete, age: age, norm: norm, vary: vary, practiceKey: practiceKey, practiceTypes: practiceTypes, practiceLevel: practiceLevel,
-    sanitizeProgress: sanitizeProgress, mergeProgress: mergeProgress, authMode: authMode, rankStatus: rankStatus, postmortem: postmortem };
+    sanitizeProgress: sanitizeProgress, mergeProgress: mergeProgress, authMode: authMode, rankStatus: rankStatus, postmortem: postmortem, career: career };
   if (typeof module === 'object' && module.exports) { module.exports = Core; return; }
   root.DrillCore = Core;
 })(typeof window !== 'undefined' ? window : this);
@@ -7552,7 +7588,7 @@
   // sign-in (see DrillCore.authMode): the account, the providers the server offers, and an error sent back by the sign-in
   var TKEY = 'ceph-drill-test-auth';
   var AM = Core.authMode(location, (D.auth && D.auth.hosts) || ['drill.ceph-s3.ir'], (function () { try { return localStorage.getItem(TKEY); } catch (e) { return null; } })());
-  var me = null, providers = [], gateKind = null, gateOpt = {}, pushTimer = null, pushing = false, pushAgain = false;
+  var me = null, providers = [], netDown = false, gateKind = null, gateOpt = {}, pushTimer = null, pushing = false, pushAgain = false;
   var authErr = (location.search.match(/[?&]auth_error=([a-z]+)/) || [])[1] || null;
   if (authErr) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* file:// */ } }
   var lang = P.lang || D.lang;
@@ -7568,6 +7604,10 @@
     return D.levels.filter(function (l) { return playable(l) && !isSolved(l.id); })[0] || D.levels.filter(playable).pop() || D.levels[0];
   }
   P.rank = Math.max(P.rank || 0, earnedRank());   // older saves (level 1 = rank 1) keep what they had
+  // the service record (achievements), counted from the saved progress the same way the scoreboard counts it
+  var META = { ranks: D.ranks.length, levelRanks: D.levels.map(lvRank), medals: D.medals.map(function (m) { return m.id; }), achievements: D.achievements || [] };
+  function career() { return Core.career(META, P.lv); }
+  function achDef(id) { return META.achievements.filter(function (a) { return a.id === id; })[0]; }
 
   // ---- text helpers
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -7623,6 +7663,16 @@
     perfect: 'M12 5.5l1.9 3.9 4.3.6-3.1 3 .7 4.3-3.8-2-3.8 2 .7-4.3-3.1-3 4.3-.6z',
     record: 'M12 8a5 5 0 1 1 0 10 5 5 0 0 1 0-10zM12 10.5V13l1.5 1M10.5 5h3M12 5v3'
   };
+  // achievements: a hexagonal badge (medals are round discs on a ribbon); the icon follows the rule's kind
+  var ACH_ICON = {
+    solved: 'M8 12.5l3 3 5.5-6', all: MEDAL_ICON.perfect, fullset: 'M6 8h12v8H6zM9 8v8M12 8v8M15 8v8',
+    replays: 'M7 12a5 5 0 0 1 8.5-3.5M17 12a5 5 0 0 1-8.5 3.5M15.5 5.5v3h-3M8.5 18.5v-3h3', rank: 'M7 12l5-3 5 3M7 16l5-3 5 3'
+  };
+  function achSvg(a, on) {
+    var ic = a.kind === 'medal' ? MEDAL_ICON[a.medal] : ACH_ICON[a.kind] || ACH_ICON.solved;
+    return '<svg class="dr-ach-art' + (on ? ' on' : '') + '" viewBox="0 0 24 28" aria-hidden="true"><path class="disc" d="M12 1.5l9.5 5.5v14L12 26.5 2.5 21V7z" />' +
+      '<g transform="translate(0 2)"><path class="ic" d="' + ic + '" /></g></svg>';
+  }
   function medalSvg(id, on) {
     return '<svg class="dr-medal-art' + (on ? ' on' : '') + '" viewBox="0 0 24 32" aria-hidden="true"><path class="rib" d="M7 1h10l-2 9H9z" /><circle class="disc" cx="12" cy="20" r="10" />' +
       '<g transform="translate(0 8)"><path class="ic" d="' + MEDAL_ICON[id] + '" /></g></svg>';
@@ -7651,6 +7701,7 @@
     '<div class="dr-wrap">' +
     '<header class="dr-top"><a class="dr-back" id="dr-back" href="index.html"></a><span class="dr-name" id="dr-name"></span>' +
     '<div class="dr-rank" id="dr-rank"></div>' +
+    '<button type="button" class="dr-fs dr-signin" id="dr-signin" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0"/></svg><span id="dr-signin-l"></span></button>' +
     '<div class="dr-acct" id="dr-acct-w" hidden><button type="button" class="dr-fs dr-acct-b" id="dr-acct" aria-haspopup="true" aria-expanded="false" aria-controls="dr-menu">' +
     '<span class="dr-av" id="dr-av" aria-hidden="true"></span><span id="dr-acct-l"></span></button><div class="dr-menu" id="dr-menu" hidden></div></div>' +
     '<div class="dr-lang" role="group" id="dr-lang-g"><span id="dr-lang-l"></span>' +
@@ -7670,9 +7721,11 @@
     '<button type="button" role="tab" id="dr-t-med" aria-controls="dr-p-med" data-tab="med"></button>' +
     '<button type="button" role="tab" id="dr-t-rank" aria-controls="dr-p-rank" data-tab="rank"></button></div>' +
     '<div class="dr-panel" role="tabpanel" id="dr-p-inc" aria-labelledby="dr-t-inc"><section class="dr-box dr-hints" id="dr-hints"></section><section class="dr-box dr-feed" id="dr-feed"></section></div>' +
-    '<div class="dr-panel" role="tabpanel" id="dr-p-med" aria-labelledby="dr-t-med" hidden><section class="dr-sec" id="dr-medals"></section></div>' +
+    '<div class="dr-panel" role="tabpanel" id="dr-p-med" aria-labelledby="dr-t-med" hidden><section class="dr-sec" id="dr-medals"></section><section class="dr-sec dr-achs" id="dr-ach"></section></div>' +
     '<div class="dr-panel" role="tabpanel" id="dr-p-rank" aria-labelledby="dr-t-rank" hidden><section class="dr-sec" id="dr-ladder"></section>' +
-    '<p class="dr-note"><span id="dr-note"></span> <button type="button" class="btn danger dr-reset" id="dr-reset"></button></p></div>' +
+    '<p class="dr-note"><a class="btn dr-board-a" id="dr-board-a" href="scoreboard.html"></a></p>' +
+    '<p class="dr-note"><span id="dr-note"></span> <button type="button" class="btn danger dr-reset" id="dr-reset"></button></p>' +
+    '<p class="dr-legal" id="dr-legal"></p></div>' +
     '</aside></div></div>' +
     '<div class="dr-gate" id="dr-gate" hidden></div>';
   var $ = function (id) { return document.getElementById(id); };
@@ -7890,6 +7943,7 @@
       (level.story_ref ? '<p class="dr-sref"><a data-read href="' + esc(refHref(level.story_ref.ref)) + '" target="_blank" rel="noopener">' + esc(S('story_ref')) + ': ' + esc(L(level.story_ref)) + '</a></p>' : '') +
       (level.variant ? '<p class="dr-variant">' + esc(S('variant_note')) + '</p>' : '') +
       '<p class="dr-meta">' + esc(S('timer')) + ': ' + mmss(level.time) + '</p>' +
+      (!me ? '<p class="dr-guest">' + esc(S('guest_note')) + '</p>' : '') +
       '<button type="button" class="btn primary" id="dr-start">' + esc(S('start')) + '</button></div>';
     $('dr-start').addEventListener('click', start);
   }
@@ -7916,6 +7970,7 @@
   function finish() {
     clearInterval(timer); timer = null;
     var rec = P.lv[level.id], medals = run.medals(P.last), fresh = medals.filter(function (m) { return rec.medals.indexOf(m) < 0; });
+    var achBefore = career().ach.filter(function (a) { return a.on; }).map(function (a) { return a.id; });
     rec.solves++; rec.best = Math.max(rec.best, run.score());
     rec.bestTime = rec.bestTime === null ? run.doneAt : Math.min(rec.bestTime, run.doneAt);
     rec.medals = rec.medals.concat(fresh);
@@ -7925,7 +7980,8 @@
     P.last = { lastSolvedLevel: level.id, lastInTime: run.doneAt <= level.time };
     save();
     print('\n' + run.cluster.healthText(false) + '\n');
-    result = { medals: medals, fresh: fresh, promoted: promoted };
+    var achNew = career().ach.filter(function (a) { return a.on && achBefore.indexOf(a.id) < 0; }).map(function (a) { return a.id; });
+    result = { medals: medals, fresh: fresh, promoted: promoted, ach: achNew };
     showResult(true);
     hud(); hints(true); medalsSec(); ladder(); rank();
   }
@@ -7940,6 +7996,9 @@
       '<ul class="dr-earned">' + r.medals.map(function (m) {
         var md = D.medals.filter(function (x) { return x.id === m; })[0];
         return '<li>' + medalSvg(m, true) + '<span>' + esc(md[lang].n) + (r.fresh.indexOf(m) >= 0 ? ' <em>' + esc(S('medal_new')) + '</em>' : '') + '</span></li>';
+      }).join('') + (r.ach || []).map(function (id) {
+        var a = achDef(id);
+        return '<li class="dr-ach-new">' + achSvg(a, true) + '<span>' + esc(a[lang].n) + ' <em>' + esc(S('ach_new')) + '</em></span></li>';
       }).join('') + '</ul>' +
       '<h3>' + esc(S('debrief')) + '</h3><p>' + rich(L(level.debrief)) + '</p>' + pmHtml() + reviewHtml(false) +
       '<div class="dr-res-act">' + (nx ? '<button type="button" class="btn primary" id="dr-next">' + esc(S('next')) + '</button>' : '') +
@@ -8097,6 +8156,12 @@
       var on = rec.medals.indexOf(m.id) >= 0, later = m.id === 'streak' && lv.id === 1;
       return '<li class="' + (on ? 'on' : later ? 'later' : '') + '">' + medalSvg(m.id, on) + '<b>' + esc(m[lang].n) + '</b><span>' + esc(m[lang].d) + '</span>' + (later ? '<small>' + esc(S('medal_later')) + '</small>' : '') + '</li>';
     }).join('') + '</ul>';
+    var c = career();
+    $('dr-ach').innerHTML = '<h2>' + esc(S('ach_h')) + ' <small>' + digits(c.achievements) + '/' + digits(c.ach.length) + '</small></h2><ul class="dr-mgrid dr-agrid">' + c.ach.map(function (x) {
+      var a = achDef(x.id);
+      return '<li class="' + (x.on ? 'on' : '') + '" data-ach="' + esc(x.id) + '">' + achSvg(a, x.on) + '<b>' + esc(a[lang].n) + '</b><span>' + esc(a[lang].d) + '</span>' +
+        (x.on ? '' : '<small dir="ltr">' + digits(x.have) + '/' + digits(x.need) + '</small>') + '</li>';
+    }).join('') + '</ul>';
   }
   function ladder() {
     var per = D.per_rank || 6, cl = cur();
@@ -8127,7 +8192,8 @@
     var nx = st.next && st.next > P.rank ? '<small class="dr-rank-nx">' + esc(S('rank_next', { a: digits(st.done), b: digits(st.total), r: D.ranks[st.next - 1][lang] })) + '</small>' : '';
     $('dr-rank').innerHTML = (P.rank ? insignia(P.rank) : '') + '<span>' + esc(S('rank')) + ': <b>' + esc(r) + '</b>' + (nx ? ' · ' + nx : '') + '</span>';
   }
-  // ---- sign-in gate, account menu and server sync (login is required; infra/drill-lab/worker.js, docs/DRILL.md)
+  // ---- sign-in dialog, account menu and server sync (sign-in is optional: guests play everything and keep progress in
+  // localStorage; signing in merges it into the account; infra/drill-lab/worker.js, docs/DRILL.md)
   var PROV_NAME = { github: 'GitHub', google: 'Google' };
   var PROV_ICON = {
     github: '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
@@ -8191,7 +8257,9 @@
     g.hidden = false; g.setAttribute('lang', lang); g.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     var langs = '<div class="dr-lang dr-gate-lang" role="group" aria-label="' + esc(S('lang_label')) + '">' +
       '<button type="button" data-glang="fa" lang="fa" aria-pressed="' + (lang === 'fa') + '">فارسی</button><button type="button" data-glang="en" lang="en" aria-pressed="' + (lang === 'en') + '">English</button></div>';
-    var head = '<div class="dr-gate-top"><a class="dr-back" href="index.html">' + esc((lang === 'fa' ? '→ ' : '← ') + S('back')) + '</a>' + langs + '</div>' +
+    var closable = kind === 'signin' || kind === 'away';
+    var head = '<div class="dr-gate-top"><a class="dr-back" href="index.html">' + esc((lang === 'fa' ? '→ ' : '← ') + S('back')) + '</a>' + langs +
+      (closable ? '<button type="button" class="dr-fs dr-gate-x" id="dr-gate-x" aria-label="' + esc(S('close')) + '">×</button>' : '') + '</div>' +
       '<div class="dr-gate-mark">' + insignia(1) + '<span>' + esc(S('title')) + '</span></div>';
     var note = '<p class="dr-gate-note">' + esc(S('gate_note')) + ' <a href="' + privHref('drill') + '">' + esc(S('privacy_link')) + '</a></p>';
     var body;
@@ -8200,7 +8268,8 @@
     } else if (kind === 'away') {
       var to = 'https://' + ((D.auth && D.auth.hosts && D.auth.hosts[0]) || 'drill.ceph-s3.ir') + '/' + lang + '/drill.html';
       body = '<h2 id="dr-gate-h">' + esc(S('gate_h')) + '</h2><p>' + esc(S('gate_away')) + '</p>' +
-        '<div class="dr-provs"><a class="btn primary dr-prov" id="dr-gate-go" href="' + esc(to) + '"><span>' + esc(S('gate_open')) + '</span></a></div>' + note;
+        '<div class="dr-provs"><button type="button" class="btn primary" id="dr-gate-guest">' + esc(S('guest_play')) + '</button>' +
+        '<a class="btn dr-prov" id="dr-gate-go" href="' + esc(to) + '"><span>' + esc(S('gate_open')) + '</span></a></div>' + note;
     } else if (kind === 'welcome') {
       body = '<h2 id="dr-gate-h">' + esc(S('welcome_h')) + '</h2><p>' + esc(S('welcome_p', { e: '\u2068' + me.email + '\u2069' })) + '</p>' +
         (gateOpt.merged ? '<p class="dr-gate-ok">' + esc(S('merged_note')) + '</p>' : '') +
@@ -8211,7 +8280,8 @@
       var msg = gateOpt.notice ? '<p class="dr-gate-ok" role="status">' + esc(S(gateOpt.notice)) + '</p>' : '';
       var err = gateOpt.error ? '<p class="dr-gate-err" role="alert">' + esc(D.strings[lang]['auth_err_' + gateOpt.error] || S('auth_err')) + '</p>' : '';
       body = '<h2 id="dr-gate-h">' + esc(S('gate_h')) + '</h2>' + msg + err + '<p>' + esc(S('gate_p')) + '</p>' + provButtons() +
-        (gateOpt.error === 'net' ? '<p><button type="button" class="btn" id="dr-gate-retry">' + esc(S('retry')) + '</button></p>' : '') + note;
+        (gateOpt.error === 'net' ? '<p><button type="button" class="btn" id="dr-gate-retry">' + esc(S('retry')) + '</button></p>' : '') +
+        '<div class="dr-provs"><button type="button" class="btn" id="dr-gate-guest">' + esc(S('guest_play')) + '</button></div>' + note;
     }
     g.innerHTML = '<div class="dr-gate-box" role="dialog" aria-modal="true" aria-labelledby="dr-gate-h">' + head + body + '</div>';
     g.querySelectorAll('[data-glang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.dataset.glang); }); });
@@ -8227,8 +8297,10 @@
       b.disabled = true;
       setNewsletter(opt).then(function () { closeGate(); }, function () { b.disabled = false; });
     });
-    if ($('dr-gate-retry')) $('dr-gate-retry').addEventListener('click', authBoot);
-    var f = g.querySelector('#dr-welcome-go, .dr-prov, #dr-gate-retry');
+    if ($('dr-gate-retry')) $('dr-gate-retry').addEventListener('click', retryMe);
+    if ($('dr-gate-guest')) $('dr-gate-guest').addEventListener('click', closeGate);
+    if ($('dr-gate-x')) $('dr-gate-x').addEventListener('click', closeGate);
+    var f = g.querySelector('#dr-welcome-go, .dr-prov, #dr-gate-retry, #dr-gate-guest');
     if (f) f.focus({ preventScroll: true });
   }
   function closeGate() {
@@ -8237,7 +8309,13 @@
     g.hidden = true; g.innerHTML = '';
     w.inert = false; w.removeAttribute('aria-hidden');
     var s = $('dr-start');
-    if (s) s.focus({ preventScroll: true });
+    if (s && !ov.hidden) s.focus({ preventScroll: true }); else if (!inp.disabled) inp.focus({ preventScroll: true });
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (gateKind === 'signin' || gateKind === 'away')) closeGate(); });
+  function openSignin() { gate(AM.mode === 'away' ? 'away' : 'signin', netDown ? { error: 'net' } : {}); }
+  function retryMe() {
+    call('GET', '/api/me').then(function (j) { netDown = false; providers = j.providers || []; if (j.user) signedIn(j.user); else gate('signin'); },
+      function () { gate('signin', { error: 'net' }); });
   }
   function setNewsletter(opt) {
     if (AM.mode === 'test') {
@@ -8253,6 +8331,9 @@
   function acct() {
     var wrap = $('dr-acct-w');
     wrap.hidden = !me;
+    $('dr-signin').hidden = !!me;
+    $('dr-signin-l').textContent = S('signin');
+    $('dr-note').textContent = S(me ? 'store_note' : 'store_note_guest');
     if (!me) { $('dr-menu').hidden = true; return; }
     var nm = me.name || me.email;
     $('dr-av').textContent = nm.charAt(0).toUpperCase();
@@ -8262,6 +8343,7 @@
     $('dr-menu').innerHTML = '<div class="dr-menu-who"><b>' + esc(nm) + '</b><span dir="ltr">' + esc(me.email) + '</span>' +
       (via ? '<small>' + esc(S('signed_via', { p: via })) + '</small>' : '') + '</div>' +
       '<label class="dr-check"><input type="checkbox" id="dr-nl-t"' + (me.newsletter ? ' checked' : '') + '> <span>' + esc(S('nl_menu')) + '</span></label>' +
+      '<a class="dr-menu-a" href="scoreboard.html">' + esc(me.board ? S('board_menu_on', { n: me.board.name }) : S('board_menu_off')) + '</a>' +
       '<a class="dr-menu-a" href="' + privHref('drill') + '">' + esc(S('privacy_link')) + '</a>' +
       '<button type="button" class="btn" id="dr-signout">' + esc(S('sign_out')) + '</button>' +
       '<button type="button" class="btn danger" id="dr-delete">' + esc(S('delete_data')) + '</button>';
@@ -8275,6 +8357,7 @@
     if (open) { var c = $('dr-nl-t'); if (c) c.focus({ preventScroll: true }); }
   }
   $('dr-acct').addEventListener('click', function () { menu($('dr-menu').hidden); });
+  $('dr-signin').addEventListener('click', openSignin);
   document.addEventListener('click', function (e) { if (!$('dr-menu').hidden && !e.target.closest('#dr-acct-w')) menu(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('dr-menu').hidden) { menu(false); $('dr-acct').focus(); } });
   // a fresh start of the page after the account changed (sign-in, sign-out, reset)
@@ -8306,32 +8389,38 @@
   }
   function signedIn(user) {
     me = user;
-    // a copy that belongs to another account is dropped; progress from before sign-in (no account yet) is merged in
-    if (P.uid && P.uid !== me.id) { var l = P.lang; P = fresh(); P.lang = l; }
+    // a copy that belongs to another account is dropped; progress from before sign-in (a guest's) is merged in
+    var swapped = !!(P.uid && P.uid !== me.id);
+    if (swapped) { var l = P.lang; P = fresh(); P.lang = l; }
     var merged = !P.uid && hasProgress(P);
-    var done = function () {
-      acct(); restart();
-      if (!me.asked) gate('welcome', { merged: merged }); else closeGate();
+    // the game stays playable while the account syncs; a run in progress is not interrupted
+    var done = function (changed) {
+      acct();
+      var busy = run && started && !run.done && !run.failed;
+      if ((changed || swapped) && !busy) restart(); else { P.rank = Math.max(P.rank || 0, earnedRank()); rank(); ladder(); medalsSec(); if (ovMode === 'story') story(); }
+      if (!me.asked) gate('welcome', { merged: merged }); else if (gateKind) closeGate();
     };
-    if (AM.mode === 'test') { P.uid = me.id; P.epoch = P.epoch || 0; saveLocal(); done(); return; }
-    gate('checking');
-    call('PUT', '/api/progress', { data: wire(), epoch: P.uid === me.id ? P.epoch : null }).then(function (j) { adopt(j); done(); }, function (e) {
-      if (e.status === 401) { me = null; gate('signin'); return; }
-      P.uid = me.id; saveLocal(); done(); pushTimer = setTimeout(push, 30000);
+    if (AM.mode === 'test') { P.uid = me.id; P.epoch = P.epoch || 0; saveLocal(); done(false); return; }
+    call('PUT', '/api/progress', { data: wire(), epoch: P.uid === me.id ? P.epoch : null }).then(function (j) { done(adopt(j)); }, function (e) {
+      if (e.status === 401) { me = null; acct(); return; }
+      P.uid = me.id; saveLocal(); done(false); pushTimer = setTimeout(push, 30000);
     });
   }
+  // no gate on the way in: a guest plays at once; a signed-in player's account is synced in the background, and the
+  // sign-in dialog opens by itself only when a sign-in just came back with an error
   function authBoot() {
-    if (AM.mode === 'away') { gate('away'); return; }
+    acct();
+    if (AM.mode === 'away') return;
     if (AM.mode === 'test') {
-      if (AM.test.user) signedIn(AM.test.user); else gate('signin', { error: authErr });
+      if (AM.test.user) signedIn(AM.test.user); else if (authErr) gate('signin', { error: authErr });
+      authErr = null;
       return;
     }
-    gate('checking');
     call('GET', '/api/me').then(function (j) {
       providers = j.providers || [];
-      if (j.user) signedIn(j.user); else gate('signin', { error: authErr });
+      if (j.user) signedIn(j.user); else if (authErr) gate('signin', { error: authErr });
       authErr = null;
-    }, function () { gate('signin', { error: 'net' }); });
+    }, function () { netDown = true; if (authErr) gate('signin', { error: 'net' }); authErr = null; });
   }
 
   // every box follows the box language: header, HUD, story/result card, hints, user messages, medals, ranks
@@ -8346,8 +8435,9 @@
     $('dr-back').setAttribute('lang', l);
     $('dr-name').textContent = S('title');
     $('dr-tabs').setAttribute('aria-label', S('title'));
-    $('dr-note').textContent = S('store_note');
     $('dr-reset').textContent = S('reset');
+    $('dr-board-a').textContent = S('board');
+    $('dr-legal').innerHTML = esc(S('unofficial')) + ' <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noopener license">' + esc(S('license')) + '</a> · <a href="' + privHref('drill') + '">' + esc(S('privacy_link')) + '</a>';
     inp.setAttribute('aria-label', S('term_input') + '. ' + S('term_help'));
     out.setAttribute('aria-label', S('term_label'));
     fsLabel(); tabLabels(); pracBtn();
@@ -8358,7 +8448,7 @@
     if (ovMode === 'fail') { showFail(false); if (hadFocus) $('dr-again').focus(); }
     if (ovMode === 'ppick') showPracPick();
     if (ovMode === 'pend') { showPracEnd(false); if (hadFocus) $('dr-pagain').focus(); }
-    if (me) acct();
+    acct();
     if (gateKind) { var gf = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.glang; gate(gateKind, gateOpt); if (gf) $('dr-gate').querySelector('[data-glang="' + gf + '"]').focus(); }
   }
   rootEl.querySelectorAll('[data-lang]').forEach(function (b) { b.addEventListener('click', function () { setLang(b.dataset.lang); }); });

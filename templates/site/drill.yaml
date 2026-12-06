@@ -1,7 +1,9 @@
 # The Ceph incident drill of the web edition (tools/build_site.py -> <lang>/drill-data.js, templates/site/drill.js).
-# A simulated cluster runs in the browser and no real cluster is involved. Playing needs sign-in (GitHub, later
-# Google); only the progress record (rank, medals, records) is saved to the player's account by the drill Worker
-# (infra/drill-lab/worker.js) - the commands typed in the terminal never leave the page.
+# A simulated cluster runs in the browser and no real cluster is involved. Playing needs no account: a guest plays
+# every level and keeps progress, medals and ranks in localStorage. Signing in (GitHub, later Google) merges that
+# progress into an account; only the progress record (rank, medals, records) is saved there by the drill Worker
+# (infra/drill-lab/worker.js), and signed-in players may opt in to the public scoreboard (scoreboard.html).
+# The commands typed in the terminal never leave the page.
 # The terminal, the commands and their output are English in both editions; the story, the hints,
 # the complaints and the debrief are written in both languages and the reader picks one on the page.
 #
@@ -17,7 +19,7 @@
 # Each rank is planned with `per_rank` scenarios, or with its own `levels`; the ladder shows how many are still to come.
 per_rank: 6
 
-# sign-in works only on these hosts (the drill Worker); anywhere else the page points to the first one
+# sign-in and the scoreboard work only on these hosts (the drill Worker); anywhere else guests play and the page points to the first one
 auth:
   hosts: [drill.ceph-s3.ir]
 ranks:
@@ -77,9 +79,114 @@ medals:
     fa: {n: "رکورد زمان", d: "مرحله را زیر زمان رکورد آن حل کن."}
     en: {n: "Time record", d: "Solve the level under its record time."}
 
+
+# Achievements: the player's service record across the whole drill (the medals above are per level).
+# Every rule is worked out from the saved progress record only (DrillCore.career in drill.js; the drill Worker
+# counts the same rules from infra/drill-lab/drill-meta.js for the scoreboard), counting the levels solved along
+# the unlock chain (1, 2, 3, ... with no gap). kind: solved (n levels solved), all (every level), medal (n levels
+# with that medal), fullset (n levels with all 10 medals), replays (n levels solved 3 times or more), rank (rank n earned).
+achievements:
+  - id: first
+    kind: solved
+    n: 1
+    fa: {n: "نخستین واکنش", d: "اولین سناریو را حل کن."}
+    en: {n: "First response", d: "Solve your first scenario."}
+  - id: regular
+    kind: solved
+    n: 10
+    fa: {n: "کشیک ثابت", d: "۱۰ سناریو را حل کن."}
+    en: {n: "On-call regular", d: "Solve 10 scenarios."}
+  - id: veteran
+    kind: solved
+    n: 50
+    fa: {n: "کهنه‌کار", d: "۵۰ سناریو را حل کن."}
+    en: {n: "Veteran", d: "Solve 50 scenarios."}
+  - id: allclear
+    kind: all
+    fa: {n: "همه‌چیز سالم", d: "همه‌ی سناریوهای شبیه‌ساز را حل کن."}
+    en: {n: "All clear", d: "Solve every scenario of the drill."}
+  - id: steady
+    kind: medal
+    medal: clean
+    n: 10
+    fa: {n: "دست مطمئن", d: "۱۰ سناریو را بدون هیچ دستور اشتباهی حل کن."}
+    en: {n: "Steady hands", d: "Solve 10 scenarios without a wrong command."}
+  - id: unaided
+    kind: medal
+    medal: nohint
+    n: 10
+    fa: {n: "بی‌کمک", d: "۱۰ سناریو را بدون باز کردن راهنما حل کن."}
+    en: {n: "Unaided", d: "Solve 10 scenarios without opening a hint."}
+  - id: swift
+    kind: medal
+    medal: half
+    n: 10
+    fa: {n: "واکنش سریع", d: "۱۰ سناریو را در نیمه‌ی اول زمانشان حل کن."}
+    en: {n: "Fast responder", d: "Solve 10 scenarios in the first half of their time."}
+  - id: detective
+    kind: medal
+    medal: rootcause
+    n: 10
+    fa: {n: "کارآگاه", d: "در ۱۰ سناریو علت ریشه‌ای را پیدا کن."}
+    en: {n: "Detective", d: "Find the root cause in 10 scenarios."}
+  - id: bookworm
+    kind: medal
+    medal: reader
+    n: 10
+    fa: {n: "اهل کتاب", d: "در ۱۰ سناریو بخش مربوط کتاب را باز کن."}
+    en: {n: "Bookworm", d: "Open the related section of the book in 10 scenarios."}
+  - id: hotstreak
+    kind: medal
+    medal: streak
+    n: 5
+    fa: {n: "روی دور", d: "مدال «پشت سر هم» را در ۵ سناریو بگیر."}
+    en: {n: "Hot streak", d: "Earn the Back to back medal in 5 scenarios."}
+  - id: flawless
+    kind: medal
+    medal: perfect
+    n: 5
+    fa: {n: "بی‌نقص", d: "در ۵ سناریو ۱۰۰۰ امتیاز کامل بگیر."}
+    en: {n: "Flawless", d: "Score the full 1000 points in 5 scenarios."}
+  - id: recordsetter
+    kind: medal
+    medal: record
+    n: 5
+    fa: {n: "رکوردشکن", d: "۵ سناریو را زیر زمان رکوردشان حل کن."}
+    en: {n: "Record setter", d: "Solve 5 scenarios under their record time."}
+  - id: fullset
+    kind: fullset
+    n: 1
+    fa: {n: "مجموعه‌ی کامل", d: "هر ۱۰ مدال یک سناریو را بگیر."}
+    en: {n: "Full set", d: "Earn all 10 medals of one scenario."}
+  - id: variants
+    kind: replays
+    n: 1
+    fa: {n: "همه‌ی نسخه‌ها", d: "یک سناریو را سه بار حل کن: نسخه‌ی اصلی و دو تکرار که هر کدام جزئیات تازه‌ای دارند."}
+    en: {n: "Every variant", d: "Solve one scenario three times: the original and two replays, each with changed details."}
+  - id: chevrons
+    kind: rank
+    n: 5
+    fa: {n: "نشان گروهبانی", d: "به درجه‌ی گروهبان سوم برس."}
+    en: {n: "Sergeant's stripes", d: "Earn the rank of Sergeant."}
+  - id: commission
+    kind: rank
+    n: 10
+    fa: {n: "نشان افسری", d: "به درجه‌ی ستوان سوم برس."}
+    en: {n: "Commissioned", d: "Earn the rank of Third Lieutenant."}
+  - id: fieldofficer
+    kind: rank
+    n: 14
+    fa: {n: "افسر ارشد", d: "به درجه‌ی سرگرد برس."}
+    en: {n: "Field officer", d: "Earn the rank of Major."}
+  - id: generalstar
+    kind: rank
+    n: 17
+    fa: {n: "ستاره‌ی سرتیپی", d: "به درجه‌ی سرتیپ دوم برس."}
+    en: {n: "General's star", d: "Earn the rank of Brigadier General, Second Class."}
+
 strings:
   fa:
-    title: "شبیه‌ساز حادثه‌ی Ceph"
+    title: "شبیه‌ساز حادثه برای Ceph"
     intro: "یک کلاستر Ceph شبیه‌سازی‌شده در همین مرورگر، که هر مرحله در آن با یک حادثه شروع می‌شود. با دستورهای ceph، rados، rbd، radosgw-admin و ceph orch علت را پیدا کن و کلاستر را به HEALTH_OK برگردان. کلاستر واقعی نیست و چیزی به جایی فرستاده نمی‌شود."
     noscript: "شبیه‌ساز به JavaScript نیاز دارد."
     lang_label: "زبان کادرها"
@@ -138,11 +245,12 @@ strings:
     term_help: "Tab برای کامل کردن، ↑ و ↓ برای دستورهای قبلی، help برای فهرست دستورها."
     paused: "شبیه‌ساز تا برگشتن به این زبانه متوقف است."
     store_note: "پیشرفت شبیه‌ساز در حساب شما ذخیره می‌شود (با یک نسخه در همین مرورگر) و از نشان‌ها و سطح‌های کتاب جداست."
-    gate_h: "ورود به شبیه‌ساز حادثه"
-    gate_p: "برای بازی وارد شوید. فرم ثبت‌نام ندارد: با یکی از حساب‌های زیر وارد می‌شوید و درجه، مدال‌ها و رکوردهایتان در حسابتان ذخیره می‌شود تا روی هر دستگاهی ادامه دهید."
+    store_note_guest: "به‌عنوان مهمان بازی می‌کنید: پیشرفت فقط در همین مرورگر می‌ماند و از نشان‌ها و سطح‌های کتاب جداست. با ورود، همین پیشرفت به حسابتان اضافه می‌شود."
+    gate_h: "ورود به حساب (اختیاری)"
+    gate_p: "برای بازی به حساب نیازی نیست و همه‌ی مرحله‌ها، مدال‌ها و درجه‌ها برای مهمان هم باز است. با ورود، پیشرفتی که در این مرورگر دارید به حسابتان اضافه می‌شود و روی هر دستگاهی ادامه می‌دهید، و اگر بخواهید در جدول امتیازها دیده می‌شوید. فرم ثبت‌نام ندارد."
     gate_checking: "در حال بررسی ورود…"
     gate_note: "فقط نشانی ایمیل و نام حساب شما و پیشرفت شبیه‌ساز نگه داشته می‌شود و به کسی داده نمی‌شود."
-    gate_away: "شبیه‌ساز حادثه با ورود کار می‌کند و ورود فقط روی drill.ceph-s3.ir در دسترس است."
+    gate_away: "ورود به حساب و جدول امتیازها فقط روی drill.ceph-s3.ir در دسترس است. اینجا به‌عنوان مهمان بازی می‌کنید و پیشرفتتان در همین مرورگر می‌ماند."
     gate_open: "باز کردن شبیه‌ساز در drill.ceph-s3.ir"
     signin_with: "ورود با {p}"
     privacy_link: "حریم خصوصی"
@@ -166,6 +274,51 @@ strings:
     delete_confirm: "حساب شبیه‌ساز، همه‌ی پیشرفت ذخیره‌شده و عضویت خبرنامه‌ای که از اینجا گرفته‌اید پاک شود؟ این کار برگشت ندارد."
     deleted_note: "داده‌های شما پاک شد."
     signed_out_note: "از حساب خارج شدید."
+    signin: "ورود"
+    guest_play: "ادامه به‌عنوان مهمان"
+    close: "بستن"
+    guest_note: "به‌عنوان مهمان بازی می‌کنید: همه‌چیز باز است و پیشرفت در همین مرورگر می‌ماند. هر وقت خواستید وارد شوید تا پیشرفت به حسابتان اضافه شود."
+    ach_h: "کارنامه"
+    ach_new: "دستاورد تازه"
+    board: "جدول امتیازها"
+    board_menu_on: "در جدول امتیازها: {n}"
+    board_menu_off: "در جدول امتیازها نیستید"
+    unofficial: "پروژه‌ای شخصی و غیررسمی است و به پروژه‌ی Ceph، بنیاد Ceph یا بنیاد لینوکس وابسته نیست و از سوی آن‌ها تأیید نشده است. Ceph نشان تجاری صاحب آن است و اینجا فقط برای اشاره به نرم‌افزار Ceph آمده است."
+    license: "مجوز CC BY-NC-SA 4.0"
+    board_title: "جدول امتیازهای شبیه‌ساز"
+    board_lead: "بازیکنانی که وارد شده‌اند و خودشان خواسته‌اند در این جدول دیده شوند. ترتیب: تعداد مرحله‌های حل‌شده، بعد جمع بهترین امتیازها (هر دستور اشتباه و هر راهنما امتیاز کم می‌کند)، بعد کسی که زودتر به آن رسیده است. عددها را سرور از پیشرفت ذخیره‌شده می‌شمارد، نه از مرورگر."
+    board_pos: "#"
+    board_name: "نام"
+    board_rank: "درجه"
+    board_solved: "حل‌شده"
+    board_score: "امتیاز"
+    board_medals: "مدال"
+    board_ach: "دستاورد"
+    board_loading: "در حال بارگذاری جدول…"
+    board_empty: "هنوز کسی در جدول نیست. اولین نفر باشید."
+    board_err: "جدول بارگذاری نشد. کمی بعد دوباره امتحان کنید."
+    board_total: "{n} بازیکن در جدول"
+    board_guest_h: "می‌خواهید در جدول باشید؟"
+    board_guest_p: "مهمان‌ها همه‌چیز را بازی می‌کنند و پیشرفتشان در مرورگر می‌ماند، ولی در جدول فقط بازیکنانی دیده می‌شوند که وارد شده‌اند و خودشان خواسته‌اند. با ورود، پیشرفت این مرورگر به حسابتان اضافه می‌شود."
+    board_join_h: "نمایش در جدول امتیازها"
+    board_join_p: "فقط نامی که اینجا انتخاب می‌کنید، درجه و عددهای همین جدول عمومی نشان داده می‌شوند. ایمیل شما هیچ‌جا نشان داده نمی‌شود و هر وقت بخواهید می‌توانید خودتان را از جدول بردارید."
+    board_name_label: "نام نمایشی"
+    board_name_help: "۳ تا ۲۴ نویسه: حروف فارسی یا انگلیسی، رقم، فاصله، - یا _."
+    board_join: "نمایش من در جدول"
+    board_rename: "ذخیره‌ی نام"
+    board_leave: "برداشتن من از جدول"
+    board_leave_confirm: "نام و عددهای شما از جدول امتیازها برداشته شود؟ پیشرفتتان دست نمی‌خورد."
+    board_you: "شما با نام {n} در جایگاه {p} هستید."
+    board_left: "از جدول برداشته شدید."
+    board_err_length: "نام باید ۳ تا ۲۴ نویسه باشد."
+    board_err_chars: "فقط حروف فارسی یا انگلیسی، رقم، فاصله، - و _ پذیرفته می‌شود."
+    board_err_reserved: "این نام رسمی به نظر می‌رسد و پذیرفته نمی‌شود. نام دیگری انتخاب کنید."
+    board_err_taken: "این نام را بازیکن دیگری انتخاب کرده است."
+    board_err_busy: "تغییرها زیاد بود؛ کمی بعد دوباره امتحان کنید."
+    board_err_net: "اتصال به سرور برقرار نشد. دوباره امتحان کنید."
+    board_away: "جدول امتیازها روی drill.ceph-s3.ir است."
+    board_open: "باز کردن جدول در drill.ceph-s3.ir"
+    board_to_drill: "بازگشت به شبیه‌ساز"
     sync_err: "این کار روی سرور انجام نشد. اتصال را بررسی کنید و دوباره امتحان کنید."
     sync_err_nl: "تغییر خبرنامه ذخیره نشد. دوباره امتحان کنید."
     back: "بازگشت به کتاب"
@@ -228,7 +381,7 @@ strings:
     prac_locked: "با حل سناریوی {n} ({t}) باز می‌شود"
     prac_locked_later: "پس از حل یک سناریوی بعدی باز می‌شود."
   en:
-    title: "Ceph incident drill"
+    title: "Incident drill for Ceph"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
     noscript: "The drill needs JavaScript."
     lang_label: "Box language"
@@ -287,11 +440,12 @@ strings:
     term_help: "Tab completes, Up and Down recall earlier commands, help lists the commands."
     paused: "The drill is paused until you come back to this tab."
     store_note: "Drill progress is saved to your account (with a copy in this browser) and is separate from the book's badges and levels."
-    gate_h: "Sign in to the incident drill"
-    gate_p: "Sign in to play. There is no sign-up form: sign in with one of the accounts below, and your rank, medals and records are saved to your account so you can continue on any device."
+    store_note_guest: "You are playing as a guest: progress stays only in this browser and is separate from the book's badges and levels. Signing in adds it to your account."
+    gate_h: "Sign in (optional)"
+    gate_p: "You do not need an account to play: every level, medal and rank is open to guests. Signing in adds the progress you have in this browser to your account, lets you continue on any device and, if you want, puts you on the scoreboard. There is no sign-up form."
     gate_checking: "Checking sign-in…"
     gate_note: "Only your account's email address and name and your drill progress are kept, and they are shared with no one."
-    gate_away: "The incident drill needs sign-in, which works only on drill.ceph-s3.ir."
+    gate_away: "Sign-in and the scoreboard work only on drill.ceph-s3.ir. Here you play as a guest and your progress stays in this browser."
     gate_open: "Open the drill on drill.ceph-s3.ir"
     signin_with: "Continue with {p}"
     privacy_link: "Privacy"
@@ -315,6 +469,51 @@ strings:
     delete_confirm: "Delete your drill account, all saved progress and any newsletter subscription made here? This cannot be undone."
     deleted_note: "Your data has been deleted."
     signed_out_note: "You have signed out."
+    signin: "Sign in"
+    guest_play: "Continue as a guest"
+    close: "Close"
+    guest_note: "You are playing as a guest: everything is open and your progress stays in this browser. Sign in whenever you like to add it to an account."
+    ach_h: "Service record"
+    ach_new: "New achievement"
+    board: "Scoreboard"
+    board_menu_on: "On the scoreboard: {n}"
+    board_menu_off: "Not on the scoreboard"
+    unofficial: "A personal, unofficial project, not affiliated with or endorsed by the Ceph project, the Ceph Foundation or the Linux Foundation. Ceph is a trademark of its owner and is used here only to refer to the Ceph software."
+    license: "CC BY-NC-SA 4.0 licence"
+    board_title: "Drill scoreboard"
+    board_lead: "Signed-in players who chose to appear here. Order: levels solved, then the total of best scores (every wrong command and hint costs points), then who got there first. The server counts the numbers from saved progress, not from the browser."
+    board_pos: "#"
+    board_name: "Name"
+    board_rank: "Rank"
+    board_solved: "Solved"
+    board_score: "Score"
+    board_medals: "Medals"
+    board_ach: "Achievements"
+    board_loading: "Loading the scoreboard…"
+    board_empty: "Nobody is on the scoreboard yet. Be the first."
+    board_err: "The scoreboard did not load. Please try again in a while."
+    board_total: "{n} players on the scoreboard"
+    board_guest_h: "Want to be on the scoreboard?"
+    board_guest_p: "Guests play everything and keep their progress in the browser, but only signed-in players who choose to appear are listed. Signing in adds this browser's progress to your account."
+    board_join_h: "Appear on the scoreboard"
+    board_join_p: "Only the name you choose here, your rank and the numbers in this table are shown publicly. Your email is never shown, and you can remove yourself at any time."
+    board_name_label: "Display name"
+    board_name_help: "3 to 24 characters: English or Persian letters, digits, spaces, - or _."
+    board_join: "Show me on the scoreboard"
+    board_rename: "Save name"
+    board_leave: "Remove me from the scoreboard"
+    board_leave_confirm: "Remove your name and numbers from the scoreboard? Your progress is not touched."
+    board_you: "You are number {p} as {n}."
+    board_left: "You have been removed from the scoreboard."
+    board_err_length: "The name needs 3 to 24 characters."
+    board_err_chars: "Only English or Persian letters, digits, spaces, - and _ are allowed."
+    board_err_reserved: "That name looks official and is not accepted. Please pick another."
+    board_err_taken: "Another player already uses that name."
+    board_err_busy: "Too many changes; try again in a while."
+    board_err_net: "Could not reach the server. Please try again."
+    board_away: "The scoreboard lives on drill.ceph-s3.ir."
+    board_open: "Open the scoreboard on drill.ceph-s3.ir"
+    board_to_drill: "Back to the drill"
     sync_err: "The server did not take this change. Check your connection and try again."
     sync_err_nl: "The newsletter change was not saved. Please try again."
     back: "Back to the book"

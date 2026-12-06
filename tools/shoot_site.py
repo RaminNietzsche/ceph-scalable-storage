@@ -336,9 +336,11 @@ def paths_section(browser):
             ctx.close()
 
 
-# The drill needs sign-in; over file:// it takes the local test flag instead of the drill Worker (DrillCore.authMode:
+# Sign-in is optional in the drill; over file:// it takes the local test flag instead of the drill Worker (DrillCore.authMode:
 # only on file:// or localhost, never on a real host). Every drill context starts signed in as a test player
-# unless a test sets the flag itself; drill_auth() covers the gate and the account menu.
+# unless a test sets the flag itself; drill_auth() covers guests, the sign-in dialog, the account menu and the scoreboard.
+import yaml  # noqa: E402
+DRILL_DATA = yaml.safe_load(open(os.path.join(ROOT, 'templates', 'site', 'drill.yaml'), encoding='utf-8'))
 DRILL_TEST_USER = {'id': 1, 'email': 'player@example.com', 'name': 'Test player', 'providers': ['github'], 'newsletter': False, 'asked': True}
 DRILL_SIGNED_IN = ("try { if (!localStorage.getItem('ceph-drill-test-auth')) localStorage.setItem('ceph-drill-test-auth', "
                    + repr(json.dumps({'providers': ['github'], 'user': DRILL_TEST_USER})) + "); } catch (e) {}")
@@ -472,10 +474,12 @@ def drill_section(browser):
 
 
 def drill_auth(browser):
-    """Sign-in is required: the gate (GitHub only, then with Google once it is enabled), an error sent back by the
-    sign-in, the first-sign-in card with the unticked newsletter box and progress from before sign-in merged, the
-    account menu (newsletter toggle, sign out, delete my data) and the page away from the drill host. Uses the local
-    test flag (file:// only), so no request leaves the page."""
+    """Sign-in is optional: a guest plays at once (no gate, the briefing and a guest note, the service record on the
+    medals tab), the sign-in dialog opens from the header and closes again (GitHub only, then with Google once it is
+    enabled; it opens by itself only for an error sent back by the sign-in), the first-sign-in card with the unticked
+    newsletter box and the guest's progress merged, the account menu (newsletter toggle, scoreboard, sign out, delete
+    my data), the page away from the drill host, and the scoreboard page (guest prompt, join, rename, leave, away).
+    Uses the local test flag (file:// only), so no request leaves the page."""
     flag = 'ceph-drill-test-auth'
     for lang, w, h, tag in (('fa', 1440, 900, 'desktop'), ('en', 1440, 900, 'desktop'), ('fa', 390, 844, 'mobile'), ('en', 390, 844, 'mobile')):
         where = f'drill auth {lang} {tag}'
@@ -499,32 +503,62 @@ def drill_auth(browser):
                 problems.append(f'[{where}] {what}: the page overflows a {w} px screen')
 
         page.goto(url(lang, 'drill'))
-        # progress from before sign-in: scenario 1 solved with two medals
+        # a guest who solved scenario 1 with two medals: plays at once, no gate
         seed = {'v': 1, 'rank': 0, 'lv': {'1': {'plays': 1, 'solves': 1, 'best': 88, 'bestTime': 240, 'medals': ['nohint', 'clean']}}, 'lang': lang, 'last': None}
         drill_load(page, lang, seed, lambda: setflag({'providers': ['github'], 'user': None}))
         gate = page.locator('#dr-gate')
-        if not gate.is_visible() or not page.locator('.dr-prov-github').is_visible():
-            problems.append(f'[{where}] no sign-in gate with a GitHub button')
+        if gate.is_visible() or not page.locator('#dr-start').is_visible() or page.evaluate('document.querySelector(".dr-wrap").inert'):
+            problems.append(f'[{where}] a guest does not get the briefing at once (gate shown or drill inert)')
+        if not page.locator('.dr-guest').is_visible() or not page.locator('#dr-signin').is_visible() or page.locator('#dr-acct-w').is_visible():
+            problems.append(f'[{where}] no guest note or sign-in button in the header for a guest')
+        overflow('guest briefing')
+        snap('auth-0-guest')
+        page.click('#dr-start')
+        page.locator('#dr-t-med').click()
+        if not page.locator('#dr-ach li.on[data-ach="first"]').count() or page.locator('#dr-ach li.on').count() != 1:
+            problems.append(f'[{where}] the service record does not show First response (and only it) for a guest with one solve')
+        if not page.locator('#dr-ach li').count() == len(DRILL_DATA['achievements']):
+            problems.append(f'[{where}] the service record does not list every achievement')
+        if tag == 'desktop':
+            page.locator('#dr-ach').scroll_into_view_if_needed()
+            snap('auth-0b-service-record')
+        page.locator('#dr-t-rank').click()
+        if page.locator('#dr-board-a').get_attribute('href') != 'scoreboard.html' or 'CC BY-NC-SA 4.0' not in page.locator('#dr-legal').inner_text():
+            problems.append(f'[{where}] the rank tab lacks the scoreboard link or the licence / unofficial note')
+        page.locator('#dr-t-inc').click()
+        # the sign-in dialog from the header: GitHub only, a guest button, closes with Esc
+        page.click('#dr-signin')
+        if not gate.is_visible() or not page.locator('.dr-prov-github').is_visible() or not page.locator('#dr-gate-guest').is_visible():
+            problems.append(f'[{where}] the sign-in dialog lacks GitHub or the guest button')
             ctx.close()
             continue
         if page.locator('.dr-prov-google').count():
             problems.append(f'[{where}] Google is offered while it is not enabled')
         if not page.evaluate('document.querySelector(".dr-wrap").inert'):
-            problems.append(f'[{where}] the drill behind the gate is not inert')
+            problems.append(f'[{where}] the drill behind the dialog is not inert')
         href = page.locator('.dr-gate-note a').get_attribute('href')
         if href != 'privacy.html#drill' or not os.path.exists(os.path.join(SITE, lang, 'privacy.html')):
-            problems.append(f'[{where}] the gate does not link to the privacy page: {href}')
-        overflow('sign-in gate')
+            problems.append(f'[{where}] the dialog does not link to the privacy page: {href}')
+        overflow('sign-in dialog')
         snap('auth-1-gate')
+        page.keyboard.press('Escape')
+        if gate.is_visible():
+            problems.append(f'[{where}] Esc did not close the sign-in dialog')
         if tag == 'desktop':
             setflag({'providers': ['github', 'google'], 'user': None})
             page.goto(url(lang, 'drill') + '?auth_error=email')
-            if page.locator('.dr-prov').count() != 2 or not page.locator('.dr-gate-err').is_visible():
-                problems.append(f'[{where}] gate with Google and an error: {page.locator(".dr-prov").count()} buttons')
+            if not gate.is_visible() or page.locator('.dr-prov').count() != 2 or not page.locator('.dr-gate-err').is_visible():
+                problems.append(f'[{where}] an error from the sign-in: {page.locator(".dr-prov").count()} buttons, dialog {gate.is_visible()}')
             snap('auth-1b-gate-google-error')
+            page.click('#dr-gate-guest')
+            if gate.is_visible():
+                problems.append(f'[{where}] Continue as a guest did not close the dialog')
             setflag({'providers': ['github'], 'user': None})
             page.goto(url(lang, 'drill'))
-        # sign in: the first-sign-in card, newsletter box unticked, progress merged
+        # sign in: the first-sign-in card, newsletter box unticked, the guest's progress merged (from a fresh page:
+        # a run in progress is left alone by the sign-in sync, so the briefing would not come back by itself)
+        page.goto(url(lang, 'drill'))
+        page.click('#dr-signin')
         page.click('.dr-prov-github')
         if not page.locator('#dr-nl').is_visible() or page.locator('#dr-nl').is_checked():
             problems.append(f'[{where}] the newsletter box is missing or ticked on first sign-in')
@@ -533,16 +567,16 @@ def drill_auth(browser):
         overflow('first sign-in')
         snap('auth-2-welcome')
         page.click('#dr-welcome-go')
-        if gate.is_visible() or not page.locator('#dr-start').is_visible():
-            problems.append(f'[{where}] the briefing is not shown after sign-in')
+        if gate.is_visible() or not page.locator('#dr-start').is_visible() or page.locator('.dr-guest').count():
+            problems.append(f'[{where}] the briefing (without the guest note) is not shown after sign-in')
         saved = json.loads(page.evaluate('localStorage.getItem("ceph-drill")'))
         if saved.get('uid') != 1 or saved['lv'].get('1', {}).get('best') != 88:
             problems.append(f'[{where}] progress from before sign-in was not kept: {saved}')
         # the account menu
         page.click('#dr-acct')
         menu = page.locator('#dr-menu')
-        if not menu.is_visible() or 'player@example.com' not in menu.inner_text():
-            problems.append(f'[{where}] the account menu does not show the account')
+        if not menu.is_visible() or 'player@example.com' not in menu.inner_text() or not menu.locator('a[href="scoreboard.html"]').count():
+            problems.append(f'[{where}] the account menu does not show the account or the scoreboard link')
         page.click('#dr-nl-t')
         if not json.loads(page.evaluate(f'localStorage.getItem("{flag}")'))['user']['newsletter']:
             problems.append(f'[{where}] the newsletter toggle did not turn it on')
@@ -551,37 +585,75 @@ def drill_auth(browser):
         page.keyboard.press('Escape')
         if menu.is_visible():
             problems.append(f'[{where}] Esc did not close the account menu')
-        # sign out: back to the gate, the progress copy in this browser is gone
+        # sign out: a notice, then a fresh guest; the progress copy in this browser is gone
         page.click('#dr-acct')
         page.click('#dr-signout')
         if not gate.is_visible() or not page.locator('.dr-gate-ok').is_visible():
-            problems.append(f'[{where}] no gate after sign-out')
+            problems.append(f'[{where}] no notice after sign-out')
         if json.loads(page.evaluate('localStorage.getItem("ceph-drill")')).get('lv'):
             problems.append(f'[{where}] progress stayed in the browser after sign-out')
         if tag == 'desktop':
             snap('auth-4-signed-out')
+        page.click('#dr-gate-guest')
+        if gate.is_visible() or not page.locator('#dr-signin').is_visible():
+            problems.append(f'[{where}] after sign-out the guest cannot go on playing')
         # delete my data (confirm accepted)
+        page.click('#dr-signin')
         page.click('.dr-prov-github')
         page.click('#dr-welcome-go')
         page.click('#dr-acct')
         page.click('#dr-delete')
         if not gate.is_visible() or 'player' in (json.loads(page.evaluate(f'localStorage.getItem("{flag}")')).get('user') or {}).get('email', ''):
             problems.append(f'[{where}] delete my data did not sign out')
-        # away from the drill host (no test flag): a link to drill.ceph-s3.ir
+        # away from the drill host (no test flag): a guest plays; the dialog points to drill.ceph-s3.ir
         setflag(None)
         page.goto(url(lang, 'drill'))
+        if gate.is_visible() or not page.locator('#dr-start').is_visible():
+            problems.append(f'[{where}] away from the drill host a guest cannot play')
+        page.click('#dr-signin')
         go = page.locator('#dr-gate-go')
         if not go.is_visible() or go.get_attribute('href') != f'https://drill.ceph-s3.ir/{lang}/drill.html':
-            problems.append(f'[{where}] away from the drill host the gate does not point to it')
+            problems.append(f'[{where}] away from the drill host the dialog does not point to it')
         if tag == 'desktop':
             snap('auth-5-away')
         # the privacy page itself
         page.goto(url(lang, 'privacy'))
-        if not page.locator('h2#drill').count() or not page.locator('h2#newsletter').count() or not page.locator('h2#delete').count():
-            problems.append(f'[{where}] the privacy page lacks the drill, newsletter or delete section')
+        if not all(page.locator(f'h2#{x}').count() for x in ('drill', 'scoreboard', 'newsletter', 'delete')):
+            problems.append(f'[{where}] the privacy page lacks the drill, scoreboard, newsletter or delete section')
+        if 'CC BY-NC-SA 4.0' not in page.locator('.site-foot').inner_text() or not page.locator('.site-foot .unofficial').count():
+            problems.append(f'[{where}] the footer lacks the licence or the unofficial-project note')
         if tag == 'desktop':
             page.locator('h2#drill').scroll_into_view_if_needed()
             snap('auth-6-privacy')
+        # the scoreboard page: away (a link), then the local test copy: guest prompt, sign in, join, leave
+        page.goto(url(lang, 'scoreboard'))
+        if page.locator('#bd-go').get_attribute('href') != f'https://drill.ceph-s3.ir/{lang}/scoreboard.html':
+            problems.append(f'[{where}] away from the drill host the scoreboard does not point to it')
+        board = [{'uid': 7, 'name': 'Night Owl', 'solved': 42, 'rank': 7, 'score': 33120, 'medals': 180, 'achievements': 9},
+                 {'uid': 8, 'name': 'شیفت شب', 'solved': 30, 'rank': 5, 'score': 25010, 'medals': 120, 'achievements': 6}]
+        setflag({'providers': ['github'], 'user': None, 'board': board})
+        page.goto(url(lang, 'scoreboard'))
+        page.wait_for_selector('.bd-table')
+        if page.locator('.bd-table tbody tr').count() != 2 or not page.locator('#bd-guest .bd-prov').count():
+            problems.append(f'[{where}] scoreboard: no table of two or no sign-in prompt for a guest')
+        overflow('scoreboard (guest)')
+        snap('board-1-guest')
+        page.click('#bd-guest .bd-prov')
+        page.wait_for_selector('#bd-form')
+        if page.locator('#bd-name').input_value() != 'Test player':
+            problems.append(f'[{where}] scoreboard: the name is not suggested from the account')
+        page.fill('#bd-name', 'Ramin N')
+        page.click('#bd-join')
+        page.wait_for_selector('#bd-leave')
+        if page.locator('.bd-table tr.me').count() != 1 or 'Ramin N' not in page.locator('.bd-table tr.me').inner_text():
+            problems.append(f'[{where}] scoreboard: the own row is not marked after joining')
+        overflow('scoreboard (joined)')
+        snap('board-2-joined')
+        page.click('#bd-leave')
+        page.wait_for_selector('#bd-join-p')
+        if page.locator('.bd-table tr.me').count() or not page.locator('.bd-ok').is_visible():
+            problems.append(f'[{where}] scoreboard: leaving did not remove the row')
+        setflag(None)
         ctx.close()
 
 

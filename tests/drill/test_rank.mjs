@@ -2,7 +2,8 @@
 /*
  * The rank in the drill's header (DrillCore.rankStatus; `make check-sims`): a rank is earned when every scenario of it
  * and of every rank below is solved, and the header shows the progress toward the next rank. Run on the real
- * levels of templates/site/drill.yaml (6 per rank, 8 in the last).
+ * levels of templates/site/drill.yaml (6 per rank, 8 in the last). Also the achievements of the service record
+ * (DrillCore.career with infra/drill-lab/drill-meta.js): when each one is awarded as progress grows.
  */
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
@@ -30,6 +31,31 @@ eq(st(upto(128)), { earned: 21, next: 22, done: 0, total: 2 }, '1-128 solved: ra
 eq(st(upto(data.levels.length)), { earned: 22, next: 0, done: 0, total: 0 }, 'everything solved: rank 22 (incident commander), no next rank');
 eq([data.ranks[0].fa, data.ranks[1].fa, data.ranks[1].en], ['سرباز', 'سرباز دوم', data.ranks[1].en], 'rank names');
 eq([data.fa.includes('{a}') && data.fa.includes('{b}') && data.fa.includes('{r}'), data.en.includes('{a}') && data.en.includes('{r}')], [true, true], 'rank_next has {a}, {b}, {r} in fa and en');
+
+// ---- achievements: awarded as a player's progress grows (the result card shows the ones a solve adds)
+{
+  const M = (await import(path.join(root, 'infra', 'drill-lab', 'drill-meta.js'))).META;
+  const on = (lv) => Core.career(M, lv).ach.filter((a) => a.on).map((a) => a.id);
+  const rec = (medals, solves = 1) => ({ plays: solves, solves, best: 800, bestTime: 90, medals });
+  const lv = {};
+  eq(on(lv), [], 'nothing solved: no achievement');
+  lv[1] = rec(['clean']);
+  eq(on(lv), ['first'], 'first solve: First response');
+  for (let i = 2; i <= 10; i++) lv[i] = rec(['clean', 'nohint', 'half', 'rootcause', 'reader']);
+  eq(on(lv), ['first', 'regular', 'steady'], '10 solved with clean on all, nohint on 9: regular + steady, not unaided yet');
+  lv[11] = rec(['nohint', 'half', 'rootcause', 'reader']);
+  eq(on(lv).includes('unaided') && on(lv).includes('swift') && on(lv).includes('detective') && on(lv).includes('bookworm'), true, '11 solved: unaided, fast, detective, bookworm');
+  lv[12] = rec(['streak', 'perfect', 'record'], 3);
+  eq([on(lv).includes('variants'), on(lv).includes('fullset')], [true, false], 'a level solved 3 times: every variant; not all 10 medals yet');
+  lv[12].medals = M.medals.slice();
+  eq(on(lv).includes('fullset'), true, 'all 10 medals of one level: full set');
+  const upto = (n) => { const o = {}; for (let i = 1; i <= n; i++) o[i] = rec([]); return o; };
+  eq([on(upto(29)).includes('chevrons'), on(upto(30)).includes('chevrons')], [false, true], 'rank 5 (Sergeant) after 30 levels');
+  eq([on(upto(59)).includes('commission'), on(upto(60)).includes('commission'), on(upto(84)).includes('fieldofficer'), on(upto(102)).includes('generalstar')], [false, true, true, true], 'rank milestones 10, 14, 17');
+  eq([on(upto(data.levels.length - 1)).includes('allclear'), on(upto(data.levels.length)).includes('allclear')], [false, true], 'All clear needs every level');
+  const lv2 = { ...lv }; delete lv2[5];
+  eq(Core.career(M, lv2).solved, 4, 'a gap stops the count (levels open one after another)');
+}
 
 if (fail) console.error(fails.map((f) => '  FAIL ' + f).join('\n'));
 console.log(`test_rank: ${pass} passed, ${fail} failed`);

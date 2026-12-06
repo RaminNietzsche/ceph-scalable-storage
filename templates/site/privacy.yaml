@@ -1,5 +1,5 @@
 # The privacy page of the web edition (LANG/privacy.html), built by tools/build_site.py.
-# Section ids are anchors: the incident drill links to #drill, #newsletter and #delete.
+# Section ids are anchors: the incident drill links to #drill, #newsletter and #delete, the scoreboard to #scoreboard.
 # Keep fa and en in step (same section ids, same number of paragraphs).
 fa:
   title: "حریم خصوصی"
@@ -14,19 +14,25 @@ fa:
     - id: drill
       h: "شبیه‌ساز حادثه و ورود"
       p:
-        - "شبیه‌ساز حادثه (drill.ceph-s3.ir) فقط با ورود کار می‌کند تا درجه، مدال‌ها و رکوردهایتان روی هر دستگاهی بماند. فرم ثبت‌نام ندارد: با حساب GitHub (و بعداً Google) وارد می‌شوید."
+        - "شبیه‌ساز حادثه (drill.ceph-s3.ir) بدون ورود هم کامل کار می‌کند: مهمان همه‌ی مرحله‌ها را بازی می‌کند و درجه، مدال‌ها، دستاوردها و رکوردهایش فقط در localStorage همین مرورگر می‌ماند و به سروری فرستاده نمی‌شود. ورود اختیاری است، فرم ثبت‌نام ندارد و با حساب GitHub (و بعداً Google) انجام می‌شود؛ با ورود، پیشرفت این مرورگر به حسابتان اضافه می‌شود تا روی هر دستگاهی ادامه دهید."
         - "از حساب شما فقط شناسه‌ی حساب نزد آن سرویس، نشانی ایمیل تأییدشده و نام نمایشی را می‌گیریم و نگه می‌داریم. دسترسی دیگری به حسابتان (مخزن‌ها، نامه‌ها، فایل‌ها) نمی‌خواهیم و توکن دسترسی را ذخیره نمی‌کنیم. ورود فقط با ایمیل تأییدشده پذیرفته می‌شود و اگر با دو سرویس و یک ایمیل وارد شوید، هر دو به یک حساب وصل می‌شوند."
-        - "پیشرفت شبیه‌ساز (درجه، مدال‌ها، امتیاز و زمان بهترین حل هر سناریو و زبان انتخابی) در پایگاه داده‌ی Cloudflare D1 ذخیره می‌شود و یک نسخه هم در localStorage همین مرورگر می‌ماند. دستورهایی که در ترمینال شبیه‌ساز می‌نویسید به سرور فرستاده نمی‌شوند."
+        - "برای کسی که وارد شده، پیشرفت شبیه‌ساز (درجه، مدال‌ها، امتیاز و زمان بهترین حل هر سناریو و زبان انتخابی) در پایگاه داده‌ی Cloudflare D1 ذخیره می‌شود و یک نسخه هم در localStorage همین مرورگر می‌ماند. دستورهایی که در ترمینال شبیه‌ساز می‌نویسید به سرور فرستاده نمی‌شوند."
         - "شبیه‌ساز یک کوکی ورود (__Host-drill_sid) به مدت ۳۰ روز می‌گذارد و هنگام ورود یک کوکی ده‌دقیقه‌ای دیگر برای امنیت همان ورود. سرور فقط چکیده‌ی کوکی ورود را نگه می‌دارد. کوکی تبلیغاتی یا ردیاب در کار نیست."
     - id: newsletter
       h: "خبرنامه"
       p:
         - "عضویت در خبرنامه اختیاری است. در اولین ورود به شبیه‌ساز یک گزینه‌ی تیک‌نخورده می‌بینید و بعد از آن هم از منوی حساب می‌توانید آن را روشن یا خاموش کنید. فرم خبرنامه‌ی صفحه‌ی اول کتاب هم به همین فهرست می‌رود."
         - "اگر از شبیه‌ساز عضو شوید، چون ایمیل شما را سرویس ورود تأیید کرده است، نامه‌ی تأیید جداگانه‌ای فرستاده نمی‌شود؛ زمان رضایت و نسخه‌ی متن آن ثبت می‌شود. از این ایمیل فقط برای خبر انتشار نسخه‌های تازه‌ی کتاب استفاده می‌شود، به کسی داده نمی‌شود و هر نامه پیوند لغو عضویت دارد."
+    - id: scoreboard
+      h: "جدول امتیازها"
+      p:
+        - "جدول امتیازها (scoreboard.html روی drill.ceph-s3.ir) عمومی است ولی فقط کسانی را نشان می‌دهد که وارد شده‌اند و خودشان خواسته‌اند در آن باشند. مهمان‌ها در جدول نیستند و هیچ‌کس بدون انتخاب خودش در آن نمی‌آید."
+        - "برای هر کسی که در جدول است فقط نام نمایشی‌ای که خودش انتخاب کرده، درجه، تعداد مرحله‌های حل‌شده، جمع بهترین امتیازها، تعداد مدال‌ها و دستاوردها نشان داده می‌شود. ایمیل، شناسه‌ی حساب GitHub یا Google و نام حساب هیچ‌جا نشان داده نمی‌شوند. سرور این عددها را از پیشرفت ذخیره‌شده می‌شمارد و زمان آخرین بار که تعداد مرحله‌های حل‌شده بیشتر شد را برای ترتیب جدول نگه می‌دارد."
+        - "هر وقت بخواهید با «برداشتن من از جدول» در همان صفحه، ردیف شما فوراً پاک می‌شود و پیشرفتتان دست نمی‌خورد. پاک کردن داده‌های حساب هم ردیف جدول را پاک می‌کند."
     - id: delete
       h: "خروج و پاک کردن داده‌ها"
       p:
-        - "از منوی حساب در بالای شبیه‌ساز می‌توانید خارج شوید یا «پاک کردن داده‌های من» را بزنید. پاک کردن، حساب شبیه‌ساز، اتصال به GitHub یا Google، همه‌ی ورودهای باز و پیشرفت ذخیره‌شده را فوراً پاک می‌کند، و اگر از شبیه‌ساز عضو خبرنامه شده باشید، آن عضویت را هم."
+        - "از منوی حساب در بالای شبیه‌ساز می‌توانید خارج شوید یا «پاک کردن داده‌های من» را بزنید. پاک کردن، حساب شبیه‌ساز، اتصال به GitHub یا Google، همه‌ی ورودهای باز، پیشرفت ذخیره‌شده و ردیف جدول امتیازها را فوراً پاک می‌کند، و اگر از شبیه‌ساز عضو خبرنامه شده باشید، آن عضویت را هم."
         - "عضویتی که با فرم صفحه‌ی اول کتاب گرفته‌اید جداست و با پیوند لغو عضویت در هر نامه پاک می‌شود. پیشرفت کتاب در مرورگر شما با پاک کردن داده‌های سایت در مرورگر از بین می‌رود."
     - id: services
       h: "سرویس‌هایی که به کار می‌روند"
@@ -46,19 +52,25 @@ en:
     - id: drill
       h: "The incident drill and sign-in"
       p:
-        - "The incident drill (drill.ceph-s3.ir) needs sign-in, so that your rank, medals and records follow you to any device. There is no sign-up form: you sign in with your GitHub account (Google is coming later)."
+        - "The incident drill (drill.ceph-s3.ir) works fully without signing in: a guest plays every level, and their rank, medals, achievements and records stay only in this browser's localStorage and are never sent to a server. Signing in is optional and has no sign-up form; you use your GitHub account (Google is coming later), and the progress in this browser is added to your account so you can continue on any device."
         - "From your account we receive and keep only your account id with that service, your verified email address and your display name. We ask for no other access to your account (repositories, mail, files) and we do not store the access token. Sign-in needs a verified email address; signing in with two services that share the same email links them to one account."
-        - "Drill progress (rank, medals, the best score and time of each scenario, and your language) is stored in a Cloudflare D1 database, with a copy in this browser's localStorage. The commands you type in the drill's terminal are not sent to the server."
+        - "When you are signed in, drill progress (rank, medals, the best score and time of each scenario, and your language) is stored in a Cloudflare D1 database, with a copy in this browser's localStorage. The commands you type in the drill's terminal are not sent to the server."
         - "The drill sets one sign-in cookie (__Host-drill_sid) for 30 days, plus a 10-minute cookie that secures the sign-in itself. The server keeps only a hash of the sign-in cookie. There are no advertising or tracking cookies."
     - id: newsletter
       h: "Newsletter"
       p:
         - "The newsletter is optional. On your first sign-in to the drill you see an unticked box, and you can turn it on or off later in the account menu. The newsletter form on the book's home page uses the same list."
         - "If you join from the drill, no separate confirmation email is sent, because the sign-in service has already verified your address; the time of your consent and the version of its text are recorded. The address is used only to announce new editions of the book, is never shared, and every email has an unsubscribe link."
+    - id: scoreboard
+      h: "Scoreboard"
+      p:
+        - "The scoreboard (scoreboard.html on drill.ceph-s3.ir) is public, but it lists only signed-in players who chose to appear on it. Guests are never listed, and nobody is added without choosing it."
+        - "For each listed player it shows only the display name they picked, their rank, the number of levels solved, the total of their best scores, and their medal and achievement counts. Email addresses, GitHub or Google account ids and account names are never shown. The server counts these numbers from the saved progress and keeps the time the solved count last went up, to order the table."
+        - "Choose \"Remove me from the scoreboard\" on that page at any time and your row is deleted at once; your progress is not touched. Deleting your account data removes the row as well."
     - id: delete
       h: "Signing out and deleting your data"
       p:
-        - "The account menu at the top of the drill lets you sign out or choose \"Delete my data\". Deleting removes your drill account, its GitHub or Google links, every open session and your saved progress at once, and a newsletter subscription made from the drill as well."
+        - "The account menu at the top of the drill lets you sign out or choose \"Delete my data\". Deleting removes your drill account, its GitHub or Google links, every open session, your saved progress and your scoreboard row at once, and a newsletter subscription made from the drill as well."
         - "A subscription made with the form on the book's home page is separate and ends with the unsubscribe link in any email. Reading progress in your browser goes away when you clear this site's data in the browser."
     - id: services
       h: "Services used"

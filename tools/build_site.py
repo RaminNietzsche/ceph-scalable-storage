@@ -971,7 +971,7 @@ open(os.path.join(ASSETS, 'fonts', 'README.txt'), 'w', encoding='utf-8').write(
     'Vazirmatn (github.com/rastikerdar/vazirmatn), Inter (github.com/rsms/inter) and JetBrains Mono\n'
     '(github.com/JetBrains/JetBrainsMono) are subset copies licensed under the SIL Open Font License 1.1\n'
     '(openfontlicense.org). They are not covered by the book\'s CC BY-NC-SA 4.0 licence.\n')
-for f in ('site.css', 'site.js', 'game.js', 'ask.js', 'paths.js', 'cliref.js', 'drill.js', 'drill.css'):
+for f in ('site.css', 'site.js', 'game.js', 'ask.js', 'paths.js', 'cliref.js', 'drill.js', 'drill.css', 'board.js'):
     shutil.copy2(os.path.join(TPL, f), os.path.join(ASSETS, f))
 import render_badges  # noqa: E402  badge art: references/badges.yaml -> assets/badges.js (templates/site/badges.js renders it)
 render_badges.write_asset(ASSETS)
@@ -1406,6 +1406,10 @@ def write_page_og(slug, title_text):
     return page_og_url(slug)
 
 
+# the footer line: author, the exact licence (with its link) and the note that this is a personal, unofficial project
+LIC_HTML = ('© 2026 Ramin Najarbashi · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="license noopener">CC BY-NC-SA 4.0</a>'
+            f'<br><small class="unofficial">{esc(S["unofficial"])}</small>')
+
 def emit(cur, main_html, title_text, desc=None, ld=None, og_img=None):
     side, inline = page_toc(cur)
     i = order.index(cur) if not isinstance(cur, AppPage) else -1
@@ -1417,7 +1421,7 @@ def emit(cur, main_html, title_text, desc=None, ld=None, og_img=None):
     slug = cur.slug if cur else 'index'
     has_sims = bool(getattr(cur, 'sims', None))
     head_extra = '<link rel="stylesheet" href="../assets/sims.css">' if has_sims or cur is None or slug == 'lab' else ''
-    if slug == 'drill':
+    if slug in ('drill', 'scoreboard'):
         head_extra += '<link rel="stylesheet" href="../assets/drill.css">'
     if 'class="katex"' in main_html:
         head_extra += '<link rel="stylesheet" href="../assets/katex/katex.min.css">'
@@ -1427,6 +1431,8 @@ def emit(cur, main_html, title_text, desc=None, ld=None, og_img=None):
         scripts_extra += '\n<script src="cli-ref-data.js" defer></script>\n<script src="../assets/cliref.js" defer></script>'
     if slug == 'drill':
         scripts_extra += '\n<script src="drill-data.js" defer></script>\n<script src="../assets/drill.js" defer></script>'
+    if slug == 'scoreboard':
+        scripts_extra += '\n<script src="board-data.js" defer></script>\n<script src="../assets/board.js" defer></script>'
     for _n in dict.fromkeys(n for n in (getattr(cur, 'sims', None) or []) if n in SIM_LAZY):
         scripts_extra += f'\n<script src="sim-data-{_n}.js" defer></script>\n<script src="../assets/lab-{_n}.js" defer></script>'
     if cur is None:
@@ -1460,7 +1466,7 @@ def emit(cur, main_html, title_text, desc=None, ld=None, og_img=None):
         toc_inline=inline, main=main_html, pager=pager(cur), toc=side,
         has_toc='has-toc' if side else 'no-toc', kind=cur.kind if cur else 'home', extras=EXTRAS,
         search_title=esc(S['search']), search_placeholder=esc(S['search_placeholder']), close=esc(S['close']),
-        search_hint=esc(S['search_hint']), lic=esc('© 2026 Ramin Najarbashi · CC BY-NC-SA 4.0'), privacy=PRIVACY, version=esc(META['version_display']),
+        search_hint=esc(S['search_hint']), lic=LIC_HTML, privacy=PRIVACY, version=esc(META['version_display']),
         date=esc(META['date_display']))
     open(os.path.join(LOUT, f'{slug}.html'), 'w', encoding='utf-8').write(seo.fingerprint(doc, ASSETS))
     EMITTED.append(slug)
@@ -1885,8 +1891,25 @@ def drill_data():
         sys.exit('build_site: drill.yaml practice entries need fa and en, each with n and d')
     if not (isinstance(d.get('auth'), dict) and d['auth'].get('hosts')):
         sys.exit('build_site: drill.yaml needs auth.hosts (where sign-in works)')
-    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'strings': d['strings'], 'levels': d['levels'], 'practice': d.get('practice', {}),
-               'auth': {'hosts': d['auth']['hosts']}}
+    aids = [a.get('id') for a in d.get('achievements', [])]
+    if not aids or len(set(aids)) != len(aids):
+        sys.exit('build_site: drill.yaml needs achievements with unique ids')
+    for a in d['achievements']:
+        ok = a.get('kind') in ('solved', 'all', 'medal', 'fullset', 'replays', 'rank') and all(isinstance(a.get(l), dict) and a[l].get('n') and a[l].get('d') for l in ('fa', 'en'))
+        ok = ok and (a['kind'] == 'all' or (isinstance(a.get('n'), int) and a['n'] >= 1)) and (a['kind'] != 'medal' or a.get('medal') in mids)
+        ok = ok and (a['kind'] != 'rank' or a['n'] <= nr) and (a['kind'] != 'solved' or a['n'] <= len(d['levels']))
+        if not ok:
+            sys.exit(f'build_site: drill.yaml achievement {a.get("id")}: needs kind (solved|all|medal|fullset|replays|rank), n, medal for kind medal, and fa/en n and d')
+    import drill_meta  # the Worker's copy of the level ranks, medals and achievements (infra/drill-lab/drill-meta.js)
+    if open(drill_meta.OUT, encoding='utf-8').read() != drill_meta.render():
+        sys.exit('build_site: infra/drill-lab/drill-meta.js is out of date; run python3 tools/drill_meta.py')
+    payload = {'lang': LANG, 'ranks': d['ranks'], 'per_rank': per, 'medals': d['medals'], 'achievements': d['achievements'], 'strings': d['strings'], 'levels': d['levels'],
+               'practice': d.get('practice', {}), 'auth': {'hosts': d['auth']['hosts']}}
+    st = d['strings'][LANG]
+    board = {'lang': LANG, 'hosts': d['auth']['hosts'], 'levels': len(d['levels']), 'ranks': [{LANG: r[LANG], 'abbr': r['abbr']} for r in d['ranks']],
+             'strings': {k: v for k, v in st.items() if k.startswith('board') or k in ('rank_none', 'signin_with', 'privacy_link', 'unofficial', 'license')}}
+    open(os.path.join(LOUT, 'board-data.js'), 'w', encoding='utf-8').write(
+        'window.__BOARD__=' + json.dumps(board, ensure_ascii=False, separators=(',', ':')) + ';\n')
     open(os.path.join(LOUT, 'drill-data.js'), 'w', encoding='utf-8').write(
         'window.__DRILL__=' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
@@ -1898,6 +1921,14 @@ emit(DRILL_PAGE, f'<article class="content app app-drill" id="top"><header class
                  f'<noscript><p class="call note">{esc(DS["noscript"])}</p></noscript>'
                  f'<div id="drill-root" class="drill-root" aria-busy="true"></div></article>', f'{DS["title"]} · {BOOK}',
      seo.describe(DS['intro']))
+
+# the drill's public scoreboard (templates/site/board.js; the list comes from the drill Worker, only players who opted in)
+BOARD_PAGE = AppPage('scoreboard', DS['board_title'])
+emit(BOARD_PAGE, f'<article class="content app app-board" id="top"><header class="page-head"><div class="eyebrow"><a href="drill.html">{esc(DS["title"])}</a></div>'
+                 f'<h1>{esc(DS["board_title"])}</h1></header><p class="lead">{esc(DS["board_lead"])}</p>'
+                 f'<noscript><p class="call note">{esc(DS["noscript"])}</p></noscript>'
+                 f'<div id="board-root" class="board-root" aria-busy="true"></div></article>', f'{DS["board_title"]} · {BOOK}',
+     seo.describe(DS['board_lead']))
 
 # privacy (templates/site/privacy.yaml): what the book pages and the incident drill keep; the drill's sign-in links here
 PRIV = yaml.safe_load(open(os.path.join(TPL, 'privacy.yaml'), encoding='utf-8'))
