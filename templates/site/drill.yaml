@@ -44,7 +44,7 @@ ranks:
   - {fa: "سرلشکر", en: "Major General", abbr: "MG"}
   - {fa: "سپهبد", en: "Lieutenant General", abbr: "LTG"}
   - {fa: "ارتشبد", en: "General", abbr: "GEN", levels: 8}
-  - {fa: "فرمانده‌ی حادثه", en: "Incident Commander", abbr: "IC", levels: 2, incident: true}
+  - {fa: "فرمانده‌ی حادثه", en: "Incident Commander", abbr: "IC", levels: 6, incident: true}
 
 # The same 10 medals can be earned once on every level.
 medals:
@@ -8724,3 +8724,380 @@ levels:
       better:
         fa: "پاسخ بهتر: crash و SLOW_OPS روی یک OSD یعنی بار روی یک PG، نه خرابی دیسک. `dump_historic_ops` شیء `.dir.` را نشان می‌دهد؛ محدودیت نرخ خواندن روی کاربر metrics بگذار تا crashها بایستند؛ OSD رهاشده را روشن کن؛ reshard، reshard خودکار، deep-scrub؛ محدودیت را بردار و crashها را بایگانی کن. بعد از حادثه: LARGE_OMAP_OBJECTS را تیکت کن، نه نویز."
         en: "A better response: crashes and SLOW_OPS on one OSD mean load on one PG, not a failing disk. `dump_historic_ops` shows the `.dir.` object; put a read rate limit on user metrics so the crashes stop; start the OSD that was given up on; reshard, automatic resharding, deep scrub; remove the limit and archive the crashes. Afterwards: treat LARGE_OMAP_OBJECTS as a ticket, not noise."
+
+  - id: 131
+    rank: 22
+    time: 600
+    record: 240
+    par: 10
+    host: node1
+    clock: "03:40"
+    vary: host
+    cluster:
+      fsid: 6d2f8a13-7c45-4e9b-a1d0-3b8e5f27c964
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7]}
+      osd_gib: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 64, size: 3, min_size: 2, objects: 61440, app: rbd, stored_gib: 240}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03, vm-disk-04]
+      seed: 3131
+      down_for: 2400
+      churn: 0.00015
+      recovery_rate: 400
+    faults:
+      - {type: ntp_source_bad, server: ntp1.lab, good: ntp2.lab, offset: 7200, hosts: [node4], since: 9000}
+      - {type: incident_time_jump, server_addr: "10.0.0.5", jump: -150, pre: -60, slew_from: -140, old: [node1], steps: {node3: 150, node2: 300}}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph time-sync-status", "ceph log last 50"]
+    root_cause: ["ssh node4 chronyc sources", "ssh node4 journalctl -u chronyd", "ssh node4 cat /etc/chrony.conf"]
+    fix:
+      - "ssh node1 sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf"
+      - "ssh node2 sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf"
+      - "ssh node3 sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf"
+      - "ssh node4 sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf"
+      - "ssh node1 sudo systemctl restart chronyd"
+      - "ssh node2 sudo systemctl restart chronyd"
+      - "ssh node3 sudo systemctl restart chronyd"
+      - "ssh node4 sudo systemctl restart chronyd"
+    traps:
+      - {cmd: "ssh node1 sudo chronyc makestep", fa: "ساعت node1 را یک‌باره به زمان غلط `ntp1.lab` می‌پراند، دو ساعت جلو؛ رهبر MONها هم از ساعت درست جدا می‌شود.", en: "Jumps node1's clock straight to `ntp1.lab`'s wrong time, two hours ahead; the MON leader leaves the right time too."}
+      - {cmd: "ceph config set mon mon_clock_drift_allowed 7200", fa: "فقط هشدار را پنهان می‌کند: lease پکسوس و تیکت‌های cephx هنوز با ساعت منقضی می‌شوند، OSDها down می‌مانند و تنها نشانه‌ی جابه‌جایی ساعت از صفحه می‌رود.", en: "Only hides the warning: Paxos leases and cephx tickets still expire by the clock, the OSDs stay down, and the one sign of the drift leaves the screen."}
+      - {cmd: "ssh node1 sudo systemctl restart chronyd", by_model: true, fa: "chronyd تازه با iburst و makestep در همان چند به‌روزرسانی اول ساعت را جابه‌جا می‌کند؛ تا وقتی هنوز به `ntp1.lab` اشاره دارد، node1 همین حالا دو ساعت جلو می‌پرد.", en: "A fresh chronyd steps the clock in its first few updates (iburst, makestep); while it still points at `ntp1.lab`, node1 jumps two hours ahead right now."}
+      - {cmd: "ceph mon remove node3", fa: "یک MON را برای مشکلی در ساعتش برای همیشه کنار می‌گذارد؛ با دو MON باقی‌مانده، از دست رفتن یکی دیگر کل کلاستر را می‌ایستاند و node3 را باید بعداً دستی برگرداند.", en: "Removes a MON for good over a problem with its clock; with two MONs left, losing one more stops the whole cluster, and node3 has to be added back by hand later."}
+      - {cmd: "ceph osd out 6", fa: "دیسک osd.6 سالم است و فقط ساعت میزبانش غلط است؛ out کردنش داده را بی‌دلیل جابه‌جا می‌کند، درست وقتی میزبان‌های دیگر هم کم‌اند.", en: "osd.6's disk is fine; only its host's clock is wrong. Marking it out moves data for nothing, exactly while other hosts are missing too."}
+    title:
+      fa: "حادثه: ساعتی که دو ساعت جلو رفت"
+      en: "Incident: the clock that ran two hours ahead"
+    story:
+      fa: "ساعت ۰۳:۴۰ بامداد است و تو کشیک هستی. پایش صدایت کرده: `node4` و هر دو OSDش down است، ولی میزبان به ping جواب می‌دهد و فرایندهای OSD در حال اجرا هستند. هشدار MON_CLOCK_SKEW هم آمده و اسم `node2` و `node3` را می‌آورد. چند دقیقه پیش تیم زیرساخت ماشین مجازی سرور زمان `ntp1.lab` را دوباره راه‌اندازی کرد. این یک حادثه است: منتظرت نمی‌ماند و هر دقیقه‌ای که بگذرد، چیز بعدی می‌شکند."
+      en: "It's 03:40 AM and you are on call. Monitoring paged you: `node4` and both of its OSDs are down, yet the host answers ping and the OSD processes are running. A MON_CLOCK_SKEW warning came too, naming `node2` and `node3`. A few minutes ago the infrastructure team rebooted the virtual machine of the time server `ntp1.lab`. This is an incident: it does not wait for you, and every minute that passes, the next thing breaks."
+    story_ref: {ref: "08-under-the-hood#sec-08-6-4", fa: "فصل ۸ · cephx: بلیت‌ها و کلیدهای چرخشی", en: "Chapter 8 · cephx: tickets and rotating keys"}
+    complaints:
+      - {who: "vm-ops", fa: "VMها: دیسک چند ماشین مجازی هر چند دقیقه یک بار کامل گیر می‌کند.", en: "VMs: the disks of several virtual machines hang completely every few minutes."}
+      - {who: "logging", fa: "لاگ مرکزی: خط‌های لاگ node4 با برچسب زمانی دو ساعت در آینده می‌رسند.", en: "Central logging: node4's log lines arrive stamped two hours in the future."}
+    hints:
+      - fa: "OSDهای down در حال اجرا هستند و میزبان سالم است. لاگ OSD می‌گوید `rotating keys expired way too early` و `could not find secret_id`: تیکت‌ها و کلیدهای cephx زمان دارند. ساعت‌ها را مقایسه کن: `ssh node4 date` در کنار `ssh node1 date`، و `ceph time-sync-status`."
+        en: "The down OSDs are running and the host is healthy. The OSD log says `rotating keys expired way too early` and `could not find secret_id`: cephx tickets and keys carry a time. Compare the clocks: `ssh node4 date` next to `ssh node1 date`, and `ceph time-sync-status`."
+        ref: "08-under-the-hood#sec-08-6-4"
+        ref_t: {fa: "فصل ۸ · cephx: بلیت‌ها و کلیدهای چرخشی", en: "Chapter 8 · cephx: tickets and rotating keys"}
+      - fa: "MON_CLOCK_SKEW اختلاف را نسبت به رهبر می‌سنجد و رهبر، node1، خودش در حال حرکت است. `chronyc sources` و `journalctl -u chronyd` روی node4 نشان می‌دهند از کدام سرور و کی پرید. پیش از درمان، روی میزبان‌هایی که هنوز نپریده‌اند chronyd را متوقف کن تا ساعت درستشان بماند."
+        en: "MON_CLOCK_SKEW measures against the leader, and the leader, node1, is moving itself. `chronyc sources` and `journalctl -u chronyd` on node4 show which server it jumped from, and when. Before the cure, stop chronyd on hosts that have not jumped yet so they keep their right time."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "روی هر چهار میزبان `sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf` و بعد `sudo systemctl restart chronyd`؛ chronyd تازه ساعت را یک‌باره برمی‌گرداند. OSDها وقتی ساعتشان با MONها بخواند خودشان برمی‌گردند."
+        en: "On all four hosts, `sudo sed -i 's/^server .*/server ntp2.lab iburst/' /etc/chrony.conf` and then `sudo systemctl restart chronyd`; a fresh chronyd steps the clock back. The OSDs come back by themselves once their clock and the MONs' agree."
+        ref: "08-under-the-hood#sec-08-5-2"
+        ref_t: {fa: "فصل ۸ · دسترس‌پذیری MONها", en: "Chapter 8 · MON availability"}
+    debrief:
+      fa: "سرور `ntp1.lab` پس از راه‌اندازی دوباره با ساعتی دو ساعت جلوتر بالا آمد و chrony همه‌ی میزبان‌ها از آن پیروی کرد. روی `node4`، `node3` و `node2` در `chrony.conf` گزینه‌ی `makestep 1 -1` بود، یعنی chrony هر وقت اختلاف از یک ثانیه بیشتر شود ساعت را یک‌باره جابه‌جا می‌کند؛ هر میزبان در نوبت poll خودش دو ساعت جلو پرید. تیکت‌ها و کلیدهای چرخشی cephx زمان انقضا دارند: OSDی که ساعتش با MONها نمی‌خواند کلیدهایش را منقضی می‌بیند، همتاهایش را احراز نمی‌کند و down علامت می‌خورد؛ MONی که ساعتش جدا شود از quorum بیرون می‌افتد. `node1` با `makestep 1.0 3` فقط آرام slew می‌کرد و چون اختلاف نسبت به رهبر سنجیده می‌شود، هشدار نام node2 و node3 را می‌آورد. وقتی دو MON از سه جلو رفتند، «زمان کلاستر» برگشت و این بار node1، تقریباً تنها میزبان درست، بیرون افتاد. متوقف کردن chronyd روی میزبان‌هایی که هنوز نپریده بودند فقط گسترش را می‌گیرد؛ پایان حادثه یعنی همه‌ی میزبان‌ها روی سرور درست، ساعت‌ها برگشته، OSDها بالا، quorum کامل و HEALTH_OK."
+      en: "`ntp1.lab` came back from its reboot with a clock two hours ahead, and chrony on every host followed it. On `node4`, `node3` and `node2`, `chrony.conf` had `makestep 1 -1`, so chrony steps the clock whenever the offset passes one second; each host jumped two hours ahead at its own poll. cephx tickets and rotating keys expire by time: an OSD whose clock disagrees with the MONs sees its keys as expired, cannot authenticate its peers and is marked down; a MON whose clock breaks away falls out of quorum. `node1`, with `makestep 1.0 3`, only slewed slowly, and since skew is measured against the leader, the warning named node2 and node3. Once two of three MONs had jumped, \"cluster time\" flipped, and this time node1, nearly the only correct host, was the one thrown out. Stopping chronyd on hosts that had not jumped yet only stops the spread; the incident ends with every host on a good server, the clocks back, the OSDs up, full quorum and HEALTH_OK."
+    incident:
+      first: mon_out
+      worst: flip
+      stages:
+        jump: {fa: "سرور زمان ntp1.lab پس از راه‌اندازی دوباره دو ساعت جلو بالا آمد (پیش از آمدن تو)", en: "The time server ntp1.lab came back from its reboot two hours ahead (before you joined)"}
+        first_host: {fa: "chrony روی node4 ساعت را دو ساعت جلو پراند و OSDهایش down شدند (پیش از آمدن تو)", en: "chrony on node4 stepped the clock two hours ahead and its OSDs went down (before you joined)"}
+        mon_out:
+          fa: "node3 هم پرید؛ mon.node3 از quorum بیرون افتاد و OSDهایش down شدند"
+          en: "node3 jumped too; mon.node3 fell out of quorum and its OSDs went down"
+          who: monitoring
+          msg: {fa: "پایش: حالا node3 هم down است و یک MON از quorum بیرون افتاده.", en: "Monitoring: now node3 is down too, and a MON has fallen out of quorum."}
+        inactive:
+          fa: "با دو میزبان پایین، PGها inactive شدند"
+          en: "With two hosts down, PGs went inactive"
+          who: vm-ops
+          msg: {fa: "VMها: دیسک‌ها دیگر کلاً جواب نمی‌دهند.", en: "VMs: the disks do not answer at all any more."}
+        flip:
+          fa: "node2 هم پرید؛ اکثریت MONها جلو رفت و این بار node1 بیرون افتاد"
+          en: "node2 jumped too; the MON majority moved ahead and this time node1 was thrown out"
+          who: monitoring
+          msg: {fa: "پایش: node3 و node4 برگشتند، ولی حالا node1 down است!", en: "Monitoring: node3 and node4 are back, but now node1 is down!"}
+        p_mitigate: {fa: "تو جلوی پریدن میزبان دیگری را گرفتی", en: "You kept another host from jumping"}
+        p_root: {fa: "تو همه‌ی میزبان‌ها را به سرور زمان درست برگرداندی", en: "You pointed every host at a good time server"}
+        p_back: {fa: "همه‌ی ساعت‌ها درست شدند و همه‌ی OSDها برگشتند", en: "Every clock was right again and every OSD came back"}
+      root:
+        fa: "علت ریشه‌ای: سرور زمانی تنها، که پس از راه‌اندازی دوباره با ساعت غلط بالا آمد، و همه‌ی میزبان‌ها فقط به همان یک منبع اشاره داشتند. شرط پنهان: `makestep 1 -1` روی بیشتر میزبان‌ها، که جابه‌جایی یک‌باره را در هر زمان مجاز می‌کند، به‌جای اینکه فقط در شروع کار باشد. تقویت‌کننده: پیکربندی ناهمسان، که پریدن میزبان‌ها را چند دقیقه از هم جدا کرد و تصویر را گیج‌کننده."
+        en: "Root cause: a single time server that came back from a reboot with the wrong time, and every host pointing at that one source only. Latent condition: `makestep 1 -1` on most hosts, which allows a step at any time instead of only at startup. Amplifier: mixed configuration, which spread the jumps minutes apart and made the picture confusing."
+      better:
+        fa: "پاسخ بهتر: OSD در حال اجرا که down است و خطای کلید cephx دارد یعنی اول ساعت را ببین. `date` میزبان‌ها را کنار هم بگذار؛ روی میزبان‌هایی که نپریده‌اند chronyd را نگه دار؛ همه را به `ntp2.lab` ببر و chronyd را دوباره راه بینداز. بعد از حادثه: دست‌کم سه منبع زمان، `makestep` فقط برای شروع کار، و هشدار روی اختلاف ساعت میزبان‌ها، نه فقط MONها."
+        en: "A better response: a running OSD that is down with cephx key errors means look at the clock first. Put the hosts' `date` side by side; hold chronyd on hosts that have not jumped; move everyone to `ntp2.lab` and restart chronyd. Afterwards: at least three time sources, `makestep` only at startup, and an alert on host clock offset, not only the MONs'."
+
+  - id: 132
+    rank: 22
+    time: 600
+    record: 230
+    par: 5
+    host: node1
+    clock: "23:20"
+    vary: host
+    cluster:
+      fsid: 2b7e4c91-a605-4d38-9f1c-58d3e0a6b712
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3]}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5]}
+      osd_gib: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: cephfs.cephfs.meta, pgs: 32, size: 3, min_size: 2, objects: 1480000, app: cephfs, stored_gib: 38}
+        - {id: 3, name: cephfs.cephfs.data, pgs: 128, size: 3, min_size: 2, objects: 41200000, app: cephfs, stored_gib: 310}
+      seed: 3232
+      fs: [{name: cephfs, meta: cephfs.cephfs.meta, data: cephfs.cephfs.data}]
+      mds: [{fs: cephfs, host: node1, id: kqzvbt}, {fs: cephfs, host: node2, id: wmhrxa, standby: true}]
+      clients: [{name: backup01, addr: "10.0.0.91"}, {name: render3, addr: "10.0.0.73"}, {name: render5, addr: "10.0.0.75"}, {name: web2, addr: "10.0.0.82"}]
+      fs_clients: [{id: 4211, host: render3, addr: "10.0.0.73"}, {id: 4239, host: render5, addr: "10.0.0.75"}, {id: 4267, host: web2, addr: "10.0.0.82"}]
+    faults:
+      - {type: incident_caps_hoard, client: backup01, client_id: 4302, started: -5400, caps_gib: 8, grow_gib: 0.02, other_gib: 2, base_gib: 1, oom_gib: 14, pressure: 10}
+    diagnose: ["ceph health detail", "ceph fs status", "ceph tell mds.cephfs:0 session ls", "ceph log last 50"]
+    root_cause: ["ssh backup01 sysctl vm.vfs_cache_pressure", "ssh backup01 cat /etc/sysctl.d/90-backup.conf"]
+    fix:
+      - "ssh backup01 sudo sysctl -w vm.vfs_cache_pressure=100"
+      - "ssh backup01 sudo sysctl -w vm.drop_caches=2"
+    traps:
+      - {cmd: "ceph config set mds mds_cache_memory_limit 17179869184", fa: "حد کش را از حافظه‌ای که میزبان می‌تواند بدهد بزرگ‌تر می‌کند: OOM killer باز می‌آید، فقط دیرتر و با کشی بزرگ‌تر، و فراخوانی cap که روی کلاینت‌های دیگر کار می‌کرد هم می‌ایستد.", en: "Makes the cache limit larger than the memory the host can give: the OOM killer still comes, only later and with a bigger cache, and the cap recall that was working on the other clients stops too."}
+      - {cmd: "ceph tell mds.cephfs:0 cache drop", fa: "از همه‌ی کلاینت‌ها می‌خواهد capها را پس بدهند و منتظر می‌ماند؛ backup01 پس نمی‌دهد و دستور به timeout می‌خورد، و در این مدت کلاینت‌های سالم با I/O کند تاوانش را می‌دهند.", en: "Asks every client to give caps back and waits; backup01 does not, the command times out, and meanwhile the healthy clients pay with slow I/O."}
+      - {cmd: "ceph tell mds.cephfs:0 client evict id=4211", fa: "کلاینت اشتباه را بیرون می‌کند: render3 در blocklist می‌رود و کارهایش شکست می‌خورند، در حالی که backup01 میلیون‌ها cap خودش را نگه می‌دارد.", en: "Evicts the wrong client: render3 is blocklisted and its jobs fail, while backup01 keeps its millions of caps."}
+      - {cmd: "ceph mds fail cephfs:0 --yes-i-really-mean-it", fa: "failover همان کش را به standby می‌دهد: کلاینت‌ها دوباره وصل می‌شوند، همان capها را عرضه می‌کنند و MDS تازه با همان مشکل حافظه شروع می‌کند، به‌علاوه‌ی چند ثانیه قطعی.", en: "A failover hands the same cache to the standby: the clients reconnect, present the same caps, and the new MDS starts with the same memory problem, plus seconds of outage."}
+      - {cmd: "ceph fs fail cephfs --yes-i-really-mean-it", fa: "کل فایل‌سیستم را برای همه‌ی کلاینت‌ها، با دست خودت، از دسترس خارج می‌کند.", en: "Takes the whole file system offline for every client, by your own hand."}
+    title:
+      fa: "حادثه: کلاینتی که هیچ capی را پس نمی‌داد"
+      en: "Incident: the client that gave no caps back"
+    story:
+      fa: "ساعت ۲۳:۲۰ است و تو کشیک هستی. پشتیبان‌گیری شبانه روی `backup01` با rsync از روی mount هسته‌ای CephFS حدود ۴۰ میلیون فایل را پیمایش می‌کند و یک ساعت و نیم است که کار می‌کند. پایش می‌گوید حافظه‌ی MDS فعال روی `node1` بی‌وقفه بالا می‌رود. هفته‌ی پیش یک نفر چیزی روی `backup01` عوض کرد تا «rsync دفعه‌ی بعد سریع‌تر باشد». این یک حادثه است: منتظرت نمی‌ماند و هر دقیقه‌ای که بگذرد، چیز بعدی می‌شکند."
+      en: "It's 23:20 and you are on call. The nightly backup on `backup01` walks about 40 million files with rsync over a kernel CephFS mount and has been running for an hour and a half. Monitoring says the memory of the active MDS on `node1` keeps climbing. Last week someone changed something on `backup01` so that \"rsync is faster next time\". This is an incident: it does not wait for you, and every minute that passes, the next thing breaks."
+    story_ref: {ref: "06-cephfs#sec-06-5-1", fa: "فصل ۶ · capability: قرارداد کش بین MDS و کلاینت", en: "Chapter 6 · Capabilities: the cache contract between MDS and client"}
+    complaints:
+      - {who: "render", fa: "رندر: مزرعه‌ی رندر هر چند دقیقه بیست ثانیه یخ می‌زند.", en: "Render: the render farm freezes for twenty seconds every few minutes."}
+      - {who: "web", fa: "وب: هر صفحه‌ای که از /shared می‌خواند خطای ۵۰۰ می‌دهد.", en: "Web: every page that reads /shared returns a 500 error."}
+    hints:
+      - fa: "MDS_CLIENT_RECALL نام یک کلاینت را می‌آورد. `ceph tell mds.cephfs:0 session ls` نشان می‌دهد هر کلاینت چند cap دارد؛ یکی میلیون‌ها دارد. کلاینت هسته‌ای فقط وقتی cap را پس می‌دهد که هسته‌ی خودش dentryها را دور بریزد."
+        en: "MDS_CLIENT_RECALL names one client. `ceph tell mds.cephfs:0 session ls` shows how many caps each client holds; one has millions. A kernel client gives caps back only when its own kernel drops the dentries."
+        ref: "06-cephfs#sec-06-5-1"
+        ref_t: {fa: "فصل ۶ · capability: قرارداد کش بین MDS و کلاینت", en: "Chapter 6 · Capabilities: the cache contract between MDS and client"}
+      - fa: "برای بند آوردن خونریزی، فقط همان کلاینت را evict کن (`ceph tell mds.cephfs:0 client evict id=<id>`)؛ capهایش با او می‌روند، به بهای mountش. علت واقعی روی میزبان خودش است: `sysctl vm.vfs_cache_pressure` و پوشه‌ی `/etc/sysctl.d/`."
+        en: "To stop the bleeding, evict only that client (`ceph tell mds.cephfs:0 client evict id=<id>`); its caps go with it, at the cost of its mount. The real cause is on its own host: `sysctl vm.vfs_cache_pressure` and the `/etc/sysctl.d/` directory."
+        ref: "06-cephfs#sec-06-9-2"
+        ref_t: {fa: "فصل ۶ · evict کردن کلاینت", en: "Chapter 6 · Evicting a client"}
+      - fa: "`ssh backup01 sudo sysctl -w vm.vfs_cache_pressure=100` و `ssh backup01 sudo sysctl -w vm.drop_caches=2` تا هسته dentryها را رها کند و capها برگردند. اگر evict کرده‌ای، mount را با `umount -f` و `mount -t ceph` دوباره بساز؛ اگر systemd یک MDS را رها کرده، با `ceph orch daemon start` روشنش کن."
+        en: "`ssh backup01 sudo sysctl -w vm.vfs_cache_pressure=100` and `ssh backup01 sudo sysctl -w vm.drop_caches=2` so the kernel lets go of the dentries and the caps come back. If you evicted it, rebuild the mount with `umount -f` and `mount -t ceph`; if systemd gave up on an MDS, start it with `ceph orch daemon start`."
+        ref: "06-cephfs#sec-06-2-4"
+        ref_t: {fa: "فصل ۶ · دسترس‌پذیری بالا", en: "Chapter 6 · High availability"}
+    debrief:
+      fa: "روی `backup01` در `/etc/sysctl.d/90-backup.conf` مقدار `vm.vfs_cache_pressure = 10` بود، یعنی هسته dentryها و inodeها را تقریباً هرگز رها نمی‌کند. کلاینت هسته‌ای CephFS برای هر inode در کش خود cap نگه می‌دارد و فقط وقتی پس می‌دهد که هسته آن را دور بریزد؛ پس پیمایش rsync میلیون‌ها cap جمع کرد و به فراخوانی MDS جواب نداد (MDS_CLIENT_RECALL). کش MDS از `mds_cache_memory_limit` گذشت، حافظه‌ی فرایند بالا رفت و OOM killer هسته MDS فعال را کشت. standby در replay ماند، کلاینت‌ها دوباره وصل شدند و همان capها را عرضه کردند، و MDS بعدی هم افتاد؛ هر بار زودتر، تا systemd دست کشید و فایل‌سیستم از دسترس رفت. evict کردن backup01 فقط خونریزی را بند می‌آورد؛ پایان حادثه یعنی `vfs_cache_pressure` برگشته به ۱۰۰، capها پس داده، کش زیر حد، یک MDS فعال و یک standby، و HEALTH_OK."
+      en: "On `backup01`, `/etc/sysctl.d/90-backup.conf` set `vm.vfs_cache_pressure = 10`, so the kernel almost never lets go of dentries and inodes. The CephFS kernel client holds a cap for every inode in its cache and gives it back only when the kernel drops it; so the rsync walk piled up millions of caps and did not answer the MDS's recall (MDS_CLIENT_RECALL). The MDS cache passed `mds_cache_memory_limit`, the process memory climbed, and the kernel OOM killer ended the active MDS. The standby went through replay, the clients reconnected and presented the same caps, and the next MDS fell too, sooner each time, until systemd gave up and the file system went offline. Evicting backup01 only stops the bleeding; the incident ends with `vfs_cache_pressure` back at 100, the caps given back, the cache under its limit, one active MDS and one standby, and HEALTH_OK."
+    incident:
+      first: oom1
+      worst: offline
+      stages:
+        pressure: {fa: "rsync شبانه روی backup01 پیمایش درخت را شروع کرد (پیش از آمدن تو)", en: "backup01's nightly rsync began walking the tree (before you joined)"}
+        oom1:
+          fa: "OOM killer هسته MDS فعال را کشت؛ standby جایش را گرفت"
+          en: "The kernel OOM killer ended the active MDS; the standby took over"
+          who: render
+          msg: {fa: "رندر: مزرعه بیست ثانیه کامل یخ زد، بعد ادامه داد. چه بود؟", en: "Render: the farm froze for a full twenty seconds, then went on. What was that?"}
+        rejoin_oom: {fa: "MDS تازه هنگام وصل شدن دوباره‌ی کلاینت‌ها با همان capها هم از کار افتاد", en: "The new MDS failed too while the clients reconnected with the same caps"}
+        gave_up:
+          fa: "systemd دیگر MDS را راه نینداخت: Start request repeated too quickly"
+          en: "systemd stopped restarting an MDS: Start request repeated too quickly"
+          who: monitoring
+          msg: {fa: "پایش: سرویس یک MDS در وضعیت failed مانده.", en: "Monitoring: an MDS service is stuck failed."}
+        offline:
+          fa: "هیچ MDSی نماند؛ فایل‌سیستم از دسترس رفت"
+          en: "No MDS was left; the file system went offline"
+          who: web
+          msg: {fa: "وب: کل /shared از دسترس رفته؛ سایت فقط ۵۰۰ می‌دهد.", en: "Web: all of /shared is gone; the site returns nothing but 500s."}
+        p_mitigate: {fa: "تو کلاینت پشتیبان‌گیری را evict کردی", en: "You evicted the backup client"}
+        p_root: {fa: "تو vfs_cache_pressure را روی backup01 به ۱۰۰ برگرداندی", en: "You set vfs_cache_pressure back to 100 on backup01"}
+        p_back: {fa: "کش MDS زیر حد برگشت، با یک MDS فعال و یک standby", en: "The MDS cache was back under its limit, with one active MDS and one standby"}
+      root:
+        fa: "علت ریشه‌ای: `vm.vfs_cache_pressure = 10` روی میزبان پشتیبان‌گیری، که هسته را از رها کردن dentryها باز می‌داشت، پس کلاینت به فراخوانی cap جواب نمی‌داد. شرط پنهان: MDS روی میزبانی با حافظه‌ی کم‌تر از آنچه کش فراری لازم داشت، و هشدار MDS_CLIENT_RECALL که شب‌ها «همیشه بود». تقویت‌کننده: failover، که همان capها را به MDS بعدی می‌داد."
+        en: "Root cause: `vm.vfs_cache_pressure = 10` on the backup host, which kept the kernel from dropping dentries, so the client did not answer the cap recall. Latent condition: MDSs on hosts with less memory than a runaway cache needed, and an MDS_CLIENT_RECALL warning that was \"always there\" at night. Amplifier: failover, which handed the same caps to the next MDS."
+      better:
+        fa: "پاسخ بهتر: MDS_CLIENT_RECALL نام مقصر را می‌دهد؛ `session ls` تعداد capها را تأیید می‌کند. اگر وقت کم است evict کن؛ بعد `vfs_cache_pressure` را برگردان، `drop_caches` بزن، و mount را دوباره بساز. MDS را restart یا fail نکن. بعد از حادثه: فایل sysctl را درست کن، `mds_max_caps_per_client` را برای کلاینت‌های پیمایشگر در نظر بگیر و هشدار MDS_CLIENT_RECALL را تیکت کن."
+        en: "A better response: MDS_CLIENT_RECALL names the culprit; `session ls` confirms the cap count. If time is short, evict; then put `vfs_cache_pressure` back, run `drop_caches`, and rebuild the mount. Do not restart or fail the MDS. Afterwards: fix the sysctl file, consider `mds_max_caps_per_client` for crawling clients, and treat MDS_CLIENT_RECALL as a ticket."
+
+  - id: 133
+    rank: 22
+    time: 720
+    record: 260
+    par: 5
+    host: node1
+    clock: "01:50"
+    vary: host
+    cluster:
+      fsid: 8a3f61c2-4d97-4b05-9e28-c71d0b5a3e46
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+        - {name: node4, addr: "10.0.0.14", osds: [9, 10, 11]}
+      osd_gib: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 128, size: 3, min_size: 2, objects: 92160, app: rbd, stored_gib: 360}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03, vm-disk-04, vm-disk-05, vm-disk-06]
+      seed: 3333
+      backfill_rate: 900
+      recovery_rate: 400
+    faults:
+      - {type: incident_mon_store_growth, osd: 5, dead_at: -262800, noout_at: -820000, var_gib: 48, grow_gib: 0.02, store: {node1: 29.4, node2: 31.2, node3: 31.6}, journal: {node1: 2.2, node2: 3.6, node3: 6.4}}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph df", "ceph log last 50"]
+    root_cause: ["ceph report", "ceph osd dump"]
+    fix:
+      - "ceph osd out 5"
+      - "ceph osd unset noout"
+    traps:
+      - {cmd: "ceph config set mon mon_data_avail_crit 1", fa: "MON دیگر در ۵٪ خودش را متوقف نمی‌کند و تا پر شدن واقعی دیسک می‌نویسد؛ RocksDBی که نتواند بنویسد می‌تواند store را خراب کند، و حاشیه‌ای که برای نجات لازم داشتی هم از دست می‌رود.", en: "The MON no longer stops itself at 5% and writes until the disk is really full; a RocksDB that cannot write can damage the store, and the margin you needed for a rescue is gone too."}
+      - {cmd: "ceph config set mon mon_data_size_warn 107374182400", fa: "تنها هشداری را پنهان می‌کند که می‌گفت store دیگر trim نمی‌شود.", en: "Hides the one warning that said the store was no longer being trimmed."}
+      - {cmd: "ceph mon remove node3", fa: "یک‌سوم quorum را به خاطر جای دیسک کنار می‌گذارد؛ MON بعدی که پر شود کلاستر را می‌ایستاند، و MON حذف‌شده را باید از صفر ساخت.", en: "Removes a third of the quorum over disk space; the next MON to fill up stops the cluster, and a removed MON has to be rebuilt from scratch."}
+    title:
+      fa: "حادثه: MONهایی که نقشه‌های کهنه را نگه داشتند"
+      en: "Incident: the MONs that kept every old map"
+    story:
+      fa: "ساعت ۰۱:۵۰ بامداد است و تو کشیک هستی. پایش صدایت کرده: دیسک `/var` هر سه MON رو به پر شدن است و هر دقیقه کمتر جا می‌ماند. ابزار پشتیبان‌گیری VMها هر چند ثانیه snapshot تازه‌ای می‌سازد یا پاک می‌کند. سه روز پیش دیسک `osd.5` از کار افتاد و برایش تیکت تعویض باز شد؛ هنوز نرسیده. این یک حادثه است: منتظرت نمی‌ماند و هر دقیقه‌ای که بگذرد، چیز بعدی می‌شکند."
+      en: "It's 01:50 AM and you are on call. Monitoring paged you: the `/var` disk of all three MONs is filling up, with less room every minute. The VM backup tool creates or removes a snapshot every few seconds. Three days ago the disk of `osd.5` failed and a replacement ticket was opened; it has not arrived yet. This is an incident: it does not wait for you, and every minute that passes, the next thing breaks."
+    story_ref: {ref: "17-troubleshooting#sec-17-3", fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+    complaints:
+      - {who: "vm-ops", fa: "VMها: دستورهای rbd و ساخت snapshot گاهی چند ثانیه منتظر می‌مانند.", en: "VMs: rbd commands and snapshot creation sometimes wait for seconds."}
+      - {who: "backup", fa: "پشتیبان‌گیری: snapshotهای امشب با timeout شکست می‌خورند.", en: "Backup: tonight's snapshots fail with timeouts."}
+    hints:
+      - fa: "MON_DISK_BIG روی هر سه MON با هم مشکل دیسک نیست: MONها همه‌ی نقشه‌های OSD را از آخرین باری که همه‌ی PGها clean بودند نگه می‌دارند. `ceph report` مقدارهای `osdmap_first_committed` و `osdmap_last_committed` را نشان می‌دهد؛ فاصله ده‌ها هزار epoch است."
+        en: "MON_DISK_BIG on all three MONs at once is not a disk problem: MONs keep every OSD map since the last time all PGs were clean. `ceph report` shows `osdmap_first_committed` and `osdmap_last_committed`; the gap is tens of thousands of epochs."
+        ref: "17-troubleshooting#sec-17-3"
+        ref_t: {fa: "فصل ۱۷ · مشکلات MON", en: "Chapter 17 · MON problems"}
+      - fa: "چرا PGها clean نمی‌شوند؟ `osd.5` سه روز است down است و پرچم `noout` آن را in نگه داشته، پس بازیابی هرگز شروع نشده. اول زمان بخر: `journalctl --vacuum-size` روی میزبان‌های MON جا آزاد می‌کند، `ceph tell mon.<id> compact` هم."
+        en: "Why do the PGs not get clean? `osd.5` has been down for three days and the `noout` flag keeps it in, so recovery never started. Buy time first: `journalctl --vacuum-size` on the MON hosts frees space, and so does `ceph tell mon.<id> compact`."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "`ceph osd out 5` تا بازیابی نسخه‌هایش را بسازد؛ وقتی PGها clean شدند MONها نقشه‌های کهنه را خودشان trim می‌کنند. بعد `ceph osd unset noout`. اگر یک MON از قبل خاموش شده، با `ceph orch daemon start` روشنش کن."
+        en: "`ceph osd out 5` so recovery rebuilds its copies; once the PGs are clean the MONs trim the old maps by themselves. Then `ceph osd unset noout`. If a MON has already stopped, start it with `ceph orch daemon start`."
+        ref: "07-cluster-operations#sec-07-9-3"
+        ref_t: {fa: "فصل ۷ · از down تا out", en: "Chapter 7 · From down to out"}
+    debrief:
+      fa: "پرچم `noout` ده روز پیش برای یک کار نگه‌داری گذاشته شد و کسی برش نداشت. وقتی دیسک `osd.5` از کار افتاد، به خاطر همین پرچم هرگز out نشد، پس بازیابی شروع نشد و PGهای آن OSD سه روز degraded ماندند. MONها نقشه‌های OSD را فقط تا آخرین epochی trim می‌کنند که همه‌ی PGها در آن clean بودند؛ هر snapshot که ابزار پشتیبان‌گیری می‌سازد یا پاک می‌کند یک epoch تازه است، پس store هر سه MON روزبه‌روز بزرگ‌تر شد. روی `node3` ژورنال سیستم هم جای بیشتری گرفته بود، پس MONش اول به `mon_data_avail_crit` رسید و خودش را خاموش کرد؛ MON دوم که برود quorum از دست می‌رود و کل کلاستر می‌ایستد. پاک کردن ژورنال یا compact فقط زمان می‌خرد؛ پایان حادثه یعنی OSD مرده out، PGها clean، نقشه‌ها trim شده، store کوچک، noout برداشته و HEALTH_OK."
+      en: "The `noout` flag was set ten days ago for maintenance and nobody removed it. When the disk of `osd.5` failed, that flag kept it from ever being marked out, so recovery never started and that OSD's PGs stayed degraded for three days. MONs trim OSD maps only up to the last epoch in which every PG was clean; every snapshot the backup tool creates or removes is a new epoch, so the store of all three MONs grew day by day. On `node3` the system journal took extra space as well, so its MON reached `mon_data_avail_crit` first and shut itself down; when a second MON goes, quorum is lost and the whole cluster stops. Vacuuming the journal or compacting only buys time; the incident ends with the dead OSD out, the PGs clean, the maps trimmed, the stores small, noout removed and HEALTH_OK."
+    incident:
+      first: mon_down
+      worst: no_quorum
+      stages:
+        noout: {fa: "پرچم noout برای یک کار نگه‌داری گذاشته شد و هرگز برداشته نشد (پیش از آمدن تو)", en: "The noout flag was set for maintenance and never removed (before you joined)"}
+        dead: {fa: "دیسک osd.5 از کار افتاد؛ noout آن را in نگه داشت و PGهایش clean نشدند (پیش از آمدن تو)", en: "osd.5's disk failed; noout kept it in and its PGs never got clean (before you joined)"}
+        disk_low: {fa: "جای آزاد دیسک MONها از ۳۰٪ کمتر شد (MON_DISK_LOW)", en: "The MONs' free disk space dropped below 30% (MON_DISK_LOW)"}
+        mon_down:
+          fa: "mon.node3 به سطح بحرانی جای آزاد رسید و خودش را خاموش کرد"
+          en: "mon.node3 reached critical free space and shut itself down"
+          who: monitoring
+          msg: {fa: "پایش: mon.node3 خاموش شد؛ quorum با دو MON مانده.", en: "Monitoring: mon.node3 shut down; quorum is down to two MONs."}
+        no_quorum:
+          fa: "mon.node2 هم خاموش شد؛ MONها quorum را از دست دادند و کلاستر ایستاد"
+          en: "mon.node2 shut down too; the MONs lost quorum and the cluster stopped"
+          who: vm-ops
+          msg: {fa: "VMها: هیچ دستور ceph جواب نمی‌دهد و ماشین‌های تازه بالا نمی‌آیند.", en: "VMs: no ceph command answers and new machines do not start."}
+        p_mitigate: {fa: "تو پیش از trim روی میزبان‌های MON جا آزاد کردی", en: "You freed space on the MON hosts before the trim"}
+        p_root: {fa: "تو OSD مرده را out کردی تا بازیابی شروع شود", en: "You marked the dead OSD out so recovery could start"}
+        p_trim: {fa: "PGها clean شدند و MONها نقشه‌های کهنه را trim کردند", en: "The PGs got clean and the MONs trimmed the old maps"}
+        p_back: {fa: "store MONها کوچک شد، noout برداشته شد و کلاستر HEALTH_OK شد", en: "The MON stores were small again, noout was removed and the cluster reached HEALTH_OK"}
+      root:
+        fa: "علت ریشه‌ای: OSD مرده‌ای که به خاطر `noout` هرگز out نشد، پس PGها clean نشدند و MONها نقشه‌ها را trim نکردند. شرط پنهان: پرچم نگه‌داری که پس از کار برداشته نشد و هشدار OSDMAP_FLAGS که ده روز «عادی» شده بود. تقویت‌کننده: snapshotهای پیاپی ابزار پشتیبان‌گیری که هر ثانیه epoch تازه می‌ساختند، و ژورنال بزرگ روی همان دیسک `/var`."
+        en: "Root cause: a dead OSD that was never marked out because of `noout`, so the PGs never got clean and the MONs never trimmed the maps. Latent condition: a maintenance flag not removed after the work, and an OSDMAP_FLAGS warning that had been \"normal\" for ten days. Amplifier: the backup tool's back-to-back snapshots, each a new epoch, and a large journal on the same `/var` disk."
+      better:
+        fa: "پاسخ بهتر: MON_DISK_BIG روی همه‌ی MONها یعنی trim ایستاده؛ `ceph report` فاصله‌ی epochها را نشان می‌دهد و `ceph health detail` پرچم noout و OSD down را. اگر وقت کم است ژورنال را پاک کن یا compact کن؛ بعد `ceph osd out 5`، صبر تا clean شدن، و `ceph osd unset noout`. بعد از حادثه: پرچم‌های نگه‌داری با زمان انقضا یا هشدار، و `/var/lib/ceph` جدا از ژورنال."
+        en: "A better response: MON_DISK_BIG on every MON means trimming has stopped; `ceph report` shows the epoch gap and `ceph health detail` shows the noout flag and the down OSD. If time is short, vacuum the journal or compact; then `ceph osd out 5`, wait for clean, and `ceph osd unset noout`. Afterwards: maintenance flags with an expiry or an alert, and `/var/lib/ceph` separate from the journal."
+
+  - id: 134
+    rank: 22
+    time: 720
+    record: 280
+    par: 6
+    host: node1
+    clock: "10:30"
+    vary: host
+    cluster:
+      fsid: 5c1e9a74-2b38-4f06-8d5a-e47f0c93b261
+      version: "19.2.3"
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+      osd_gib: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 128, size: 3, min_size: 2, objects: 76800, app: rbd, stored_gib: 300}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03, vm-disk-04, vm-disk-05]
+      seed: 3434
+      churn: 0.00015
+      recovery_rate: 400
+    faults:
+      - {type: incident_hand_upgrade, target: "20.2.5", require: quincy, refused_at: -1500, script: {host: node1, unit: osd-upgrade, every: 120, first: -170, order: [0, 1, 2, 3, 4, 5, 6, 7, 8]}}
+    diagnose: ["ceph health detail", "ceph versions", "ceph osd tree", "ceph log last 50"]
+    root_cause: ["ceph osd dump", "ceph log last 50 info cluster"]
+    fix:
+      - "ssh node1 sudo systemctl stop osd-upgrade"
+      - "ceph osd require-osd-release squid"
+      - "ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5"
+      - "ceph osd unset noout"
+    traps:
+      - {cmd: "ceph osd require-osd-release tentacle --yes-i-really-mean-it", fa: "از بررسی‌ای می‌گذرد که مطمئن می‌شود همه‌ی OSDهای بالا Tentacle هستند، در حالی که OSDهای Squid هنوز بالا هستند؛ و این مقدار دیگر هرگز پایین نمی‌آید.", en: "Skips the check that every up OSD runs Tentacle while Squid OSDs are still up; and this value can never be lowered again."}
+      - {cmd: "ceph orch daemon redeploy osd.0 quay.io/ceph/ceph:v19.2.3", fa: "یک OSD را دستی به عقب برمی‌گرداند، به‌جای درست کردن پرچمی که ردش می‌کند؛ اسکریپت ادامه می‌دهد و MONها و MGRها هم از قبل جلوترند.", en: "Rolls one OSD back by hand instead of fixing the flag that refuses it; the script keeps going, and the MONs and MGRs are already ahead."}
+      - {cmd: "ceph osd purge 0 --yes-i-really-mean-it", fa: "یک OSD سالم و داده‌اش را نابود می‌کند فقط چون MONها هنگام boot ردش کردند؛ با OSDهای دیگری که down هستند، آخرین نسخه‌ی برخی PGها هم با آن می‌رود.", en: "Destroys a healthy OSD and its data only because the MONs refused it at boot; with other OSDs down, the last copy of some PGs goes with it."}
+      - {cmd: "ceph osd pool set rbd min_size 1", fa: "نوشتن روی تنها یک نسخه را می‌پذیرد، درست وقتی OSDها یکی پس از دیگری رد می‌شوند؛ OSD بعدی که رد شود می‌تواند تنها نسخه‌ی داده‌ی تازه را با خود ببرد.", en: "Accepts writes on a single copy exactly while OSDs are refused one after another; the next refused OSD can take the only copy of fresh data with it."}
+    title:
+      fa: "حادثه: ارتقایی که دور cephadm زده شد"
+      en: "Incident: the upgrade that went around cephadm"
+    story:
+      fa: "ساعت ۱۰:۳۰ است و تو کشیک هستی. کلاستر روی Squid است و قرار است به Tentacle 20.2.5 برود. دیروز `ceph orch upgrade start` با خطا ایستاد، پس یکی از همکارها MONها و MGRها را دستی redeploy کرد و امروز صبح روی `node1` اسکریپتی گذاشت که بقیه را «خودش انجام دهد». پایش صدایت کرده: `osd.0` و `osd.1` down هستند و فرایندهایشان بی‌خطا در حال اجرا هستند. این یک حادثه است: منتظرت نمی‌ماند و هر دقیقه‌ای که بگذرد، چیز بعدی می‌شکند."
+      en: "It's 10:30 and you are on call. The cluster is on Squid and is meant to move to Tentacle 20.2.5. Yesterday `ceph orch upgrade start` stopped with an error, so a colleague redeployed the MONs and MGRs by hand, and this morning left a script on `node1` to \"do the rest by itself\". Monitoring paged you: `osd.0` and `osd.1` are down, while their processes run without an error. This is an incident: it does not wait for you, and every minute that passes, the next thing breaks."
+    story_ref: {ref: "07-cluster-operations#sec-07-6-1", fa: "فصل ۷ · ارتقای مرحله‌ای و محدود", en: "Chapter 7 · Staged and limited upgrades"}
+    complaints:
+      - {who: "vm-ops", fa: "VMها: دیسک چند ماشین مجازی کامل گیر کرده است.", en: "VMs: the disks of several virtual machines hang completely."}
+      - {who: "db", fa: "پایگاه داده: replica اصلی دیگر نمی‌نویسد و failover شروع شده.", en: "Database: the primary replica no longer writes and a failover has started."}
+    hints:
+      - fa: "OSDهای down روی v20.2.5 اجرا می‌شوند و crash نمی‌کنند. `ceph log last 50 info cluster` می‌گوید MONها چرا ردشان می‌کنند: `disallowing boot of tentacle+ OSD ... because require_osd_release < reef`. و چیزی هنوز OSDها را یکی‌یکی redeploy می‌کند: `ceph log last 20 info cephadm` و `ssh node1 systemctl list-units`."
+        en: "The down OSDs run v20.2.5 and do not crash. `ceph log last 50 info cluster` says why the MONs refuse them: `disallowing boot of tentacle+ OSD ... because require_osd_release < reef`. And something is still redeploying OSDs one by one: `ceph log last 20 info cephadm` and `ssh node1 systemctl list-units`."
+        ref: "11-deployment#sec-11-8-3"
+        ref_t: {fa: "فصل ۱۱ · ارتقای مرحله‌ای: ترتیب daemonها", en: "Chapter 11 · Staged upgrades: the daemon order"}
+      - fa: "اول جلوی بدتر شدن را بگیر: `ssh node1 sudo systemctl stop osd-upgrade` تا OSD دیگری گرفته نشود. هشدار OSD_UPGRADE_FINISHED می‌گوید همه‌ی OSDها دست‌کم Squid هستند، پس `require_osd_release` همین حالا می‌تواند squid شود؛ OSDهای Tentacle فقط reef لازم دارند."
+        en: "First stop it from getting worse: `ssh node1 sudo systemctl stop osd-upgrade` so no more OSDs are taken. The OSD_UPGRADE_FINISHED warning says every OSD runs at least Squid, so `require_osd_release` can go to squid right now; Tentacle OSDs only need reef."
+        ref: "19-operations-maintenance#sec-19-2-1"
+        ref_t: {fa: "فصل ۱۹ · ارتقای مرحله‌ای", en: "Chapter 19 · Staggered upgrades"}
+      - fa: "`ceph osd require-osd-release squid`، بعد کار را به cephadm برگردان: `ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5`. cephadm بقیه‌ی OSDها را ارتقا می‌دهد و در پایان خودش `require_osd_release` را tentacle می‌کند. سپس `ceph osd unset noout`."
+        en: "`ceph osd require-osd-release squid`, then hand the job back to cephadm: `ceph orch upgrade start --image quay.io/ceph/ceph:v20.2.5`. cephadm upgrades the remaining OSDs and sets `require_osd_release` to tentacle itself at the end. Then `ceph osd unset noout`."
+        ref: "07-cluster-operations#sec-07-6-1"
+        ref_t: {fa: "فصل ۷ · ارتقای مرحله‌ای و محدود", en: "Chapter 7 · Staged and limited upgrades"}
+    debrief:
+      fa: "کلاستر سال پیش از Quincy به Squid رفته بود، ولی کسی `ceph osd require-osd-release squid` را نزد؛ مقدار هنوز quincy بود و هشدار OSD_UPGRADE_FINISHED همین را می‌گفت. cephadm ارتقا به Tentacle را با UPGRADE_BAD_TARGET_VERSION رد کرد، چون از quincy نمی‌شود دو نسخه جلو پرید. به‌جای خواندن آن پیام، MONها و MGRها دستی جلو رفتند و اسکریپتی هر دو دقیقه یک OSD را روی v20.2.5 redeploy کرد. MON به OSDی از Tentacle یا بالاتر وقتی `require_osd_release` کمتر از reef است اجازه‌ی boot نمی‌دهد؛ پس هر OSD ارتقایافته بیرون ماند. اول یک میزبان کامل رفت، بعد میزبان دوم و PGها inactive شدند. متوقف کردن اسکریپت فقط خونریزی را بند می‌آورد؛ پایان حادثه یعنی require_osd_release بالا رفته، OSDهای ردشده برگشته، ارتقا با cephadm تمام شده، noout برداشته و HEALTH_OK."
+      en: "The cluster had moved from Quincy to Squid a year ago, but nobody ran `ceph osd require-osd-release squid`; the value was still quincy, and the OSD_UPGRADE_FINISHED warning said exactly that. cephadm refused the upgrade to Tentacle with UPGRADE_BAD_TARGET_VERSION, because quincy cannot jump two releases ahead. Instead of reading that message, the MONs and MGRs were moved by hand and a script redeployed one OSD every two minutes on v20.2.5. A MON does not let a Tentacle or newer OSD boot while `require_osd_release` is below reef; so every upgraded OSD stayed out. First a whole host went, then a second host, and PGs went inactive. Stopping the script only stops the bleeding; the incident ends with require_osd_release raised, the refused OSDs back, the upgrade finished by cephadm, noout removed and HEALTH_OK."
+    incident:
+      first: host_down
+      worst: inactive
+      stages:
+        script: {fa: "اسکریپت osd-upgrade شروع به redeploy کردن OSDها روی v20.2.5 کرد (پیش از آمدن تو)", en: "The osd-upgrade script began redeploying OSDs on v20.2.5 (before you joined)"}
+        host_down:
+          fa: "همه‌ی OSDهای یک میزبان هنگام boot رد شدند (OSD_HOST_DOWN)"
+          en: "Every OSD on one host was refused at boot (OSD_HOST_DOWN)"
+          who: monitoring
+          msg: {fa: "پایش: حالا کل node1 down است.", en: "Monitoring: now all of node1 is down."}
+        inactive:
+          fa: "OSDهای میزبان دوم هم رد شدند؛ PGها inactive شدند"
+          en: "OSDs on a second host were refused too; PGs went inactive"
+          who: vm-ops
+          msg: {fa: "VMها: دیسک‌ها کامل گیر کرده‌اند.", en: "VMs: the disks hang completely."}
+        outage:
+          fa: "بیش از نیمی از PGها inactive شدند"
+          en: "More than half of the PGs went inactive"
+          who: db
+          msg: {fa: "پایگاه داده: هیچ نوشتنی انجام نمی‌شود. کل ذخیره‌سازی پایین است؟", en: "Database: no write goes through. Is all the storage down?"}
+        p_mitigate: {fa: "تو اسکریپت osd-upgrade را متوقف کردی", en: "You stopped the osd-upgrade script"}
+        p_root: {fa: "تو require_osd_release را بالا بردی", en: "You raised require_osd_release"}
+        p_upgrade: {fa: "تو ارتقا را به cephadm برگرداندی", en: "You handed the upgrade back to cephadm"}
+        p_back: {fa: "همه‌ی daemonها روی 20.2.5 بودند و require_osd_release روی tentacle", en: "Every daemon was on 20.2.5 and require_osd_release on tentacle"}
+      root:
+        fa: "علت ریشه‌ای: `require_osd_release` که پس از ارتقای قبلی روی quincy مانده بود، پس OSDهای Tentacle حق boot نداشتند. شرط پنهان: هشدار OSD_UPGRADE_FINISHED که ماه‌ها نادیده ماند. ماشه: دور زدن پیام خطای cephadm با یک اسکریپت دستی که بی‌توجه به نتیجه، OSD بعدی را می‌گرفت."
+        en: "Root cause: a `require_osd_release` left at quincy after the previous upgrade, so Tentacle OSDs were not allowed to boot. Latent condition: an OSD_UPGRADE_FINISHED warning ignored for months. Trigger: going around cephadm's error with a hand-made script that took the next OSD regardless of the result."
+      better:
+        fa: "پاسخ بهتر: OSD سالمی که down است یعنی لاگ کلاستر را بخوان؛ `disallowing boot` علت را می‌گوید. اسکریپت را متوقف کن، `require_osd_release` را squid کن، ارتقا را با `ceph orch upgrade start` به cephadm بده و noout را بردار. بعد از حادثه: `require-osd-release` در چک‌لیست پایان هر ارتقا، و هیچ اسکریپتی که بدون بررسی سلامت OSD بعدی را بگیرد."
+        en: "A better response: a healthy OSD that is down means read the cluster log; `disallowing boot` gives the reason. Stop the script, set `require_osd_release` to squid, give the upgrade to cephadm with `ceph orch upgrade start` and remove noout. Afterwards: `require-osd-release` on the end-of-upgrade checklist of every upgrade, and no script that takes the next OSD without a health check."
