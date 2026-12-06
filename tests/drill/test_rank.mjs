@@ -26,7 +26,8 @@ eq(st(upto(7)), { earned: 1, next: 2, done: 1, total: 6 }, '1-7 solved (the repo
 eq(st(upto(6).concat([7, 8, 9, 10, 11, 12])), { earned: 2, next: 3, done: 0, total: 6 }, '1-12 solved: rank 2');
 eq(st([1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]), { earned: 0, next: 1, done: 5, total: 6 }, 'a gap in rank 1 holds every rank back');
 eq(st(upto(120)), { earned: 20, next: 21, done: 0, total: 8 }, '1-120 solved: rank 20, 0 of 8 to rank 21');
-eq(st(upto(data.levels.length)), { earned: 21, next: 0, done: 0, total: 0 }, 'everything solved: rank 21, no next rank');
+eq(st(upto(128)), { earned: 21, next: 22, done: 0, total: 2 }, '1-128 solved: rank 21, 0 of 2 to the incident commander');
+eq(st(upto(data.levels.length)), { earned: 22, next: 0, done: 0, total: 0 }, 'everything solved: rank 22 (incident commander), no next rank');
 eq([data.ranks[0].fa, data.ranks[1].fa, data.ranks[1].en], ['سرباز', 'سرباز دوم', data.ranks[1].en], 'rank names');
 eq([data.fa.includes('{a}') && data.fa.includes('{b}') && data.fa.includes('{r}'), data.en.includes('{a}') && data.en.includes('{r}')], [true, true], 'rank_next has {a}, {b}, {r} in fa and en');
 

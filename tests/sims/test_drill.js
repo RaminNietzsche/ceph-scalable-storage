@@ -23,10 +23,11 @@ function ok(c, what) { if (c) pass++; else { fail++; fails.push(what); } }
 function eq(a, b, what) { ok(JSON.stringify(a) === JSON.stringify(b), `${what}: got ${JSON.stringify(a)} want ${JSON.stringify(b)}`); }
 
 // data shape
-eq(data.ranks.length, 21, 'ranks');
+eq(data.ranks.length, 22, 'ranks');
 eq(data.ranks[0].fa, 'سرباز', 'first rank');
 eq(data.ranks[19].fa, 'سپهبد', 'twentieth rank');
 eq([data.ranks[20].fa, data.ranks[20].levels], ['ارتشبد', 8], 'last rank: eight scenarios');
+eq([data.ranks[21].en, data.ranks[21].levels, data.ranks[21].incident], ['Incident Commander', 2, true], 'incident rank: two multi-stage incidents');
 eq(data.medals.map((m) => m.id), ['nohint', 'half', 'diagnose', 'clean', 'fewest', 'rootcause', 'reader', 'streak', 'perfect', 'record'], 'medal ids');
 eq(Object.keys(data.strings.fa).sort(), Object.keys(data.strings.en).sort(), 'string keys fa = en');
 data.levels.forEach((L, i) => {
@@ -97,9 +98,9 @@ eq(D.complete('ceph orch daemon st').list.length, 2, 'completion lists start/sto
 eq(D.complete('ceph health d').line, 'ceph health detail', 'completion');
 
 // ---------------------------------------------------------------- every level
-const RANK_OF = (n) => (n <= 120 ? Math.ceil(n / 6) : 21);
-eq(data.levels.length, 128, 'a hundred and twenty-eight levels');
-[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.ranks[k - 1].levels || data.per_rank, `rank ${k} has all its scenarios`));
+const RANK_OF = (n) => (n <= 120 ? Math.ceil(n / 6) : n <= 128 ? 21 : 22);
+eq(data.levels.length, 130, 'a hundred and thirty levels');
+[4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].forEach((k) => eq(data.levels.filter((L) => L.rank === k).length, data.ranks[k - 1].levels || data.per_rank, `rank ${k} has all its scenarios`));
 eq(data.per_rank, 6, 'six scenarios planned per rank');
 data.levels.forEach((L) => eq(L.rank, RANK_OF(L.id), `level ${L.id} rank`));
 const used = new Set();

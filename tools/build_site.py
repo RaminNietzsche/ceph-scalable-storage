@@ -1834,11 +1834,11 @@ emit(LAB, f'<article class="content app app-lab" id="top"><header class="page-he
 
 
 def drill_data():
-    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (21 ranks, 10 medals, level ids and ranks, fa/en parity, hint links, practice names)."""
+    """templates/site/drill.yaml -> LANG/drill-data.js, after checking it (22 ranks, 10 medals, level ids and ranks, fa/en parity, hint links, practice names)."""
     d = DRILL
     nr = len(d['ranks'])
-    if nr != 21 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
-        sys.exit('build_site: drill.yaml needs 21 ranks, each with fa, en and abbr')
+    if nr != 22 or any(not (r.get('fa') and r.get('en') and r.get('abbr')) for r in d['ranks']):
+        sys.exit('build_site: drill.yaml needs 22 ranks, each with fa, en and abbr')
     if any('levels' in r and not (isinstance(r['levels'], int) and r['levels'] >= 1) for r in d['ranks']):
         sys.exit('build_site: drill.yaml rank levels must be a positive whole number')
     mids = [m['id'] for m in d['medals']]
@@ -1871,6 +1871,16 @@ def drill_data():
                 sys.exit(f'build_site: drill.yaml level {i}: {k} needs fa and en')
         if any(not (x.get('fa') and x.get('en')) for x in lv['hints'] + lv['complaints'] + [h['ref_t'] for h in lv['hints']]):
             sys.exit(f'build_site: drill.yaml level {i}: every hint and complaint needs fa and en')
+        inc_rank = bool(d['ranks'][rk - 1].get('incident'))
+        if bool(lv.get('incident')) != inc_rank:
+            sys.exit(f'build_site: drill.yaml level {i}: incident levels belong to the incident rank, and only they do')
+        if inc_rank:   # a multi-stage incident: named stages (fa/en, a page needs who), the first and worst stage, root cause and a better response
+            ic = lv.get('incident') or {}
+            st = ic.get('stages') or {}
+            if not isinstance(ic, dict) or not st or ic.get('first') not in st or ic.get('worst') not in st or \
+                    any(not (v.get('fa') and v.get('en')) or ('msg' in v and not (v.get('who') and v['msg'].get('fa') and v['msg'].get('en'))) for v in st.values()) or \
+                    any(not (ic.get(k, {}).get('fa') and ic.get(k, {}).get('en')) for k in ('root', 'better')):
+                sys.exit(f'build_site: drill.yaml level {i}: the incident block needs stages (fa, en; who with msg), first, worst, root and better')
     if any(not all(isinstance(e.get(l), dict) and e[l].get('n') and e[l].get('d') for l in ('fa', 'en')) for e in d.get('practice', {}).values()):
         sys.exit('build_site: drill.yaml practice entries need fa and en, each with n and d')
     if not (isinstance(d.get('auth'), dict) and d['auth'].get('hosts')):

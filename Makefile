@@ -167,6 +167,7 @@ check-sims: ## simulator math (CRUSH, autoscaler, Striper, ...) against Ceph's o
 	node tests/drill/test_worker.mjs
 	node tests/drill/test_rank.mjs
 	node tests/drill/test_model.mjs
+	node tests/drill/test_incident.mjs
 	node tests/drill/test_cli.mjs
 
 check-paths: ## references/reading-paths.yaml: every step resolves (fa + en), times, text rules

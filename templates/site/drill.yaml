@@ -42,6 +42,7 @@ ranks:
   - {fa: "سرلشکر", en: "Major General", abbr: "MG"}
   - {fa: "سپهبد", en: "Lieutenant General", abbr: "LTG"}
   - {fa: "ارتشبد", en: "General", abbr: "GEN", levels: 8}
+  - {fa: "فرمانده‌ی حادثه", en: "Incident Commander", abbr: "IC", levels: 2, incident: true}
 
 # The same 10 medals can be earned once on every level.
 medals:
@@ -8297,3 +8298,225 @@ levels:
     debrief:
       fa: "reshard ورودی‌ها را دسته‌دسته به نسل تازه‌ی ایندکس می‌نوشت و قطع برق آخرین دسته‌ها را از دست داد، ولی layout به نسل تازه رفته بود. شیءها سالم بودند؛ فقط ایندکس آن‌ها را نمی‌شناخت. reshard دوباره چیزی برنمی‌گرداند و rgw-orphan-list هم همین شیءها را «یتیم» نشان می‌داد؛ پاک کردنشان یعنی پاک کردن پشتیبان‌ها. `object reindex` ورودی‌ها را از روی head ساخت."
       en: "The reshard wrote entries to the new index generation in batches and the power cut lost the last batches, yet the layout had already moved to the new generation. The objects were whole; only the index did not know them. Another reshard would bring nothing back, and rgw-orphan-list showed these very objects as orphans; deleting them means deleting backups. `object reindex` rebuilt the entries from the heads."
+
+  - id: 129
+    rank: 22
+    time: 600
+    record: 200
+    par: 5
+    host: node1
+    clock: "02:10"
+    vary: host
+    cluster:
+      fsid: 3e9b7c41-58a2-4f0d-b6e1-92c4d7a0f513
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1], labels: _admin, caddr: "192.168.10.11"}
+        - {name: node2, addr: "10.0.0.12", osds: [2, 3], caddr: "192.168.10.12"}
+        - {name: node3, addr: "10.0.0.13", osds: [4, 5], caddr: "192.168.10.13"}
+        - {name: node4, addr: "10.0.0.14", osds: [6, 7], caddr: "192.168.10.14"}
+      osd_gib: 400
+      osd_class: {0: ssd, 1: ssd, 2: ssd, 3: ssd, 4: ssd, 5: ssd, 6: ssd, 7: ssd}
+      balanced: true
+      backfill_rate: 600
+      recovery_rate: 300
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 64, size: 3, min_size: 2, objects: 112640, app: rbd, stored_gib: 440}
+        - {id: 3, name: backup, pgs: 32, size: 3, min_size: 2, objects: 56320, app: rbd, stored_gib: 220}
+      images: [vm-disk-01, vm-disk-02, vm-disk-03, vm-disk-04]
+      config:
+        - {who: mon, key: mon_osd_down_out_interval, value: "120"}
+        - {who: global, key: cluster_network, value: "192.168.10.0/24"}
+      seed: 2729
+      down_for: 600
+    faults:
+      - {type: mtu_mismatch, host: node3, nic: ens19, mtu: 9000, path_mtu: 1500}
+      - {type: osd_flapping, osds: [4, 5], period: 50, down: 14, phase: 30}
+      - {type: incident_mtu_cascade, host: node3, osds: [4, 5], pool: backup, write_mib: 260, job_gib: 160}
+    diagnose: ["ceph health detail", "ceph osd tree", "ceph osd df", "ceph log last 50"]
+    root_cause: ["ssh node3 ping -M do -s 8972 192.168.10.11", "ssh node3 ip link show ens19"]
+    fix: ["ssh node3 sudo ip link set ens19 mtu 1500"]
+    traps:
+      - {cmd: "ceph osd set nodown", fa: "flapping از صفحه پاک می‌شود، ولی OSDهای پشت آن پورت up می‌مانند و هر I/O که به آن‌ها برسد گیر می‌کند.", en: "The flapping leaves the screen, but the OSDs behind that port stay up and every I/O that needs them hangs."}
+      - {cmd: "ceph config set osd osd_heartbeat_grace 120", fa: "همان اثر nodown را دارد: خرابی واقعی هم دو دقیقه دیده نمی‌شود.", en: "The same effect as nodown: a real failure also goes unseen for two minutes."}
+      - {cmd: "ceph osd out 4", fa: "داده‌ی یک OSD سالم را روی کلاستری که ۶۲٪ پر است جابه‌جا می‌کند و پر شدن را جلو می‌اندازد.", en: "Moves a healthy OSD's data around a cluster that is 62% full and brings the full point closer."}
+      - {cmd: "ceph orch daemon restart osd.4", fa: "تا MTU درست نشده، OSD تازه هم چند بار down علامت می‌خورد و دوباره خودش را خاموش می‌کند.", en: "Until the MTU is fixed, the new process is marked down a few more times and shuts itself down again."}
+      - {cmd: "ceph osd set-full-ratio 0.99", fa: "دیگر جایی برای BlueStore و بازیابی نمی‌ماند؛ OSDی که واقعاً پر شود دیگر بالا نمی‌آید.", en: "Leaves no room for BlueStore and recovery; an OSD that really fills up does not start again."}
+      - {cmd: "ceph osd pool set backup size 2", fa: "یک نسخه از همه‌ی پشتیبان‌ها را دور می‌ریزد، درست وقتی یک میزبان کم است.", en: "Throws away a copy of every backup, exactly while a host is missing."}
+    title:
+      fa: "حادثه: پورتی که فریم‌های بزرگ را دور می‌ریخت"
+      en: "Incident: the port that dropped big frames"
+    story:
+      fa: "ساعت ۰۲:۱۰ بامداد است و تو کشیک هستی. پایش صدایت کرده: `osd.4` و `osd.5` روی `node3` مدام down و دوباره up می‌شوند. دیشب تیم شبکه سوئیچ بالای رک `node3` را عوض کرد. کار پشتیبان‌گیری شبانه در استخر `backup` می‌نویسد و یک ساعت دیگر کار دارد. کلاستر ۶۲٪ پر است. این یک حادثه است: منتظرت نمی‌ماند و هر دقیقه‌ای که بگذرد، چیز بعدی می‌شکند."
+      en: "It's 02:10 AM and you are on call. Monitoring paged you: `osd.4` and `osd.5` on `node3` keep going down and coming back. Last night the network team replaced the top-of-rack switch of `node3`. The nightly backup is writing to pool `backup` and has another hour to go. The cluster is 62% full. This is an incident: it does not wait for you, and every minute that passes, the next thing breaks."
+    story_ref: {ref: "07-cluster-operations#sec-07-9-3", fa: "فصل ۷ · از down تا out", en: "Chapter 7 · From down to out"}
+    complaints:
+      - {who: "backup", fa: "پشتیبان‌گیری: نوشتن در استخر backup ایستاده و کار شبانه شکست می‌خورد.", en: "Backup: writes to pool backup have stopped and the nightly job is failing."}
+      - {who: "vm-ops", fa: "VMها: دیسک چند ماشین مجازی فقط‌خواندنی شده.", en: "VMs: the disks of several virtual machines went read-only."}
+    hints:
+      - fa: "اول جلوی بدتر شدن را بگیر. OSDی که down بماند پس از `mon_osd_down_out_interval` out می‌شود و داده‌اش جابه‌جا می‌شود؛ اینجا این مقدار فقط ۱۲۰ ثانیه است. پرچم `noout` این ساعت را نگه می‌دارد."
+        en: "First stop it from getting worse. An OSD that stays down is marked out after `mon_osd_down_out_interval` and its data moves; here that is only 120 seconds. The `noout` flag holds that clock."
+        ref: "07-cluster-operations#sec-07-10-2"
+        ref_t: {fa: "فصل ۷ · پرچم‌های کلاستر", en: "Chapter 7 · Cluster flags"}
+      - fa: "دیسک‌ها سالم‌اند: هر دو OSD یک میزبان با هم می‌روند و برمی‌گردند و لاگ می‌گوید `wrongly marked me down`. از `node3` با `ping -M do -s 8972` آدرس شبکه‌ی خوشه‌ای یک میزبان دیگر را بیازما."
+        en: "The disks are fine: both OSDs of one host go and come back together, and the log says `wrongly marked me down`. From `node3`, test another host's cluster-network address with `ping -M do -s 8972`."
+        ref: "20-monitoring#sec-20-7-3"
+        ref_t: {fa: "فصل ۲۰ · قاعده‌ی CephOSDFlapping", en: "Chapter 20 · The CephOSDFlapping rule"}
+      - fa: "`ssh node3 sudo ip link set ens19 mtu 1500` تا اندازه‌ی فریم با پورت سوئیچ بخواند. OSDی که خودش را خاموش کرده با `ceph orch daemon start` برمی‌گردد؛ بعد پرچم‌هایی را که گذاشتی بردار."
+        en: "`ssh node3 sudo ip link set ens19 mtu 1500` so the frame size matches the switch port. An OSD that shut itself down comes back with `ceph orch daemon start`; then remove any flags you set."
+        ref: "07-cluster-operations#sec-07-9-1"
+        ref_t: {fa: "فصل ۷ · علامت‌گذاری down: گزارش‌دهنده‌ها و grace", en: "Chapter 7 · Marking down: reporters and grace"}
+    debrief:
+      fa: "پورت سوئیچ تازه روی MTU ۱۵۰۰ بود و `ens19` روی ۹۰۰۰. بسته‌های heartbeat دست‌کم ۲۰۰۰ بایت‌اند (`osd_heartbeat_min_size`)، پس روی شبکه‌ی خوشه‌ای دور ریخته می‌شدند و OSDهای `node3` پشت سر هم down علامت می‌خوردند. هر OSD پس از بیش از ۵ بار در ۱۰ دقیقه (`osd_max_markdown_count`) خودش را خاموش کرد، دو دقیقه بعد out شد و کلاستری که ۶۲٪ پر بود باید یک میزبان کامل را به‌علاوه‌ی پشتیبان‌گیری جا می‌داد. noout یا nobackfill فقط خونریزی را بند می‌آورد؛ پایان حادثه یعنی MTU درست، OSDها روشن و برگشته، پرچم‌ها برداشته و HEALTH_OK."
+      en: "The new switch port was at MTU 1500 and `ens19` at 9000. Heartbeat packets are at least 2000 bytes (`osd_heartbeat_min_size`), so they were dropped on the cluster network and the OSDs of `node3` were marked down again and again. Each OSD shut itself down after more than 5 markdowns in 10 minutes (`osd_max_markdown_count`), was marked out two minutes later, and a 62% full cluster had to absorb a whole host plus the backup. noout or nobackfill only stop the bleeding; the incident ends with the MTU right, the OSDs started and back, the flags removed and HEALTH_OK."
+    incident:
+      first: shutdown
+      worst: full
+      stages:
+        flap: {fa: "OSDهای node3 شروع به flap کردند (پیش از آمدن تو)", en: "node3's OSDs began to flap (before you joined)"}
+        shutdown:
+          fa: "یک OSD روی node3 پس از ۶ بار down در ۱۰ دقیقه خودش را خاموش کرد"
+          en: "An OSD on node3 shut itself down after 6 markdowns in 10 minutes"
+          who: monitoring
+          msg: {fa: "پایش: OSD روی node3 دیگر برنمی‌گردد؛ سرویسش متوقف است.", en: "Monitoring: an OSD on node3 is no longer coming back; its service is stopped."}
+        out:
+          fa: "OSDهای خاموش out شدند و backfill شروع شد"
+          en: "The stopped OSDs were marked out and backfill began"
+          who: monitoring
+          msg: {fa: "پایش: OSDهای node3 out شدند؛ داده در حال جابه‌جایی است.", en: "Monitoring: node3's OSDs are out; data is moving."}
+        nearfull:
+          fa: "اولین OSD از nearfull گذشت"
+          en: "The first OSD passed nearfull"
+          who: backup
+          msg: {fa: "پشتیبان‌گیری: هنوز می‌نویسیم، ولی هشدار nearfull گرفتیم. ادامه بدهیم؟", en: "Backup: we are still writing, but we got a nearfull alert. Should we keep going?"}
+        backfillfull:
+          fa: "OSDی به backfillfull رسید؛ backfill برخی PGها ایستاد"
+          en: "An OSD reached backfillfull; backfill of some PGs stopped"
+        full:
+          fa: "OSDی full شد؛ نوشتن روی استخرها بسته شد (HEALTH_ERR)"
+          en: "An OSD went full; writes to the pools were blocked (HEALTH_ERR)"
+          who: vm-ops
+          msg: {fa: "VMها: نوشتن روی دیسک‌ها گیر کرده؛ چند ماشین فقط‌خواندنی شد.", en: "VMs: disk writes hang; several machines went read-only."}
+        p_mitigate: {fa: "تو گسترش حادثه را مهار کردی", en: "You contained the spread"}
+        p_root: {fa: "تو علت ریشه‌ای (MTU) را برطرف کردی", en: "You fixed the root cause (the MTU)"}
+        p_restart: {fa: "تو OSDهای خاموش را دوباره روشن کردی", en: "You started the stopped OSDs again"}
+      root:
+        fa: "علت ریشه‌ای: پورت سوئیچ جایگزین روی MTU ۱۵۰۰ بود و میزبان روی ۹۰۰۰؛ heartbeatها (دست‌کم ۲۰۰۰ بایت) دور ریخته شدند. شرط پنهان: `mon_osd_down_out_interval` روزی برای «بازیابی سریع‌تر» به ۱۲۰ ثانیه کم شده بود، و کلاستر ۶۲٪ پر بود، یعنی جای از دست دادن یک میزبان در کنار پشتیبان‌گیری شبانه را نداشت."
+        en: "Root cause: the replacement switch port was at MTU 1500 and the host at 9000; heartbeats (at least 2000 bytes) were dropped. Latent condition: `mon_osd_down_out_interval` had once been lowered to 120 seconds for \"faster recovery\", and the cluster was 62% full, with no room to lose a host on top of the nightly backup."
+      better:
+        fa: "پاسخ بهتر: در دقیقه‌ی اول `ceph osd set noout`؛ با `ping -M do -s 8972` مسیر را بیازما؛ MTU را درست کن؛ OSDهای خاموش را با `ceph orch daemon start` روشن کن؛ پرچم‌ها را بردار. بعد از حادثه: MTU در چک‌لیست تعویض سوئیچ، هشدار برای OSD_SLOW_PING_TIME_BACK، و برگرداندن down-out interval به ۶۰۰."
+        en: "A better response: `ceph osd set noout` in the first minute; test the path with `ping -M do -s 8972`; fix the MTU; start the stopped OSDs with `ceph orch daemon start`; remove the flags. Afterwards: the MTU on the switch-replacement checklist, an alert on OSD_SLOW_PING_TIME_BACK, and the down-out interval back to 600."
+
+  - id: 130
+    rank: 22
+    time: 600
+    record: 220
+    par: 6
+    host: node1
+    clock: "16:05"
+    vary: host
+    cluster:
+      fsid: 9c4e2b17-3d8a-4f61-a0b5-7e1d6c2f8a94
+      hosts:
+        - {name: node1, addr: "10.0.0.11", osds: [0, 1, 2], labels: _admin}
+        - {name: node2, addr: "10.0.0.12", osds: [3, 4, 5]}
+        - {name: node3, addr: "10.0.0.13", osds: [6, 7, 8]}
+      osd_gib: 400
+      churn: 0.00015
+      recovery_rate: 400
+      pools:
+        - {id: 1, name: ".mgr", pgs: 1, size: 3, min_size: 2, objects: 2, app: mgr}
+        - {id: 2, name: rbd, pgs: 16, size: 3, min_size: 2, objects: 94, app: rbd}
+        - {id: 3, name: ".rgw.root", pgs: 8, size: 3, min_size: 2, objects: 4, app: rgw}
+        - {id: 4, name: default.rgw.log, pgs: 8, size: 3, min_size: 2, objects: 207, app: rgw}
+        - {id: 5, name: default.rgw.control, pgs: 8, size: 3, min_size: 2, objects: 8, app: rgw}
+        - {id: 6, name: default.rgw.meta, pgs: 8, size: 3, min_size: 2, objects: 51, app: rgw}
+        - {id: 7, name: default.rgw.buckets.index, pgs: 8, size: 3, min_size: 2, objects: 33, app: rgw}
+        - {id: 8, name: default.rgw.buckets.data, pgs: 64, size: 3, min_size: 2, objects: 4512118, app: rgw, stored_gib: 260}
+      seed: 331
+      rgw: {service: s3, port: 8080, placement: [node1, node2], daemons: [{host: node1, id: xvrtqa}, {host: node2, id: mbkzfe}]}
+      buckets:
+        - {name: ingest, owner: metrics, objects: 3900000}
+        - {name: shop-media, owner: shop, objects: 581204}
+        - {name: invoices, owner: billing, objects: 30914}
+      users:
+        - {uid: metrics, name: "Metrics pipeline"}
+        - {uid: shop, name: "Shop app"}
+        - {uid: billing, name: "Billing"}
+    faults:
+      - {type: rgw_large_omap, bucket: ingest, shards: 11, objects: 3900000, pg_idx: 3}
+      - {type: config_set, who: client.rgw, key: rgw_dynamic_resharding, value: false}
+      - {type: incident_index_meltdown, bucket: ingest, uid: metrics, others: [shop, billing], stuck: 70, retry: 1.5, max_load: 4}
+    diagnose: ["ceph health detail", "ceph crash ls", "radosgw-admin bucket limit check", "ceph osd perf"]
+    root_cause: ["radosgw-admin bucket stats --bucket=ingest", "ceph config get client.rgw rgw_dynamic_resharding"]
+    fix: ["radosgw-admin bucket reshard --bucket=ingest --num-shards=101", "ceph config rm client.rgw rgw_dynamic_resharding", "ceph pg deep-scrub 7.3"]
+    traps:
+      - {cmd: "ceph orch restart rgw.s3", fa: "بار از gateway نمی‌آید؛ همه‌ی مشتری‌ها یک‌جا قطع می‌شوند و با هم دوباره تلاش می‌کنند، و فشار روی همان shard بیشتر می‌شود.", en: "The load does not come from the gateways; every client is cut at once and retries together, and the same shard gets even more pressure."}
+      - {cmd: "ceph osd out 2", fa: "بار دنبال ایندکس است، نه دیسک: نقش primary به OSD بعدی می‌رود و آن هم همین‌طور از کار می‌افتد، در حالی که داده هم جابه‌جا می‌شود.", en: "The load follows the index, not the disk: the primary role moves to the next OSD, which fails the same way, while data moves too."}
+      - {cmd: "ceph config set osd osd_op_thread_suicide_timeout 600", fa: "OSD دیگر خودش را نمی‌کشد ولی thread گیرکرده ده دقیقه بی‌پاسخ می‌ماند؛ همه‌ی درخواست‌های آن PG پشتش صف می‌کشند.", en: "The OSD no longer kills itself, but a stuck thread stays unresponsive for ten minutes and every request for that PG queues behind it."}
+      - {cmd: "ceph config set osd osd_deep_scrub_large_omap_object_key_threshold 1000000", fa: "تنها هشداری را پنهان می‌کند که به علت اشاره می‌کرد.", en: "Hides the one warning that pointed at the cause."}
+      - {cmd: "radosgw-admin bucket reshard --bucket=ingest --num-shards=13", fa: "۱۳ shard یعنی باز حدود ۳۰۰ هزار کلید در هر shard؛ زمان و یک نسل ایندکس را خرج می‌کند و چیزی را حل نمی‌کند.", en: "13 shards still means about 300 thousand keys per shard; it spends time and an index generation and solves nothing."}
+      - {cmd: "radosgw-admin user suspend --uid=metrics", fa: "خط لوله‌ی یک تیم را کامل خاموش می‌کند؛ محدودیت نرخ همان آرامش را بدون قطع کامل می‌دهد.", en: "Turns a team's pipeline off completely; a rate limit gives the same relief without a full stop."}
+      - {cmd: "radosgw-admin bucket rm --bucket=ingest --purge-objects", fa: "۳٫۹ میلیون شیء داده‌ی تیم metrics را برای همیشه پاک می‌کند.", en: "Deletes the metrics team's 3.9 million objects for good."}
+    title:
+      fa: "حادثه: ایندکسی که OSDها را یکی‌یکی انداخت"
+      en: "Incident: the index that took OSDs down one by one"
+    story:
+      fa: "ساعت ۱۶:۰۵ است. از ظهر S3 برای همه کند شده و تیم metrics ساعتی پیش «compactor» تازه‌ای راه انداخت که سطل `ingest` را پشت سر هم فهرست می‌گیرد. کلاستر هشدار شیء omap بزرگ می‌دهد؛ همین هشدار ماه‌هاست هست و کسی جدی‌اش نگرفته. reshard خودکار هم از زمان یک مهاجرت قدیمی خاموش مانده. این یک حادثه است: هر دقیقه بدتر می‌شود."
+      en: "It's 16:05. Since noon S3 has been slow for everyone, and an hour ago the metrics team started a new \"compactor\" that lists bucket `ingest` over and over. The cluster warns about a large omap object; that warning has been there for months and nobody took it seriously. Automatic resharding has also been off since an old migration. This is an incident: it gets worse every minute."
+    story_ref: {ref: "04-object-storage-rgw#sec-04-10-1", fa: "فصل ۴ · انتخاب shard ایندکس", en: "Chapter 4 · Choosing the index shard"}
+    complaints:
+      - {who: "shop", fa: "فروشگاه: بارگذاری تصویر محصول ۵۰۳ SlowDown می‌دهد.", en: "Shop: product image uploads return 503 SlowDown."}
+      - {who: "billing", fa: "مالی: فاکتورهای امروز ذخیره نمی‌شوند.", en: "Billing: today's invoices are not being saved."}
+    hints:
+      - fa: "کندی و crashها روی یک OSD است، نه همه. `ceph tell osd.N dump_historic_ops` روی OSDی که SLOW_OPS دارد نشان می‌دهد چه درخواستی و روی کدام شیء گیر کرده."
+        en: "The slowness and the crashes are on one OSD, not all. `ceph tell osd.N dump_historic_ops` on the OSD with SLOW_OPS shows which request is stuck, and on which object."
+        ref: "17-troubleshooting#sec-17-9-1"
+        ref_t: {fa: "فصل ۱۷ · TrackedOp و رویدادها", en: "Chapter 17 · TrackedOp and events"}
+      - fa: "پیش از درمان، خونریزی را بند بیاور: محدودیت نرخ خواندن روی کاربری که فهرست می‌گیرد (`radosgw-admin ratelimit set` و `ratelimit enable`) بار را از روی shard برمی‌دارد. یادت باشد بعد برش داری."
+        en: "Stop the bleeding before the cure: a read rate limit on the user that keeps listing (`radosgw-admin ratelimit set` and `ratelimit enable`) takes the load off the shard. Remember to remove it afterwards."
+        ref: "04-object-storage-rgw#sec-04-4-2"
+        ref_t: {fa: "فصل ۴ · سهمیه و محدودیت نرخ", en: "Chapter 4 · Quotas and rate limits"}
+      - fa: "`radosgw-admin bucket reshard --bucket=ingest --num-shards=101`، سپس `ceph config rm client.rgw rgw_dynamic_resharding` و deep-scrub روی PG ایندکس. OSDی را که systemd رها کرده با `ceph orch daemon start` برگردان و crashها را بایگانی کن."
+        en: "`radosgw-admin bucket reshard --bucket=ingest --num-shards=101`, then `ceph config rm client.rgw rgw_dynamic_resharding` and a deep scrub of the index PG. Bring back any OSD systemd gave up on with `ceph orch daemon start`, and archive the crashes."
+        ref: "04-object-storage-rgw#sec-04-10-2"
+        ref_t: {fa: "فصل ۴ · reshard پویا: کی و به چند shard؟", en: "Chapter 4 · Dynamic reshard: when, and to how many shards?"}
+    debrief:
+      fa: "سطل `ingest` با ۳٫۹ میلیون شیء روی ۱۱ shard ایندکس بود، یعنی حدود ۳۵۵ هزار کلید در هر shard، سه و نیم برابر `rgw_max_objs_per_shard`. هر فهرست‌گیری روی همه‌ی shardها راه می‌رود و روی OSD primary آن PG ایندکس، threadهای op آن‌قدر گیر ماندند که `osd_op_thread_suicide_timeout` (۱۵۰ ثانیه) OSD را کشت. systemd ده ثانیه بعد آن را برگرداند، مشتری‌ها شدیدتر دوباره تلاش کردند و پس از پنج بار systemd دست کشید. نقش primary به نسخه‌ی بعدی رسید و آن هم افتاد؛ با دو نسخه از سه پایین، PG ایندکس inactive شد و همه‌ی مستأجرها ۵۰۳ گرفتند. محدودیت نرخ فقط زمان می‌خرد؛ پایان حادثه یعنی reshard، روشن کردن دوباره‌ی reshard خودکار، deep-scrub، برداشتن محدودیت، و OSDها و HEALTH_OK."
+      en: "Bucket `ingest` had 3.9 million objects on 11 index shards, about 355 thousand keys per shard, three and a half times `rgw_max_objs_per_shard`. Every listing walks every shard, and on the OSD that was primary for that index PG the op threads stayed stuck until `osd_op_thread_suicide_timeout` (150 seconds) killed the OSD. systemd brought it back ten seconds later, the clients retried harder, and after five restarts systemd gave up. The primary role passed to the next replica, which fell too; with two of three copies down, the index PG went inactive and every tenant got 503. A rate limit only buys time; the incident ends with the reshard, automatic resharding back on, a deep scrub, the limit removed, and the OSDs and HEALTH_OK."
+    incident:
+      first: crash
+      worst: pg_inactive
+      stages:
+        slow: {fa: "فهرست‌گیری پیاپی compactor روی سطل ingest شروع شد (پیش از آمدن تو)", en: "The compactor's back-to-back listings of bucket ingest began (before you joined)"}
+        crash:
+          fa: "OSD primary آن PG ایندکس با suicide timeout از کار افتاد"
+          en: "The primary OSD of that index PG aborted on the suicide timeout"
+          who: monitoring
+          msg: {fa: "پایش: یک OSD crash کرد و systemd دوباره روشنش کرد.", en: "Monitoring: an OSD crashed and systemd restarted it."}
+        storm:
+          fa: "مستأجرهای دیگر هم ۵۰۳ گرفتند"
+          en: "Other tenants started to get 503s"
+          who: shop
+          msg: {fa: "فروشگاه: چند ثانیه همه‌ی درخواست‌هایمان ۵۰۳ گرفت. چه خبر است؟", en: "Shop: for a few seconds all our requests got 503. What is going on?"}
+        unit_failed:
+          fa: "systemd پس از ۵ بار راه‌اندازی دوباره، OSD را رها کرد"
+          en: "systemd gave up on the OSD after 5 restarts"
+          who: monitoring
+          msg: {fa: "پایش: سرویس یک OSD در وضعیت failed مانده: Start request repeated too quickly.", en: "Monitoring: an OSD service is stuck failed: Start request repeated too quickly."}
+        second_osd:
+          fa: "OSD دوم، primary تازه، هم از کار افتاد"
+          en: "A second OSD, the new primary, failed too"
+        pg_inactive:
+          fa: "PG ایندکس inactive شد؛ S3 برای همه از کار افتاد"
+          en: "The index PG went inactive; S3 failed for everyone"
+          who: billing
+          msg: {fa: "مالی: هیچ فاکتوری ذخیره نمی‌شود. کل S3 پایین است؟", en: "Billing: no invoice gets saved. Is all of S3 down?"}
+        p_mitigate: {fa: "تو بار را مهار کردی (محدودیت نرخ یا compact)", en: "You contained the load (rate limit or compact)"}
+        p_root: {fa: "تو ایندکس را reshard کردی", en: "You resharded the index"}
+      root:
+        fa: "علت ریشه‌ای: ایندکسی بسیار بزرگ‌تر از `rgw_max_objs_per_shard`، چون reshard خودکار ماه‌ها پیش خاموش شد و هرگز روشن نشد، و هشدار LARGE_OMAP_OBJECTS «همیشه بود» پس کسی نگاهش نکرد. ماشه: compactor تازه که هر چند ثانیه کل سطل را فهرست می‌گرفت. تقویت‌کننده: تلاش دوباره‌ی مشتری‌ها پس از هر crash."
+        en: "Root cause: an index far larger than `rgw_max_objs_per_shard`, because automatic resharding was turned off months ago and never turned back on, and the LARGE_OMAP_OBJECTS warning was \"always there\" so nobody looked. Trigger: the new compactor listing the whole bucket every few seconds. Amplifier: the clients' retries after each crash."
+      better:
+        fa: "پاسخ بهتر: crash و SLOW_OPS روی یک OSD یعنی بار روی یک PG، نه خرابی دیسک. `dump_historic_ops` شیء `.dir.` را نشان می‌دهد؛ محدودیت نرخ خواندن روی کاربر metrics بگذار تا crashها بایستند؛ OSD رهاشده را روشن کن؛ reshard، reshard خودکار، deep-scrub؛ محدودیت را بردار و crashها را بایگانی کن. بعد از حادثه: LARGE_OMAP_OBJECTS را تیکت کن، نه نویز."
+        en: "A better response: crashes and SLOW_OPS on one OSD mean load on one PG, not a failing disk. `dump_historic_ops` shows the `.dir.` object; put a read rate limit on user metrics so the crashes stop; start the OSD that was given up on; reshard, automatic resharding, deep scrub; remove the limit and archive the crashes. Afterwards: treat LARGE_OMAP_OBJECTS as a ticket, not noise."
