@@ -286,3 +286,17 @@ html[data-theme="dark"] .dr-k.k-diag { color: #7dd3fc; } html[data-theme="dark"]
   .dr-gate-box { padding: .9rem 1rem 1.1rem; }
 }
 @media print { .dr-gate, .dr-acct { display: none; } }
+/* multi-stage incidents (the incident commander rank): the badge and the postmortem on the result card */
+.dr-incb { font-style: normal; font-size: .7rem; font-weight: 700; color: #b91c1c; background: color-mix(in srgb, #ef4444 13%, transparent); border-radius: 99px; padding: 0 .55rem; margin-inline-start: .3rem; }
+div.dr-incb { padding: .05rem .7rem; margin: 0; }
+.dr-pm { margin: .7rem 0 .2rem; border: 1px solid var(--card-line); border-inline-start: 3px solid #ef4444; border-radius: 10px; background: var(--card); padding: .4rem .8rem; }
+.dr-pm h3 { margin: .2rem 0; } .dr-pm h4 { margin: .6rem 0 .1rem; font-size: .9rem; } .dr-pm p { margin: .2rem 0; font-size: .88rem; line-height: 1.7; }
+.dr-pm-v { font-weight: 700; } .dr-pm-v.v-early { color: #15803d; } .dr-pm-v.v-contained { color: var(--c-warn); } .dr-pm-v.v-late { color: #b91c1c; }
+html[data-theme="dark"] .dr-pm-v.v-early { color: #86efac; } html[data-theme="dark"] .dr-pm-v.v-late { color: #fca5a5; }
+.dr-pm-tl { list-style: none; margin: .3rem 0; padding: 0; display: grid; gap: .25rem; }
+.dr-pm-tl li { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); column-gap: .5rem; align-items: baseline; font-size: .83rem; line-height: 1.5; }
+.dr-pm-tl li.cmd { grid-template-columns: 4.6rem 5.6rem minmax(0, 1fr); }
+.dr-pm-tl li time { color: var(--fg-mute); font-family: var(--font-mono); font-size: .76rem; }
+.dr-pm-tl li.ev span { color: #b91c1c; } html[data-theme="dark"] .dr-pm-tl li.ev span { color: #fca5a5; }
+.dr-pm-tl li.you span { color: #15803d; font-weight: 700; } html[data-theme="dark"] .dr-pm-tl li.you span { color: #86efac; }
+.dr-pm-tl li code { justify-self: start; white-space: pre-wrap; word-break: break-all; text-align: left; }

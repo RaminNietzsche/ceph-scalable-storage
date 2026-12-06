@@ -164,7 +164,7 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
   eq([b.data.rank, b.data.lang, b.data.cur, b.data.lv[2].plays], [1, 'en', 2, 1], 'merge: rank never drops; lang/cur from the newer save');
   r = await call(env, j, 'PUT', '/api/progress', { data: { lv: { abc: { plays: 9 }, 5000: { plays: 9 }, 3: { plays: -4, medals: ['x', 'BAD', 'streak', 'streak'] } }, rank: 99, ts: 9e15 }, epoch: 0 }, same);
   b = await r.json();
-  eq([Object.keys(b.data.lv), b.data.lv[3].plays, b.data.lv[3].medals, b.data.rank], [['1', '2', '3'], 0, ['streak'], 21], 'bad input is clamped and dropped');
+  eq([Object.keys(b.data.lv), b.data.lv[3].plays, b.data.lv[3].medals, b.data.rank], [['1', '2', '3'], 0, ['streak'], 22], 'bad input is clamped and dropped');
   ok(b.data.ts <= Date.now() + 61e3, 'a save time in the future is clamped');
   r = await call(env, j, 'PUT', '/api/progress', '{"x":' + '1'.repeat(70000) + '}', same);
   eq(r.status, 413, 'a body over 64 KB is refused');
@@ -301,7 +301,7 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
   const gen = () => {
     const lv = {};
     for (let i = 0; i < rnd(6); i++) lv[1 + rnd(12)] = { plays: rnd(9), solves: rnd(4), best: rnd(120), bestTime: rnd(3) ? rnd(900) : null, medals: medals.filter(() => rnd(3) === 0) };
-    return { v: 1, rank: rnd(21), lv, lang: ['fa', 'en', null][rnd(3)], cur: rnd(2) ? 1 + rnd(12) : null, last: rnd(2) ? { lastSolvedLevel: rnd(12), lastInTime: !!rnd(2) } : null, ts: rnd(1000) };
+    return { v: 1, rank: rnd(22), lv, lang: ['fa', 'en', null][rnd(3)], cur: rnd(2) ? 1 + rnd(12) : null, last: rnd(2) ? { lastSolvedLevel: rnd(12), lastInTime: !!rnd(2) } : null, ts: rnd(1000) };
   };
   let same = 0, comm = 0, idem = 0;
   for (let k = 0; k < 300; k++) {
