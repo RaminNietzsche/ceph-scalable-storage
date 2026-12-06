@@ -8001,21 +8001,21 @@
   }
 
   // the service record (same as career() in infra/drill-lab/drill-api.js, which counts the scoreboard with it; tests/drill
-  // compares them): the levels solved along the unlock chain 1, 2, 3, ... (nothing past a gap counts), the rank they
+  // compares them): the levels solved (every level is open, so any order and any gaps), the rank they
   // earn, the sum of their best scores (each at most 1000), their medals and the achievements they meet.
   // meta = { ranks, levelRanks: [rank of level 1, 2, ...], medals: [ids], achievements: [{ id, kind, n, medal }] }
   function career(meta, lv) {
     lv = lv || {};
-    var L = meta.levelRanks, ids = [], i, n;
+    var L = meta.levelRanks, ids = [], done = {}, i, n;
     for (i = 1; i <= L.length; i++) {
       var r = lv[i];
-      if (!r || !(r.solves > 0) || r.bestTime == null) break;
-      ids.push(i);
+      if (!r || !(r.solves > 0) || r.bestTime == null) continue;
+      ids.push(i); done[i] = true;
     }
     var rank = 0;
     for (n = 1; n <= meta.ranks; n++) {
       var any = false, all = true;
-      for (i = 0; i < L.length; i++) if (L[i] === n) { any = true; if (i >= ids.length) all = false; }
+      for (i = 0; i < L.length; i++) if (L[i] === n) { any = true; if (!done[i + 1]) all = false; }
       if (!any || !all) break;
       rank = n;
     }
@@ -8070,14 +8070,17 @@
   var lang = P.lang || D.lang;
   function byId(id) { return D.levels.filter(function (l) { return l.id === id; })[0]; }
   function isSolved(id) { return !!(P.lv[id] && P.lv[id].solves > 0); }
-  function playable(l) { return l.id === 1 || isSolved(l.id) || isSolved(l.id - 1); }
+  // every scenario is open to everyone (guest or signed in), in any order; only solved ones count for ranks, medals and the scoreboard
+  function playable(l) { return !!l; }
+  // the gentle marker on the ladder: the first scenario not solved yet
+  function recId() { var l = D.levels.filter(function (x) { return !isSolved(x.id); })[0]; return l ? l.id : 0; }
   function lvRank(l) { return l.rank || l.id; }
   // a rank is earned when every built scenario of it (and of every rank below) is solved
   function earnedRank() { return Core.rankStatus(D.levels, D.ranks.length, isSolved).earned; }
   function pickLevel() {
     var cur = byId(P.cur);
-    if (cur && playable(cur)) return cur;
-    return D.levels.filter(function (l) { return playable(l) && !isSolved(l.id); })[0] || D.levels.filter(playable).pop() || D.levels[0];
+    if (cur) return cur;
+    return byId(recId()) || D.levels[D.levels.length - 1] || D.levels[0];
   }
   P.rank = Math.max(P.rank || 0, earnedRank());   // older saves (level 1 = rank 1) keep what they had
   // the service record (achievements), counted from the saved progress the same way the scoreboard counts it
@@ -8465,7 +8468,7 @@
   }
   function showResult(first) {
     ovMode = 'result'; card();
-    var r = result, nx = byId(level.id + 1);
+    var r = result, nx = D.levels.filter(function (x) { return x.id > level.id && !isSolved(x.id); })[0] || byId(level.id + 1);
     ov.innerHTML = '<div class="dr-card dr-result' + (first && !reduce ? ' pop' : '') + '" id="dr-result" role="dialog" aria-labelledby="dr-res-h">' +
       '<div class="dr-res-head">' + insignia(r.promoted ? P.rank : lvRank(level)) + '<div><h2 id="dr-res-h">' + esc(S('solved')) + '</h2>' +
       (r.promoted || P.rank >= lvRank(level) ? '<p class="dr-promo">' + esc(S(r.promoted ? 'promoted' : 'rank_of', { r: D.ranks[(r.promoted ? P.rank : lvRank(level)) - 1][lang] })) + '</p>' : '') + '</div>' +
@@ -8556,8 +8559,7 @@
   // a type unlocks when its introducing scenario (the first level that has that fault) is solved
   function pracOpen(x) { return isSolved(x.level.id); }
   function pracLockNote(x) {
-    // the title is already on the ladder once the scenario is open; later scenarios are not named
-    return playable(x.level) ? S('prac_locked', { n: digits(x.level.id), t: L(x.level.title) }) : S('prac_locked_later');
+    return S('prac_locked', { n: digits(x.level.id), t: L(x.level.title) });
   }
   function showPracPick() {
     ovMode = 'ppick'; card();
@@ -8645,15 +8647,15 @@
     var per = D.per_rank || 6, cl = cur();
     $('dr-ladder').innerHTML = '<h2>' + esc(S('ladder')) + '</h2><ol class="dr-ranks">' + D.ranks.map(function (r, i) {
       var n = i + 1, won = P.rank >= n, ls = D.levels.filter(function (l) { return lvRank(l) === n; });
-      var done = ls.filter(function (l) { return isSolved(l.id); }).length, open = ls.some(playable);
-      var cls = won ? 'won' : open ? 'next' : 'locked';
+      var done = ls.filter(function (l) { return isSolved(l.id); }).length, rec = recId();
+      var cls = won ? 'won' : ls.some(function (l) { return l.id === rec; }) ? 'next' : ls.length ? 'open' : 'locked';
       var want = r.levels || per, stat = !ls.length ? S('soon') : S('rank_progress', { a: digits(done), b: digits(ls.length) }) + (ls.length < want ? ' · ' + S('more_soon', { n: digits(want - ls.length) }) : '');
       var list = ls.length ? '<ol class="dr-scen">' + ls.map(function (l) {
-        var rec = P.lv[l.id], ok = isSolved(l.id), can = playable(l), cur = l.id === cl.id;
-        var meta = ok ? S('best', { s: digits(rec.best) }) + ' · ' + digits(rec.medals.length) + '/' + digits(D.medals.length) : can ? S('play') : S('scen_locked');
+        var rc = P.lv[l.id], ok = isSolved(l.id), isRec = l.id === rec, cur = l.id === cl.id;
+        var meta = ok ? S('best', { s: digits(rc.best) }) + ' · ' + digits(rc.medals.length) + '/' + digits(D.medals.length) : isRec ? S('play') + ' · ' + S('scen_rec') : S('play');
         var inner = '<span class="dr-sn" dir="ltr">' + digits(l.id) + '</span><span class="dr-st"><b>' + esc(L(l.title)) + '</b><small>' + esc(meta) + '</small></span>';
-        return '<li class="' + (ok ? 'won' : can ? 'next' : 'locked') + '"' + (cur ? ' aria-current="step"' : '') + '>' +
-          (can ? '<button type="button" class="dr-pick" data-pick="' + l.id + '">' + inner + '</button>' : '<span class="dr-pick" aria-disabled="true">' + inner + '</span>') + '</li>';
+        return '<li class="' + (ok ? 'won' : isRec ? 'rec' : '') + '"' + (cur ? ' aria-current="step"' : '') + '>' +
+          '<button type="button" class="dr-pick" data-pick="' + l.id + '">' + inner + '</button></li>';
       }).join('') + '</ol>' : '';
       return '<li class="' + cls + (ls.length ? ' built' : '') + '"' + (n === lvRank(cl) ? ' aria-current="step"' : '') + '>' + insignia(n) + '<span class="dr-rn"><b>' + esc(r[lang]) + '</b><small dir="ltr">' + esc(r.abbr) + '</small>' + (r.incident ? '<em class="dr-incb">' + esc(S('inc_badge')) + '</em>' : '') + '</span>' +
         '<span class="dr-rs">' + esc(stat) + '</span>' + list + '</li>';

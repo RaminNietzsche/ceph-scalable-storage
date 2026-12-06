@@ -82,8 +82,8 @@ medals:
 
 # Achievements: the player's service record across the whole drill (the medals above are per level).
 # Every rule is worked out from the saved progress record only (DrillCore.career in drill.js; the drill Worker
-# counts the same rules from infra/drill-lab/drill-meta.js for the scoreboard), counting the levels solved along
-# the unlock chain (1, 2, 3, ... with no gap). kind: solved (n levels solved), all (every level), medal (n levels
+# counts the same rules from infra/drill-lab/drill-meta.js for the scoreboard), counting the levels solved (every
+# level is open to everyone, in any order; unsolved levels simply do not count). kind: solved (n levels solved), all (every level), medal (n levels
 # with that medal), fullset (n levels with all 10 medals), replays (n levels solved 3 times or more), rank (rank n earned).
 achievements:
   - id: first
@@ -335,7 +335,7 @@ strings:
     time_label: "زمان حل"
     to_terminal: "برگشت به ترمینال"
     min_sec: "{m}:{s}"
-    scen_locked: "اول سناریوی قبلی را حل کن"
+    scen_rec: "پیشنهاد بعدی"
     next: "سناریوی بعدی"
     more_soon: "{n} سناریوی دیگر به‌زودی"
     rank_progress: "{a} از {b} حل شده"
@@ -384,7 +384,6 @@ strings:
     prac_fault: "خرابی"
     prac_lock: "هر نوع خرابی وقتی باز می‌شود که سناریوی مربوط به آن را حل کرده باشی."
     prac_locked: "با حل سناریوی {n} ({t}) باز می‌شود"
-    prac_locked_later: "پس از حل یک سناریوی بعدی باز می‌شود."
   en:
     title: "Incident drill for Ceph"
     intro: "A simulated Ceph cluster that runs in this browser, where every level opens with an incident. Find the cause with ceph, rados, rbd, radosgw-admin and ceph orch, and bring the cluster back to HEALTH_OK. No real cluster is involved and nothing is sent anywhere."
@@ -530,7 +529,7 @@ strings:
     time_label: "Solved in"
     to_terminal: "Back to the terminal"
     min_sec: "{m}:{s}"
-    scen_locked: "Solve the previous scenario first"
+    scen_rec: "recommended next"
     next: "Next scenario"
     more_soon: "{n} more coming soon"
     rank_progress: "{a} of {b} solved"
@@ -579,7 +578,6 @@ strings:
     prac_fault: "Fault"
     prac_lock: "Each fault type unlocks when you solve the scenario that introduces it."
     prac_locked: "Unlocks when you solve scenario {n}: {t}"
-    prac_locked_later: "Unlocks after a later scenario is solved."
 
 # Free practice: one entry per fault type the engine models (the key is the type of the first fault of
 # a level that is not a flag, plus ":<map_state>" when set). That first level is the scenario that

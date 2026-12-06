@@ -377,7 +377,17 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
   eq([c.solved, c.rank, c.score, c.medals, c.achievements], [M.levelRanks.length, M.ranks, 1000 * M.levelRanks.length, M.medals.length * M.levelRanks.length, M.achievements.length],
     'everything solved: every rank, scores capped at 1000, unknown medals ignored, every achievement');
   const gap = W.career(M, { 1: all[1], 3: all[3], 4: all[4] });
-  eq([gap.solved, gap.rank, gap.ach.find((a) => a.id === 'first').on], [1, 0, true], 'levels past a gap in the unlock chain do not count');
+  eq([gap.solved, gap.rank, gap.score, gap.ach.find((a) => a.id === 'first').on], [3, 0, 3000, true], 'every level is open: solved levels count whatever the order or the gaps');
+  const incOnly = {};
+  M.levelRanks.forEach((rk, i) => { if (M.incidentRanks.includes(rk)) incOnly[i + 1] = all[i + 1]; });
+  const ci = W.career(M, incOnly);
+  eq([ci.solved > 0, ci.rank, ci.ach.find((a) => a.id === 'underfire').on, ci.ach.find((a) => a.id === 'first').on], [true, 0, true, true], 'incidents solved first count, but a rank needs every level of it and of the ranks below');
+  const r2 = {};
+  M.levelRanks.forEach((rk, i) => { if (rk === 1 || rk === 2) r2[i + 1] = all[i + 1]; });
+  eq(W.career(M, r2).rank, 2, 'rank 2 is earned when all levels of ranks 1 and 2 are solved, in any order of play');
+  delete r2[M.levelRanks.indexOf(1) + 1];
+  eq(W.career(M, r2).rank, 0, 'one level short of a rank: no rank');
+  eq(W.career(M, { 99999: all[1] }).solved, 0, 'an unknown level id does not count');
   eq(W.career(M, { 1: { plays: 1, solves: 1, best: 500, bestTime: null, medals: [] } }).solved, 0, 'a solve without a time does not count');
   const six = {};
   for (let i = 1; i <= 6; i++) six[i] = { plays: 1, solves: 1, best: 500, bestTime: 100, medals: ['clean'] };
@@ -434,11 +444,11 @@ async function signIn(env, j, provider = 'github', ret = '/en/drill.html', code 
   b = await r.json();
   eq(b.entries.map((e) => [e.pos, e.name, e.solved, e.score]), [[1, 'Bob', 7, 6300], [2, 'Alice', 7, 5600], [3, 'کارول', 3, 3000]], 'order: solved, then score');
   ok(!JSON.stringify(b).includes('@example.com') && !JSON.stringify(b).includes('user_id') && !JSON.stringify(b).includes('Alice Example'), 'no emails, account ids or account names on the board');
-  // a client that claims more than it played: levels past the unlock chain do not count, a sneaky rank is recounted
-  r = await call(env, c, 'PUT', '/api/progress', { data: { v: 1, rank: 21, lv: { 9: { plays: 1, solves: 1, best: 1000, bestTime: 5, medals: ['perfect'] }, 50: { plays: 1, solves: 1, best: 1000, bestTime: 5 } }, ts: 2 } }, same);
+  // a client that claims more than it played: unknown level ids do not count, a sneaky rank is recounted
+  r = await call(env, c, 'PUT', '/api/progress', { data: { v: 1, rank: 21, lv: { 99999: { plays: 1, solves: 1, best: 1000, bestTime: 5 } }, ts: 2 } }, same);
   r = await call(env, c, 'GET', '/api/me');
   b = (await r.json()).user.board;
-  eq([b.solved, b.rank, b.score, b.pos], [3, 0, 3000, 3], 'claimed levels past a gap and a claimed rank are not counted');
+  eq([b.solved, b.rank, b.score, b.pos], [3, 0, 3000, 3], 'an unknown level id and a claimed rank are not counted');
   // a tie on solved and score: who got there first
   await call(env, c, 'PUT', '/api/progress', { data: { v: 1, lv: { ...lvN(7, 900) }, ts: 3 } }, same);
   r = await call(env, null, 'GET', '/api/scoreboard');

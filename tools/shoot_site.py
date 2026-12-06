@@ -732,8 +732,21 @@ def drill_scenarios(browser):
             problems.append(f'[{where}] rank 1 not shown after scenarios 1-6')
         ranktab()
         n_pick = page.locator('#dr-ladder button.dr-pick').count()
-        if n_pick != 7:
-            problems.append(f'[{where}] {n_pick} playable scenarios in the list, want 7 (1-6 solved, 7 open)')
+        if n_pick != len(DRILL_DATA['levels']):
+            problems.append(f'[{where}] {n_pick} selectable scenarios in the list, want all {len(DRILL_DATA["levels"])} (every level is open)')
+        if page.locator('#dr-ladder li.rec').count() != 1 or page.locator('#dr-ladder li.rec [data-pick="7"]').count() != 1:
+            problems.append(f'[{where}] the recommended-next marker is not on scenario 7 alone')
+        if page.locator('#dr-ladder [aria-disabled]').count() or page.locator('#dr-ladder li.locked .dr-pick').count():
+            problems.append(f'[{where}] a scenario on the ladder is locked')
+        # jump straight to the last scenario (an incident), with the unlock chain gone: it opens at once and is playable
+        last_id = DRILL_DATA['levels'][-1]['id']
+        page.click(f'#dr-ladder [data-pick="{last_id}"]')
+        page.wait_for_timeout(200)
+        tag_txt = page.locator('.dr-tag').first.inner_text()
+        if str(last_id) not in tag_txt.translate(str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')) or page.locator('#dr-start').is_disabled():
+            problems.append(f'[{where}] choosing the last scenario straight from the ladder did not open it: {tag_txt!r}')
+        page.click(f'#dr-ladder [data-pick="7"]') if page.locator('#dr-ladder [data-pick="7"]').count() else None
+        page.wait_for_timeout(200)
         snap('10-scenario-list')
         page.evaluate('window.scrollTo(0, 0)')
         page.click('#dr-start')
@@ -971,14 +984,14 @@ def drill_play(browser):
             problems.append(f'[{where}] practice after scenarios 1-6: {n_open} open, {n_lock} locked, want 5 open')
         if page.locator('[data-prac="clock_skew"]').count() or not page.locator('.dr-pgrid li.locked').count():
             problems.append(f'[{where}] a later fault type is startable before its scenario is solved')
-        later = S_later = ('پس از حل یک سناریوی بعدی باز می‌شود' if lang == 'fa' else 'Unlocks after a later scenario is solved')
+        later = ('با حل سناریوی' if lang == 'fa' else 'Unlocks when you solve scenario')
         named = ('با حل سناریوی ۷' if lang == 'fa' else 'Unlocks when you solve scenario 7')
         lock_txt = page.locator('.dr-pgrid li.locked').nth(0).inner_text()
         far_txt = page.locator('.dr-pgrid li.locked').nth(2).inner_text() if n_lock > 2 else ''
         if named not in lock_txt:
             problems.append(f'[{where}] the next locked type does not name the open scenario: {lock_txt!r}')
         if later not in far_txt:
-            problems.append(f'[{where}] a later locked type should not name its scenario: {far_txt!r}')
+            problems.append(f'[{where}] a later locked type does not name its (open) scenario: {far_txt!r}')
         page.locator('.dr-pgrid li.locked').nth(0).click()
         if not page.locator('.dr-pcard').count() or not page.locator('#dr-in').is_disabled():
             problems.append(f'[{where}] clicking a locked type left the picker or opened the terminal')

@@ -202,7 +202,7 @@ button.dr-pick { cursor: pointer; }
 button.dr-pick:hover, button.dr-pick:focus-visible { border-color: var(--accent); }
 .dr-scen li.won .dr-pick { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .dr-scen li[aria-current] .dr-pick { box-shadow: 0 0 0 2px var(--accent); }
-.dr-scen li.locked .dr-pick { opacity: .55; border-style: dashed; }
+.dr-scen li.rec .dr-pick { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .dr-sn { flex: none; inline-size: 1.7rem; block-size: 1.7rem; border-radius: 999px; display: inline-grid; place-items: center; background: var(--bg-soft); border: 1px solid var(--line); font-family: var(--font-mono); font-size: .74rem; }
 .dr-scen li.won .dr-sn { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .dr-st { display: flex; flex-direction: column; min-inline-size: 0; }

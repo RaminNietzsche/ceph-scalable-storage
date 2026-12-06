@@ -57,7 +57,11 @@ eq([data.fa.includes('{a}') && data.fa.includes('{b}') && data.fa.includes('{r}'
   eq(M.incidentRanks, data.ranks.map((r, i) => (r.incident ? i + 1 : 0)).filter(Boolean), 'the Worker meta lists the incident ranks the page counts');
   eq([on(upto(data.levels.length - 1)).includes('allclear'), on(upto(data.levels.length)).includes('allclear')], [false, true], 'All clear needs every level');
   const lv2 = { ...lv }; delete lv2[5];
-  eq(Core.career(M, lv2).solved, 4, 'a gap stops the count (levels open one after another)');
+  eq(Core.career(M, lv2).solved, 11, 'a gap does not stop the count: every level is open, solved ones count in any order');
+  const incOnly = {};
+  data.levels.forEach((l) => { if (data.ranks[l.rank - 1].incident) incOnly[l.id] = rec([]); });
+  const ci = Core.career(M, incOnly);
+  eq([ci.rank, on(incOnly)], [0, ['first', 'underfire']], 'incidents played first: Under fire, but no rank until the ranks below are solved');
 }
 
 if (fail) console.error(fails.map((f) => '  FAIL ' + f).join('\n'));

@@ -283,21 +283,22 @@ export function mergeProgress(a, b) {
 }
 
 // ---------------------------------------------------------------- the service record (same as DrillCore.career in drill.js)
-// Counted from a saved progress record only: the levels solved along the unlock chain (level n opens when n-1 is
-// solved, so 1, 2, 3, ... with no gap; anything past a gap is not counted), the rank those levels earn, the sum of
-// their best scores (each at most 1000), their medals and the achievements they meet. meta = drill-meta.js.
+// Counted from a saved progress record only: the levels solved (every level is open to everyone, in any order; a
+// level counts with solves > 0 and a best time), the rank those levels earn (every level of it and of the ranks below
+// solved), the sum of their best scores (each at most 1000), their medals and the achievements they meet. A record
+// can still be invented by a client, so only known levels and medals count and each score is capped. meta = drill-meta.js.
 export function career(meta, lv) {
   lv = lv || {};
-  const L = meta.levelRanks, ids = [];
+  const L = meta.levelRanks, ids = [], done = {};
   for (let i = 1; i <= L.length; i++) {
     const r = lv[i];
-    if (!r || !(r.solves > 0) || r.bestTime == null) break;
-    ids.push(i);
+    if (!r || !(r.solves > 0) || r.bestTime == null) continue;
+    ids.push(i); done[i] = true;
   }
   let rank = 0;
   for (let n = 1; n <= meta.ranks; n++) {
     let any = false, all = true;
-    for (let i = 0; i < L.length; i++) if (L[i] === n) { any = true; if (i >= ids.length) all = false; }
+    for (let i = 0; i < L.length; i++) if (L[i] === n) { any = true; if (!done[i + 1]) all = false; }
     if (!any || !all) break;
     rank = n;
   }
