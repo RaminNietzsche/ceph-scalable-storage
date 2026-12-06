@@ -19,6 +19,10 @@ command tables in a checkout of ceph/ceph (default: a shallow sparse clone of
   ``crushtool``, ``osdmaptool``, ``monmaptool``: option names (and the
   ``--op`` / command names where the tool has them).
 
+A release branch given as the source (``--ceph-src`` on a stable checkout, or
+``--ref tentacle``) stands for that release, not main: lines badged ``main`` or
+a later release are checked only against later branches that were loaded.
+
 Placeholders (``<pool>``, ``$POOL``, ``osd.$i``, ``...``) match any argument.
 Known-good lines the checker cannot model go in
 tools/ceph-commands-allowlist.yaml with a reason.
@@ -73,6 +77,14 @@ def src_rev(src: str) -> str:
         return subprocess.check_output(['git', '-C', src, 'rev-parse', 'HEAD'], text=True).strip()
     except Exception:  # noqa: BLE001
         return 'unknown'
+
+
+def src_release(src: str) -> str | None:
+    """The release key of a stable branch checkout (src/ceph_release: number, name, dev|rc|stable), else None."""
+    parts = read(os.path.join(src, 'src', 'ceph_release')).split()
+    if len(parts) >= 3 and parts[2] in ('rc', 'stable') and parts[1] in cephver.REL:
+        return parts[1]
+    return None
 
 
 def read(p):
@@ -1026,9 +1038,17 @@ def main():
 
     vocabs, notes = {}, []
     src = ensure_source(a.ceph_src, a.ref)
-    vocabs['main'] = Vocab(src)
-    revs = {'main': src_rev(src)}
+    # a release branch given as the main source (--ceph-src or --ref) is that release, not main: lines badged
+    # for a later release or for main are not expected to work there
+    base = src_release(src)
+    if base:
+        notes.append(f'- the main source is the `{base}` release branch, not main; lines badged `main` or later '
+                     f'than {cephver.REL[base][1]} are checked only against the later branches that were loaded')
+    vocabs[base or 'main'] = Vocab(src)
+    revs = {base or 'main': src_rev(src)}
     for r in wanted:
+        if r in vocabs:
+            continue
         try:
             rs = ensure_source(local.get(r), r)
             vocabs[r] = Vocab(rs)
@@ -1042,12 +1062,17 @@ def main():
     problems = defaultdict(lambda: {'msg': '', 'where': []})
     allowed_rows = defaultdict(list)
     cache = {}
+    unchecked = []
     for rel, ln, since, argv in items:
         tool = argv[0]
         st = stats[tool]
         st['n'] += 1
         inv = ' '.join(shlex.quote(w) if re.search(r'\s', w) else w for w in argv)
-        targets = ['main'] + ([r for r in order[order.index(since):] if r in vocabs] if since in order else [])
+        targets = (['main'] if 'main' in vocabs else []) + ([r for r in order[order.index(since):] if r in vocabs] if since in order else [])
+        if not targets:   # badged for main or a release newer than every source loaded
+            st['ok'] += 1
+            unchecked.append(f'{rel}:{ln}')
+            continue
         fails = []
         for r in targets:
             key = (r, tuple(argv))
@@ -1080,8 +1105,8 @@ def main():
         f'Checked against ceph/ceph {checked}. `ceph` lines go through the real argument parser '
         '(src/pybind/ceph_argparse.py) with the monitor, manager-module and admin-socket command tables '
         'and the config option schema; the other tools are checked against their command and option tables. '
-        'Every line is checked against main, and against the release its block badge names and every later '
-        'release branch.',
+        + ('Every line is checked against main, and against ' if 'main' in vocabs else 'Every line is checked against ')
+        + 'the release its block badge names and every later release branch that was loaded.',
         '',
         '| Tool | Invocations | OK | Allowlisted | Flagged |',
         '|---|---:|---:|---:|---:|',
@@ -1093,6 +1118,9 @@ def main():
     tot = {k: sum(x[k] for x in stats.values()) for k in ('n', 'ok', 'allow', 'bad')}
     lines.append(f'| **total** | {tot["n"]} | {tot["ok"]} | {tot["allow"]} | {tot["bad"]} |')
     lines.append('')
+    if unchecked:
+        notes.append(f'- {len(unchecked)} line(s) badged for main or a newer release than any loaded source were not '
+                     f'checked (counted as OK), e.g. `{unchecked[0]}`')
     lines += notes + ([''] if notes else [])
     if problems:
         lines += ['### Flagged', '',
