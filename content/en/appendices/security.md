@@ -339,6 +339,8 @@ A practical process:
 
 Examples from the public list that are relevant to RGW: CVE-2018-16889 (encryption keys in the logs), CVE-2019-3821 (file descriptor exhaustion), CVE-2020-1760 (an XSS through header splitting), CVE-2020-10753 and CVE-2021-3524 (header injection through CORS) and CVE-2023-46159 (a denial of service). Each was fixed in a point release; the lesson is the same every time: a supported release, kept at its latest point release.
 
+Squid 19.2.6 and Tentacle 20.2.4 (2026) closed two RGW flaws that bear directly on this appendix: CVE-2026-54330, where RGW applied the unsigned `x-amz-*` headers of a SigV4 request, so the holder of a presigned URL could gain more than the signer granted; and CVE-2026-39944, where STS session tokens were encrypted without authentication and could be bit-flipped into RGW administrator access. The same releases also closed CVE-2025-30156 (cephx) and CVE-2026-50152 (reading the monitor's config-key store with `mon 'allow r'`). From these releases on, a SigV4 request with an unsigned `host` or `x-amz-*` header is rejected with `403 AccessDenied`; the upgrade steps, testing clients and replacing the cephadm SSH key are in [Appendix I](#appJ).
+
 # Sources
 
 - RGW configuration reference (`src/common/options/rgw.yaml.in`): https://docs.ceph.com/en/latest/radosgw/config-ref/
