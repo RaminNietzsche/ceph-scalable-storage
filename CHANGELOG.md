@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Appendix I (upgrade): the three other vulnerabilities fixed in Squid 19.2.6 and Tentacle 20.2.4 (CVE-2026-39944, CVE-2026-50152, CVE-2026-54330), testing S3 clients against the stricter SigV4 check, replacing the cephadm SSH key, the `Content-Type` regression fixed in 19.2.7 and 20.2.5, the `UPGRADE_INCOMPATIBLE_HOST_CPU` warning, and the upcoming change to OSD and MDS key rotation on the Tentacle branch.
 - Chapters 7 and 11: since Tentacle 20.2.5, `ceph orch upgrade check` and `start` compare each host's CPU level (`cpu_isa_level`) with the target release and refuse or pause the upgrade with `UPGRADE_INCOMPATIBLE_HOST_CPU`; how to read the level with `cephadm gather-facts` and when to turn the check off.
 - The drill is now called «شبیه‌ساز حادثه برای Ceph» / "Incident drill for Ceph", the form the Ceph trademark policy suggests for a work about Ceph.
 - Badges have new art in the web edition: one SVG emblem per badge, drawn from `references/badges.yaml` by `tools/render_badges.py` (no image files). Six categories with their own frame and colour (reading, exploring, recall, habits, secret, lab medals), bronze, silver and gold rims, a three-star tier banner on tiered badges, an iridescent rim on earned secret badges, and a hand-drawn Ceph-themed glyph for each of the 52 badges. Locked badges are grey with a lock in both themes; unlocking pops the emblem with a shine in the toast (off under reduced motion). Badge ids, rules, XP and saved progress are unchanged.

@@ -130,6 +130,14 @@ The tables list only the changes that can break something during or right after 
 
 Squid 19.2.6 and Tentacle 20.2.4 fix CVE-2025-30156, an authentication bypass caused by the unauthenticated AES-128-CBC encryption of the old `aes` key type. They add a new key type, `aes256k` (AES256-CTS-HMAC-SHA384-192), and six health checks that report what still uses the old type. On an upgraded cluster both types stay allowed, and nothing stops working by itself; the work is to move every key to `aes256k` in the right order. The Linux kernel client supports `aes256k` from Linux 7.0 (and in distribution backports); older kernels need to keep an `aes` key.
 
+The same two releases close three more vulnerabilities that affect the upgrade plan:
+
+- **CVE-2026-39944:** RGW's STS session tokens were protected by the same unauthenticated encryption, so the holder of any valid token could flip bits and make itself an RGW administrator. It matters only where STS is enabled (`rgw_s3_auth_use_sts`).
+- **CVE-2026-50152:** any cephx key with `mon 'allow r'` could read the monitor's whole config-key store, including OSD LUKS passphrases and the SSH private key cephadm uses to reach every host. Replace the cephadm SSH key after the upgrade (below) and treat the other secrets in that store as exposed.
+- **CVE-2026-54330:** RGW applied unsigned `x-amz-*` headers instead of ignoring them, so the holder of a presigned PUT URL could gain more than the signer granted. From these releases on, a SigV4 request that carries an unsigned `host` or `x-amz-*` header is rejected with `403 AccessDenied`. Test your S3 clients against a patched staging gateway before the upgrade, upgrade the RGWs last and one at a time, and look for `Signature rejected` in the first upgraded gateway's log with `debug_rgw` at 5.
+
+Squid 19.2.6 and Tentacle 20.2.4 also rejected requests with an unsigned `Content-Type` or `x-amz-content-sha256`, which AWS S3 accepts; that broke presigned PUT uploads and was fixed in 19.2.7 and 20.2.5. This is one more reason to make the latest point release the target of each step, not 19.2.6 or 20.2.4.
+
 # Step by step with cephadm
 
 ## Step 1: Reef to Squid
@@ -182,7 +190,7 @@ ceph mon set auth_preferred_cipher aes256k
 ceph health detail | grep AUTH_INSECURE
 ```
 
-cephadm rotates the keys of the daemons it manages. Client keys are yours: rotate each one only when every host that uses it runs a client that supports `aes256k`, and distribute the new keyring at once. `ceph auth rotate` keeps the caps of the entity; never delete and recreate a key just to change its type, because that also resets its caps.
+cephadm rotates the keys of the daemons it manages. (Upcoming, not in a released version as of December 2026: on the Tentacle branch after 20.2.5, cephadm rotates OSD and MDS keys while it upgrades those daemons, and only when a health warning asks for it.) Client keys are yours: rotate each one only when every host that uses it runs a client that supports `aes256k`, and distribute the new keyring at once. `ceph auth rotate` keeps the caps of the entity; never delete and recreate a key just to change its type, because that also resets its caps.
 
 ```bash {since=squid}
 ceph auth get-or-create client.admin-backup mon 'allow *' -o client.admin-backup.keyring
@@ -204,6 +212,18 @@ ceph mon set auth_allowed_ciphers aes256k
 ::: {.warn}
 Remove `aes` from `auth_allowed_ciphers` only when no key of the old type is left. If `client.admin` or a daemon key still uses `aes`, the cluster locks you out and needs the emergency procedure of the upstream cephx documentation. Clients on kernels older than 7.0 need `aes` to stay allowed, with their own `aes` keys.
 :::
+
+Because of CVE-2026-50152, also replace the cephadm SSH key after this step. Create a new key pair, add its public key to the `authorized_keys` of cephadm's SSH user (root by default) on every host **before** you hand it to cephadm, then give it to cephadm and check access:
+
+```bash
+umask 077 ; ssh-keygen -t ed25519 -N '' -C cephadm -f cephadm-new
+ceph cephadm set-priv-key -i cephadm-new
+ceph cephadm set-pub-key -i cephadm-new.pub
+ceph cephadm check-host <host1>
+ceph orch host ls
+```
+
+When `check-host` succeeds for every host and `ceph orch host ls` shows none offline, remove the old public key from the hosts and delete the local private key file.
 
 ## Step 3: Squid to Tentacle
 
@@ -255,7 +275,7 @@ ceph progress
 ceph health detail
 ```
 
-`ceph -s` shows a progress bar for the upgrade, and `ceph versions` shows how many daemons of each type already run the new version. Watch for these warnings: `UPGRADE_FAILED_PULL` (a host cannot pull the image; stop and restart the upgrade with a correct image), `UPGRADE_NO_STANDBY_MGR`, `UPGRADE_OFFLINE_HOST` (the upgrade pauses until you resume it), and new `SLOW_OPS` or inactive PGs, which mean that you should pause and look before continuing. Keep the dashboards of chapter 20 open, especially client latency.
+`ceph -s` shows a progress bar for the upgrade, and `ceph versions` shows how many daemons of each type already run the new version. Watch for these warnings: `UPGRADE_FAILED_PULL` (a host cannot pull the image; stop and restart the upgrade with a correct image), `UPGRADE_NO_STANDBY_MGR`, `UPGRADE_OFFLINE_HOST` (the upgrade pauses until you resume it), `UPGRADE_INCOMPATIBLE_HOST_CPU` (since Tentacle 20.2.5: a host's CPU lacks the x86-64 level the target release needs, x86-64-v3 for Umbrella), and new `SLOW_OPS` or inactive PGs, which mean that you should pause and look before continuing. Keep the dashboards of chapter 20 open, especially client latency.
 
 # Pausing, stopping and rolling back
 
@@ -299,5 +319,6 @@ In one production upgrade the author took part in (details that could identify t
 - Upgrading Ceph with cephadm: https://docs.ceph.com/en/latest/cephadm/upgrade/
 - Upgrading and rotating cephx keys: https://docs.ceph.com/en/latest/rados/configuration/auth-config-ref/
 - CVE-2025-30156: https://docs.ceph.com/en/latest/security/CVE-2025-30156/
+- CVE-2026-39944, CVE-2026-50152 and CVE-2026-54330: https://docs.ceph.com/en/latest/security/CVE-2026-39944/, https://docs.ceph.com/en/latest/security/CVE-2026-50152/, https://docs.ceph.com/en/latest/security/CVE-2026-54330/
 - RGW zone features: https://docs.ceph.com/en/latest/radosgw/zone-features/
 - FastEC (`allow_ec_optimizations`): https://docs.ceph.com/en/latest/rados/operations/erasure-code/
