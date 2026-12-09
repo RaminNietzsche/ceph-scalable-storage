@@ -271,6 +271,24 @@ changes:
     status: confirmed
     en: "Point release 20.2.2 added the manager command `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]`; 20.2.3 made it aggregate and sort the OSDs of the whole bucket. Tentacle's cephadm does not use it."
     fa: "نسخه‌ی نقطه‌ای ۲۰.۲.۲ فرمان MGR `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]` را افزود؛ ۲۰.۲.۳ آن را طوری کرد که OSDهای کل bucket را تجمیع و مرتب کند. cephadm در Tentacle از آن استفاده نمی‌کند."
+  - rel: tentacle
+    area: cephx
+    ch: [4, 8]
+    status: confirmed
+    en: "Point release 20.2.4 (with Squid 19.2.6) fixed CVE-2025-30156 (cephx, new `aes256k` key type), CVE-2026-39944 (RGW STS tokens), CVE-2026-50152 (monitor config-key store readable with `mon 'allow r'`) and CVE-2026-54330 (unsigned `x-amz-*` headers in SigV4 requests, now rejected with 403)."
+    fa: "نسخه‌ی نقطه‌ای ۲۰.۲.۴ (همراه Squid 19.2.6) آسیب‌پذیری‌های CVE-2025-30156 (cephx، نوع کلید تازه‌ی `aes256k`)، CVE-2026-39944 (توکن‌های STS در RGW)، CVE-2026-50152 (خوانده شدن انبار config-key مانیتور با `mon 'allow r'`) و CVE-2026-54330 (سرآیندهای `x-amz-*` امضانشده در درخواست SigV4 که حالا با ۴۰۳ رد می‌شوند) را رفع کرد."
+  - rel: tentacle
+    area: RGW
+    ch: [4]
+    status: confirmed
+    en: "Point release 20.2.5 added AES-256-GCM for server-side encryption (`rgw_crypt_sse_algorithm`, default still `aes-256-cbc`) and `radosgw-admin bucket suspend` / `unsuspend`; `radosgw-admin bilog trim` without an end marker needs `--yes-i-really-mean-it`."
+    fa: "نسخه‌ی نقطه‌ای ۲۰.۲.۵ رمزنگاری AES-256-GCM را برای رمزنگاری سمت سرور (`rgw_crypt_sse_algorithm`، با پیش‌فرض هنوز `aes-256-cbc`) و فرمان‌های `radosgw-admin bucket suspend` و `unsuspend` را افزود؛ `radosgw-admin bilog trim` بدون end marker به `--yes-i-really-mean-it` نیاز دارد."
+  - rel: tentacle
+    area: cephadm
+    ch: [7, 11]
+    status: confirmed
+    en: "Point release 20.2.5 makes `ceph orch upgrade check` and `start` refuse or pause an upgrade (`UPGRADE_INCOMPATIBLE_HOST_CPU`) when a host's CPU lacks the x86-64 level of the target release (x86-64-v3 for Umbrella)."
+    fa: "نسخه‌ی نقطه‌ای ۲۰.۲.۵ کاری می‌کند که `ceph orch upgrade check` و `start` ارتقا را رد یا متوقف کنند (`UPGRADE_INCOMPATIBLE_HOST_CPU`) وقتی CPU یک میزبان سطح x86-64 نسخه‌ی مقصد را ندارد (برای Umbrella، x86-64-v3)."
   # ---------------------------------------------------------------- Umbrella
   - rel: umbrella
     area: cephadm
