@@ -207,7 +207,7 @@ With `rbd_cache_policy = writeback`, the CACHE layer is the old ObjectCacher: it
 
 ## The persistent cache (PWL) {#sec-38-5-3}
 
-`rbd_persistent_cache_mode` (default `disabled`) with the value `ssd` or `rwl` builds a persistent log on a local SSD or PMEM. A write is acknowledged after it is recorded in the local log and goes to RADOS later. The `dirty-cache` bit in features shows that the image has unwritten data on one host; opening it on another host is not allowed until the cache is flushed. This cache greatly reduces write latency, but turns the host into a data **point of failure**.
+`rbd_persistent_cache_mode` (default `disabled`) with the value `ssd` or `rwl` builds a persistent log on a local SSD or PMEM. A write is acknowledged after it is recorded in the local log and goes to RADOS later. The `dirty-cache` bit in features shows that the image has unwritten data on one host; opening it on another host is not allowed until the cache is flushed. This cache greatly reduces write latency, but turns the host into a data **point of failure**. (Upcoming, on the main branch for the next release: the PMEM backend and the `rwl` value are removed, and only `ssd` stays. Drain an `rwl` cache before such an upgrade: close or unmap the image cleanly, or run `rbd persistent-cache flush`, and only then change the mode; an image that still records a dirty `rwl` cache cannot take its exclusive lock after the upgrade.)
 
 # QoS {#sec-38-6}
 

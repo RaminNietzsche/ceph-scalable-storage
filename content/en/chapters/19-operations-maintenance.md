@@ -146,7 +146,7 @@ pseudocode: pg_autoscaler (this book's rewrite)
           elif pool.mode == 'warn': raise POOL_TOO_FEW_PGS / POOL_TOO_MANY_PGS
 ```
 
-The **threshold** prevents oscillation: the autoscaler only changes pg_num when the ideal value is at least three times (default `threshold=3.0`) larger or smaller than the current value. The minimum allowed threshold is 1.0 (`ceph osd pool set threshold`).
+The **threshold** prevents oscillation: the autoscaler only changes pg_num when the ideal value is at least three times (default `threshold=3.0`) larger or smaller than the current value. The minimum allowed threshold is 1.0 (`ceph osd pool set threshold`). (Upcoming, on the main branch for the next release: that command still works but prints a deprecation warning; the replacement is `ceph config set mgr mgr/pg_autoscaler/threshold <value>`, which already works today.)
 
 In current code (and Umbrella), the threshold for **increases** is dynamic at a few common sizes:
 

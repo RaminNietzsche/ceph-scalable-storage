@@ -207,7 +207,7 @@ rbd_cache_writethrough_until_flush: until the guest sends its first flush, behav
 
 ## cache پایدار (PWL) {#sec-38-5-3}
 
-`rbd_persistent_cache_mode` (پیش‌فرض `disabled`) با مقدار `ssd` یا `rwl` یک log پایدار روی SSD محلی یا PMEM می‌سازد. نوشتن پس از ثبت در log محلی تأیید می‌شود و بعداً به RADOS می‌رود. بیت `dirty-cache` در features نشان می‌دهد image داده‌ی ننوشته در یک میزبان دارد؛ باز کردن آن در میزبان دیگر تا flush شدن cache مجاز نیست. این cache تأخیر نوشتن را بسیار کم می‌کند، ولی میزبان را به **نقطه‌ی شکست** داده تبدیل می‌کند.
+`rbd_persistent_cache_mode` (پیش‌فرض `disabled`) با مقدار `ssd` یا `rwl` یک log پایدار روی SSD محلی یا PMEM می‌سازد. نوشتن پس از ثبت در log محلی تأیید می‌شود و بعداً به RADOS می‌رود. بیت `dirty-cache` در features نشان می‌دهد image داده‌ی ننوشته در یک میزبان دارد؛ باز کردن آن در میزبان دیگر تا flush شدن cache مجاز نیست. این cache تأخیر نوشتن را بسیار کم می‌کند، ولی میزبان را به **نقطه‌ی شکست** داده تبدیل می‌کند. (در راه، در شاخه‌ی main برای نسخه‌ی بعدی: پشتیبان PMEM و مقدار `rwl` حذف شده‌اند و فقط `ssd` می‌ماند. پیش از چنین ارتقایی cache از نوع `rwl` را خالی کنید: image را درست ببندید یا unmap کنید، یا `rbd persistent-cache flush` را اجرا کنید، و فقط پس از آن mode را عوض کنید؛ imageی که هنوز cache کثیف `rwl` ثبت کرده باشد پس از ارتقا قفل انحصاری‌اش را نمی‌گیرد.)
 
 # QoS {#sec-38-6}
 

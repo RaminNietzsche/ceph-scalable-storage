@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Chapters 19 and 38: upcoming changes on the main branch, marked as such: `ceph osd pool set threshold` prints a deprecation warning (use `mgr/pg_autoscaler/threshold`), and the `rwl` persistent write-log cache mode is removed (drain it before upgrading).
 - Chapter 4: `radosgw-admin bucket suspend` and `unsuspend` (Tentacle 20.2.5); AES-256-GCM server-side encryption arrived in Tentacle 20.2.5, not only in Umbrella, with `rgw_crypt_sse_algorithm` and the multisite caveat; S3 Select is deprecated on the Umbrella branch and on main (marked as upcoming).
 - Appendix J (RGW security): CVE-2026-54330 (unsigned `x-amz-*` headers in SigV4) and CVE-2026-39944 (STS tokens), with a pointer to the upgrade steps in Appendix I.
 - Appendix I (upgrade): the three other vulnerabilities fixed in Squid 19.2.6 and Tentacle 20.2.4 (CVE-2026-39944, CVE-2026-50152, CVE-2026-54330), testing S3 clients against the stricter SigV4 check, replacing the cephadm SSH key, the `Content-Type` regression fixed in 19.2.7 and 20.2.5, the `UPGRADE_INCOMPATIBLE_HOST_CPU` warning, and the upcoming change to OSD and MDS key rotation on the Tentacle branch.
