@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Versions appendix: status as of December 2026; Squid is past its estimated end date but still listed as active, latest point releases 19.2.7 and 20.2.5.
 - Chapters 19 and 38: upcoming changes on the main branch, marked as such: `ceph osd pool set threshold` prints a deprecation warning (use `mgr/pg_autoscaler/threshold`), and the `rwl` persistent write-log cache mode is removed (drain it before upgrading).
 - Chapter 4: `radosgw-admin bucket suspend` and `unsuspend` (Tentacle 20.2.5); AES-256-GCM server-side encryption arrived in Tentacle 20.2.5, not only in Umbrella, with `rgw_crypt_sse_algorithm` and the multisite caveat; S3 Select is deprecated on the Umbrella branch and on main (marked as upcoming).
 - Appendix J (RGW security): CVE-2026-54330 (unsigned `x-amz-*` headers in SigV4) and CVE-2026-39944 (STS tokens), with a pointer to the upgrade steps in Appendix I.
