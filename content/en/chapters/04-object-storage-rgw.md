@@ -191,7 +191,7 @@ backend rgw_write
 
 Points that the method alone does not tell you:
 
-- **POST is not always a write.** In S3, POST starts and completes multipart uploads and deletes many objects at once, but it also carries a few read requests such as S3 Select. Sending all POST to the writers is safe because both groups see the same data; it only means those reads use the writers' capacity.
+- **POST is not always a write.** In S3, POST starts and completes multipart uploads and deletes many objects at once, but it also carries a few read requests such as S3 Select (S3 Select is deprecated: on the Umbrella branch for 21.2.1 and on main, `rgw_disable_s3select` now defaults to `true`; not yet in a released version). Sending all POST to the writers is safe because both groups see the same data; it only means those reads use the writers' capacity.
 - **Multipart uploads stay together.** The parts are PUT requests and the start and completion are POST, so the whole upload goes to the write group.
 - **Signatures are not affected.** A SigV4 signature covers the Host header and the path. HAProxy in HTTP mode does not change them in this configuration, and `rgw_dns_name` or the zonegroup host names must still match the name clients use ("DNS and virtual-host access" below).
 - **Health checks.** `HEAD /` is what the cephadm ingress template uses for RGW (`option httpchk HEAD / HTTP/1.0`); here it is written with `http-check send`, the form the 3.2 manual describes.
@@ -213,6 +213,14 @@ radosgw-admin user list
 radosgw-admin key create --uid=alice --key-type=s3 --gen-access-key --gen-secret
 radosgw-admin user suspend --uid=alice
 radosgw-admin user enable --uid=alice
+```
+
+Since Tentacle 20.2.5 you can suspend a single bucket without suspending its owner, for example when one bucket must be closed during a security investigation while the owner's other buckets keep working. S3 requests to a suspended bucket fail with `403 BucketSuspended`, and `bucket stats` shows a `suspended` field:
+
+```bash {since=tentacle}
+radosgw-admin bucket suspend --bucket=builds
+radosgw-admin bucket stats --bucket=builds | jq .suspended
+radosgw-admin bucket unsuspend --bucket=builds
 ```
 
 The output of `user create` contains an `access_key` and `secret_key` pair that the S3 client uses to sign requests (AWS Signature v4).
@@ -612,7 +620,7 @@ With accounts (since Squid), the same policies can also be attached to users and
 
 ## Server-side encryption {#sec-04-11-4}
 
-RGW supports SSE-C (key from the client), SSE-KMS (key from Vault, KMIP or Barbican) and SSE-S3. Umbrella added AES-256-GCM encryption, and CopyObject also works for encrypted objects.
+RGW supports SSE-C (key from the client), SSE-KMS (key from Vault, KMIP or Barbican) and SSE-S3. AES-256-GCM encryption arrived in Tentacle 20.2.5 (and is in Umbrella), and the option `rgw_crypt_sse_algorithm` chooses the algorithm for new objects; its default in Tentacle and Umbrella is still `aes-256-cbc`, and an existing object is always read with the algorithm recorded in its metadata. Gateways older than 20.2.5 cannot decrypt a GCM object, so in multisite do not turn GCM on until every zone is upgraded. In Umbrella, CopyObject also works for encrypted objects. (Upcoming, on the main branch for the next release: the default of `rgw_crypt_sse_algorithm` has changed to `aes-256-gcm`.)
 
 ::: {.warn}
 SSE-C and SSE-KMS are only allowed over an HTTPS connection. If you terminate TLS at the load balancer, tell RGW that requests arrived securely (`rgw_trust_forwarded_https = true`), and turn this on only when you are sure the load balancer always sets or strips this header itself.
