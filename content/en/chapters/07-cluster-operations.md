@@ -238,7 +238,7 @@ cephadm performs upgrades automatically and in stages, and it respects the corre
 - Read the release notes of the target release in full, especially the "Upgrading" section and the incompatible changes.
 - Check the allowed upgrade path: Ceph usually supports upgrades from at most two major releases back.
 - The cluster must be `HEALTH_OK` and every PG `active+clean`.
-- For Umbrella, check the host prerequisites: the images are based on el10, and a CPU at the x86-64-v3 level is required.
+- For Umbrella, check the host prerequisites: the images are based on el10, and a CPU at the x86-64-v3 level is required. Since Tentacle 20.2.5, `ceph orch upgrade check` and `ceph orch upgrade start` compare each host's CPU level (the `cpu_isa_level` fact that cephadm gathers) with what the target release needs; if a host falls short, the upgrade does not start, or it pauses with the `UPGRADE_INCOMPATIBLE_HOST_CPU` health warning. Turn the check off with `ceph config set mgr mgr/cephadm/upgrade_cpu_isa_check false` only for custom images built for an older CPU.
 
 ```bash
 ceph versions

@@ -87,7 +87,7 @@ vagrant destroy -f          # wipe the lab completely
 ```
 
 ::: {.tip}
-If you are testing Umbrella, note that its images require a CPU at the **x86-64-v3** level. In libvirt, set the CPU model to `host-passthrough`; generic and older CPU models may not advertise this level, and the containers will not run. Umbrella is also based on el10, and cephadm needs Python 3.9 or newer on the host.
+If you are testing Umbrella, note that its images require a CPU at the **x86-64-v3** level. In libvirt, set the CPU model to `host-passthrough`; generic and older CPU models may not advertise this level, and the containers will not run. Umbrella is also based on el10, and cephadm needs Python 3.9 or newer on the host. Since Tentacle 20.2.5, `cephadm gather-facts | jq -r .cpu_isa_level` on a host prints the level cephadm detected (for example `x86-64-v2`), the same value that `ceph orch upgrade check` compares before an upgrade.
 :::
 
 ## A single-node cluster {#sec-11-2-4}
