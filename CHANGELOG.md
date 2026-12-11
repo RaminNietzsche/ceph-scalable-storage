@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 4: «گره» instead of «node» in the Persian text.
 - Chapter 3: «گره» instead of «node» in the Persian text.
 - Chapter 1: «گره» instead of «node» in the Persian text; the heading for declustered rebuild says «توزیع‌شده»; the PG-loss algorithm notes that the mon_target_pg_per_osd default is 100 in Tentacle and 200 in main and Umbrella.
 - Persian text: «فراداده» everywhere instead of the mixed «متادیتا», and «گره» instead of «node» in chapter 5.

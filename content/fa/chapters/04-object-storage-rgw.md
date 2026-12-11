@@ -92,7 +92,7 @@ pool index را هرگز erasure-coded نکنید (EC از omap پشتیبانی
 
 ## استقرار با cephadm {#sec-04-3-1}
 
-در گذشته RGW را دستی با بسته‌ها و ceph-deploy روی یک node جداگانه نصب می‌کردند. با cephadm یک دستور کافی است:
+در گذشته RGW را دستی با بسته‌ها و ceph-deploy روی یک گره جداگانه نصب می‌کردند. با cephadm یک دستور کافی است:
 
 ```bash
 ceph orch host label add ceph-node4 rgw
