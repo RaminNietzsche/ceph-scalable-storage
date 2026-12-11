@@ -8,7 +8,7 @@ lang: fa
 
 ::: {.tldr}
 
-- هر image با قالب ۲ از `rbd_id`، omap شیء `rbd_header.<id>` و اشیای داده‌ی `rbd_data.<id>.<objectno>` تشکیل می‌شود؛ متادیتا فقط از راه کلاس rbd تغییر می‌کند.
+- هر image با قالب ۲ از `rbd_id`، omap شیء `rbd_header.<id>` و اشیای داده‌ی `rbd_data.<id>.<objectno>` تشکیل می‌شود؛ فراداده فقط از راه کلاس rbd تغییر می‌کند.
 - striping پیش‌فرض اشیای پشت‌سرهم ۴ مگابایتی است؛ striping سفارشی نوشتن‌های کوچک ترتیبی را به‌صورت round-robin میان `stripe_count` شیء پخش می‌کند.
 - object map برای هر شیء دو بیت نگه می‌دارد تا fast-diff و `rbd du` لازم نباشد تک‌تک اشیا را بپرسند.
 - فصل با مرجع فرمان‌های rbd تمام می‌شود.
@@ -61,7 +61,7 @@ rados -p rbd listomapkeys rbd_header.5f3a2b8c1d4e
 | `data_pool_id` | s64 | فقط اگر data pool جدا باشد |
 | `create_timestamp`، `access_timestamp`، `modify_timestamp` | utime | زمان‌ها |
 | `snap_limit` | u64 | سقف تعداد snapshot |
-| `metadata_<key>` | string | متادیتای image؛ مثلاً `conf_rbd_cache` برای تنظیمات هر image |
+| `metadata_<key>` | string | فراداده‌ی image؛ مثلاً `conf_rbd_cache` برای تنظیمات هر image |
 | `migration` | cls_rbd_migration | وضعیت مهاجرت زنده |
 
 افزون بر omap، xattr ‏`lock.rbd_lock` (کلاس `lock`) قفل مشورتی را نگه می‌دارد که ManagedLock برای exclusive-lock از آن استفاده می‌کند (فصل ۳۸). همین شیء header هدف watch همه‌ی کلاینت‌های باز آن image است.
@@ -244,7 +244,7 @@ objects beyond the previous size (image grew) → HOLE or DATA_UPDATED
 | `rbd deep cp P/I P2/I2` / `rbd cp` | کپی (deep با snapshotها) |
 | `rbd trash {mv,ls,restore,rm,purge}` | سطل زباله |
 | `rbd migration {prepare,execute,commit,abort}` | مهاجرت زنده |
-| `rbd image-meta {list,get,set,remove} P/I` | متادیتا و تنظیمات هر image |
+| `rbd image-meta {list,get,set,remove} P/I` | فراداده و تنظیمات هر image |
 | `rbd config {pool,image,global} {get,set,list}` | تنظیمات سطح pool یا image |
 | `rbd namespace {create,ls,remove} P/NS` | namespace |
 | `rbd group {create,image add,snap create}` | گروه consistency |

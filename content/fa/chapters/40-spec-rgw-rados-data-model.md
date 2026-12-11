@@ -8,7 +8,7 @@ lang: fa
 
 ::: {.tldr}
 
-- poolهای هر zone بیشتر namespaceهایی درون چند pool مشترک‌اند و کاربران، bucketها و متادیتایشان آنجا هستند.
+- poolهای هر zone بیشتر namespaceهایی درون چند pool مشترک‌اند و کاربران، bucketها و فراداده‌شان آنجا هستند.
 - bucket index مجموعه‌ای از اشیای فقط-omap با نام `.dir.<marker>.<shard>` است که پس از reshard یک generation هم می‌گیرد.
 - bucketهای versioned یک OLH (object logical head) دارند که به نسخه‌ی جاری اشاره می‌کند.
 - manifest، head و tailهای شیء را به poolهای placement و storage classها نگاشت می‌کند؛ ETag در multipart برابر md5 روی md5 بخش‌ها به‌همراه تعداد بخش‌هاست.

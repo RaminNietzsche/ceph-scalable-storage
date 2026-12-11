@@ -11,7 +11,7 @@ lang: fa
 - period پیکربندی multisite را ثبت می‌کند؛ تغییرات stage و سپس commit می‌شوند و epoch بالا می‌رود.
 - metadata log، data log و bucket index log تغییرات را ثبت می‌کنند؛ zones_trace جلوی برگشت تغییرات به مبدأ را می‌گیرد.
 - اشیای وضعیت sync در log pool مربوط به zone مقصد و با نام zone مبدأ نگه داشته می‌شوند.
-- data sync با وجود خطاها marker هر shard را جلو می‌برد و خطاها را از error repo دوباره امتحان می‌کند؛ نوشتن متادیتا به zone اصلی نیاز دارد.
+- data sync با وجود خطاها marker هر shard را جلو می‌برد و خطاها را از error repo دوباره امتحان می‌کند؛ نوشتن فراداده به zone اصلی نیاز دارد.
 
 ```bash
 radosgw-admin bucket sync status --bucket logs --source-zone zone-a

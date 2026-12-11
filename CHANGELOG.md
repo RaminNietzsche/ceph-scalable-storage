@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Persian text: «فراداده» everywhere instead of the mixed «متادیتا», and «گره» instead of «node» in chapter 5.
 - Chapter 18: the RBD trash only helps after `rbd trash mv` or with `rbd_move_to_trash_on_remove` on; plain `rbd rm` deletes the image at once.
 - Chapter 17: about 2.3% of deep-scrub delays are clipped at each limit (about 4.6% in total), matching the ±2σ clamp in ScrubJob::adjust_deep_schedule; a stray comma in the Persian text.
 - Chapters 1 and 7 (Persian): verb agreement with «راهنماهای قدیمی‌تر» and a doubled «تا» in the capacity example.
