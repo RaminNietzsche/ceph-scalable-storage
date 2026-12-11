@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 14: Persian wording of the byte-throttle behaviour for very large ops.
 - Chapter 10: the mClock version note says that Tentacle took the v21.2.0 best_effort reservations and weights from v20.2.3.
 - Chapter 9: ceph-mgr loads modules into the main Python interpreter by default (sub-interpreters only via mgr_subinterpreter_modules), text and figure; the default RBD features include deep-flatten; wording of cephx user creation and of the mgr process.
 - Chapter 8: the stable-mod example now moves the right objects when pg_num grows from 12 to 13 (from PG 4 to the new PG 12); the extra movement when adding a host is about 12%, not 15% (2512 vs 2234); read-from-replica is an RBD and librados feature, not RGW.
