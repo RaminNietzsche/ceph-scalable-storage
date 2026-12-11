@@ -236,7 +236,7 @@ The `2~` prefix in the upload_id shows that the part keys are stored sorted with
 | `radosgw-admin metadata {list,get,put,rm} SECTION[:KEY]` | raw metadata |
 | `radosgw-admin zonegroup placement {list,add,modify}` / `zone placement {list,add,modify}` | placement and storage classes |
 | `radosgw-admin {realm,zonegroup,zone,period} ...` / `sync status` | multisite (chapter 42) |
-| `radosgw-admin orphans` / `rgw-orphan-list` | finding orphaned objects in the data pool |
+| `rgw-orphan-list` (the `radosgw-admin orphans` sub-commands are deprecated) | finding orphaned objects in the data pool |
 
 ```bash
 # example: the manifest of a 10 MiB object in STANDARD

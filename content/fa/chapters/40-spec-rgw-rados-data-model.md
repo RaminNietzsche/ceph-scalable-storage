@@ -236,7 +236,7 @@ complete(list of (n, etag)):
 | `radosgw-admin metadata {list,get,put,rm} SECTION[:KEY]` | فراداده‌ی خام |
 | `radosgw-admin zonegroup placement {list,add,modify}` / `zone placement {list,add,modify}` | placement و storage class |
 | `radosgw-admin {realm,zonegroup,zone,period} ...` / `sync status` | multisite (فصل ۴۲) |
-| `radosgw-admin orphans` / `rgw-orphan-list` | یافتن اشیای یتیم در pool داده |
+| `rgw-orphan-list` (زیرفرمان‌های `radosgw-admin orphans` منسوخ‌اند) | یافتن اشیای یتیم در pool داده |
 
 ```bash
 # مثال: manifest یک شیء 10 MiB در STANDARD

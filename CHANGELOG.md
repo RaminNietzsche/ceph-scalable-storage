@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 40: the radosgw-admin reference marks the orphans sub-commands as deprecated in favour of rgw-orphan-list.
 - Chapter 39: the sample journal status output now uses an entry_tid whose splay offset matches its object number (91420 in object 36).
 - Chapter 36: EOPNOTSUPP vs EPERM causes of a failing class call, the lowercase snap field in SnapMapper SNA_ keys, and the note on which installed classes are outside the default load list (lua, sdk).
 - Chapter 34: the user_version example now names at_version.version as the value compared with 94.
