@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 6: ceph-fuse matches the Ceph packages on the client, not the cluster version; the dirfrag section lists the cases where can_fragment and maybe_fragment refuse to split as the source has them (mdsdir, `.ceph`, stray contents; root via base inodes).
 - Chapter 4: «گره» instead of «node» in the Persian text.
 - Chapter 3: «گره» instead of «node» in the Persian text.
 - Chapter 1: «گره» instead of «node» in the Persian text; the heading for declustered rebuild says «توزیع‌شده»; the PG-loss algorithm notes that the mon_target_pg_per_osd default is 100 in Tentacle and 200 in main and Umbrella.

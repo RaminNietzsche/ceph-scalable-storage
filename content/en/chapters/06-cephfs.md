@@ -178,7 +178,7 @@ The kernel client is tied to the operating system's kernel version. New features
 
 ## ceph-fuse {#sec-06-3-3}
 
-`ceph-fuse` runs in user space and is based on libcephfs, so it always matches the cluster version and gets new features sooner; but it is slower because of the context switches between kernel and user space.
+`ceph-fuse` runs in user space and is based on libcephfs, so it matches the Ceph packages installed on the client (not the operating system kernel) and gets new features sooner; but it is slower because of the context switches between kernel and user space.
 
 ```bash
 sudo dnf install -y ceph-fuse
@@ -363,7 +363,7 @@ split_dir(dir, mds_bal_split_bits = 3) → 8 frags ; load of each child = parent
 hard cap: mds_bal_fragment_size_max = 100000 → a new dentry gets ENOSPC
 ```
 
-**Numeric example.** If 100000 files `file_NNNNN` are created one after another in one directory, and splitting is assumed to be immediate, the directory is split into 8 frags at entry 10001. Each frag has about 1250 entries and then they grow together. The second split happens almost simultaneously for all eight frags, between entries 79193 and 80693, and the number of frags reaches 64. At 100000 entries the frag sizes are 1462 to 1663. In practice the 5-second delay and the fast path (above 15000) determine how far beyond 10000 a very fast bulk creation gets. The 100000 cap is reached only when splitting is impossible. MDCache::can_fragment refuses to split in these cases: the file system is read-only, the MDS cluster is degraded, a scrub is running on the directory, the directory is quiesced, or it is the root, mdsdir or stray directory. maybe_fragment also skips base inodes. So **the CephFS root directory is never split** and cannot have more than 100000 entries. Put bulk files in subdirectories.
+**Numeric example.** If 100000 files `file_NNNNN` are created one after another in one directory, and splitting is assumed to be immediate, the directory is split into 8 frags at entry 10001. Each frag has about 1250 entries and then they grow together. The second split happens almost simultaneously for all eight frags, between entries 79193 and 80693, and the number of frags reaches 64. At 100000 entries the frag sizes are 1462 to 1663. In practice the 5-second delay and the fast path (above 15000) determine how far beyond 10000 a very fast bulk creation gets. The 100000 cap is reached only when splitting is impossible. MDCache::can_fragment refuses to split in these cases: the file system is read-only, the MDS cluster is degraded, a scrub is running on the directory, the directory is quiesced, the directory is mdsdir or `.ceph`, or it sits inside a stray directory. maybe_fragment also skips base inodes (root and mdsdir) and stray directories. So **the CephFS root directory is never split** and cannot have more than 100000 entries. Put bulk files in subdirectories.
 
 ![The number of dirfrags (blue, stepped) and the size of the largest frag (red) while creating 100000 entries in one directory, assuming immediate splitting. The dashed line is the 10000 threshold and the dotted line the fast-split threshold of 15000. After the first split, the size of the largest frag drops to about 1250 and climbs back towards 10000. Our simulation with rjenkins and the frag_t logic](figures/ch06/f10_fraggrowth.png){#fig-06-f10_fraggrowth}
 
