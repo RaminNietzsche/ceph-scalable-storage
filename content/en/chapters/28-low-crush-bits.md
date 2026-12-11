@@ -42,7 +42,7 @@ In chapters 1 and 8 we saw CRUSH as an algorithm that determines the location of
 
 | Step | Value in the example | Function |
 |---|---|---|
-| hash of the name | 0xD1895615 | `ceph_str_hash_rjenkins` (`common/ceph_hash.cc`) |
+| hash of the name `rbd_data.10ab2c3d4e5f.0000000000000000` | 0xD1895615 | `ceph_str_hash_rjenkins` (`common/ceph_hash.cc`) |
 | ps | 0x15 (= 0xD1895615 & 127) | `ceph_stable_mod(h, 128, 127)` |
 | PG | 3.15 | `pg_t(ps, pool)` |
 | x (pps) | 0x36D15C32 | `crush_hash32_2(RJENKINS1, ps, 3)` in `pg_pool_t::raw_pg_to_pps` |
