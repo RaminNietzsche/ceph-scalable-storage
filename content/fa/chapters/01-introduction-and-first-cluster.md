@@ -498,9 +498,9 @@ ceph df
 از نسخه‌ی Mimic به بعد پیکربندی Ceph به‌جای فایل‌های `ceph.conf` روی هر میزبان، در **پایگاه پیکربندی MONها** نگه داشته می‌شود. فایل `ceph.conf` روی میزبان‌ها تقریباً فقط نشانی MONها را دارد.
 
 ```bash
-ceph config dump                          # همه‌ی تنظیمات غیرپیش‌فرض
+ceph config dump                          # همه‌ی تنظیمات ذخیره‌شده در پایگاه پیکربندی MON
 ceph config get osd osd_memory_target     # مقدار برای یک نوع daemon
-ceph config set osd osd_max_backfills 2   # تغییر برای همه‌ی OSDها
+ceph config set osd osd_mclock_profile high_client_ops   # تغییر برای همه‌ی OSDها
 ceph config show osd.0 | head             # مقدار مؤثر روی یک daemon در حال اجرا
 ceph config help osd_memory_target        # توضیح، نوع و مقدار پیش‌فرض
 ```

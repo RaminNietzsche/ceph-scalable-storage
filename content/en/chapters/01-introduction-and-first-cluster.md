@@ -498,9 +498,9 @@ In environments without direct access to `quay.io`, you must build an internal r
 Since Mimic, Ceph configuration is kept in the **MONs' configuration database** instead of in `ceph.conf` files on each host. The `ceph.conf` file on the hosts holds little more than the MON addresses.
 
 ```bash
-ceph config dump                          # all non-default settings
+ceph config dump                          # every setting stored in the MON config database
 ceph config get osd osd_memory_target     # the value for one daemon type
-ceph config set osd osd_max_backfills 2   # change it for all OSDs
+ceph config set osd osd_mclock_profile high_client_ops   # change it for all OSDs
 ceph config show osd.0 | head             # the effective value on a running daemon
 ceph config help osd_memory_target        # description, type and default value
 ```
