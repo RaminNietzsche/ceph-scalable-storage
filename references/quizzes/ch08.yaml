@@ -40,7 +40,7 @@ questions:
   - id: add-host-move
     ref: sec-08-7-1
     q:
-      fa: "میزبان یازدهم را به کلاستری ده‌میزبانه با straw2 اضافه می‌کنید. تقریباً چه سهمی از جایگذاری نسخه‌ها جابه‌جا می‌شود؟"
+      fa: "میزبان یازدهم را به کلاستری ده‌میزبانه با straw2 اضافه می‌کنید. تقریباً چه سهمی از جای‌گذاری نسخه‌ها جابه‌جا می‌شود؟"
       en: "You add an eleventh host to a ten-host cluster that uses straw2. Roughly what share of replica placements moves?"
     options:
       - fa: "حدود نصف، چون همه‌ی PGها دوباره حساب می‌شوند"

@@ -115,7 +115,7 @@ paths:
             optional: true
             why: {fa: "اگر با RAID کار کرده‌اید ببینید چرا بازسازی و دیسک یدک دیگر جواب نمی‌دهد؛ اگر نه، از آن بگذرید.", en: "If you have run RAID, see why rebuilds and spare disks stop working at this scale; if not, skip it."}
           - ref: sec-01-4
-            why: {fa: "نقشه‌ی ذهنی کل سامانه: RADOS، دیمن‌ها، CRUSH، pool و مسیر نوشتن یک شیء.", en: "The mental map of the whole system: RADOS, the daemons, CRUSH, pools and the path of a written object."}
+            why: {fa: "نقشه‌ی ذهنی کل سامانه: RADOS، daemonها، CRUSH، pool و مسیر نوشتن یک شیء.", en: "The mental map of the whole system: RADOS, the daemons, CRUSH, pools and the path of a written object."}
           - ref: lab:placement
             min: 15
             why: {fa: "نام یک شیء را بنویسید و ببینید چطور به PG و OSD می‌رسد. چیزی لازم نیست نصب کنید.", en: "Type an object name and watch it become a PG and then OSDs. Nothing to install."}
@@ -287,13 +287,13 @@ paths:
       - title: {fa: "رفتار درست در مقیاس بزرگ", en: "Behaving well at scale"}
         steps:
           - ref: sec-04-10
-            why: {fa: "انتخاب shard نمایه، reshard پویا و لیست مرتب‌شده؛ مبنای طراحی bucket و کلید.", en: "Index shard choice, dynamic reshard and ordered listing: the basis for designing buckets and keys."}
+            why: {fa: "انتخاب shard ایندکس، reshard پویا و لیست مرتب‌شده؛ مبنای طراحی bucket و کلید.", en: "Index shard choice, dynamic reshard and ordered listing: the basis for designing buckets and keys."}
           - ref: lab:reshard
             min: 10
             why: {fa: "یک bucket را به میلیون‌ها شیء برسانید و ببینید کی و به چند shard شکسته می‌شود.", en: "Grow a bucket to millions of objects and see when, and into how many shards, it splits."}
           - ref: lab:rgwput
             min: 10
-            why: {fa: "یک PUT را دنبال کنید تا نمایه‌ی bucket و pool داده، همراه با شیءهای RADOS که می‌سازد.", en: "Follow a PUT to the bucket index and the data pool, with the RADOS objects it creates."}
+            why: {fa: "یک PUT را دنبال کنید تا ایندکس bucket و pool داده، همراه با شیءهای RADOS که می‌سازد.", en: "Follow a PUT to the bucket index and the data pool, with the RADOS objects it creates."}
           - ref: sec-41-6
             why: {fa: "محدودیت نرخ برای کاربر و bucket: چگونه تنظیم و اعمال می‌شود.", en: "Rate limits for users and buckets: how they are set and enforced."}
       - title: {fa: "چند سایت", en: "Across sites"}
@@ -338,7 +338,7 @@ paths:
       - title: {fa: "پایه‌ی Ceph", en: "Ceph basics"}
         steps:
           - ref: sec-01-4
-            why: {fa: "RADOS، دیمن‌ها، CRUSH و pool: واژگانی که Rook و ceph-csi فرض می‌گیرند.", en: "RADOS, the daemons, CRUSH and pools: the vocabulary that Rook and ceph-csi take for granted."}
+            why: {fa: "RADOS، daemonها، CRUSH و pool: واژگانی که Rook و ceph-csi فرض می‌گیرند.", en: "RADOS, the daemons, CRUSH and pools: the vocabulary that Rook and ceph-csi take for granted."}
       - title: {fa: "انتخاب و استقرار", en: "Choosing and deploying"}
         steps:
           - ref: sec-11-9
@@ -413,7 +413,7 @@ paths:
       - title: {fa: "اندازه‌گیری نیاز", en: "Sizing it"}
         steps:
           - ref: sec-01-5
-            why: {fa: "از نیازمندی تا معماری: سخت‌افزار هر دیمن، شبکه، ظرفیت و نسبت‌های پُری، دامنه‌های خرابی و تعداد گره.", en: "From requirements to architecture: hardware per daemon, network, capacity and fill ratios, failure domains and node count."}
+            why: {fa: "از نیازمندی تا معماری: سخت‌افزار هر daemon، شبکه، ظرفیت و نسبت‌های پُری، دامنه‌های خرابی و تعداد گره.", en: "From requirements to architecture: hardware per daemon, network, capacity and fill ratios, failure domains and node count."}
           - ref: sec-01-11
             why: {fa: "تعداد PG، احتمال از دست رفتن داده و زمان بازسازی با عدد؛ و مقایسه با RAID.", en: "PG count, the probability of data loss and rebuild time in numbers, and the comparison with RAID."}
           - ref: lab:capacity
@@ -507,7 +507,7 @@ paths:
         steps:
           - ref: sec-19-2
             hands_on: 15
-            why: {fa: "ارتقا با cephadm: ترتیب دیمن‌ها و ارتقای مرحله‌ای.", en: "Upgrading with cephadm: the order of the daemons and staggered upgrades."}
+            why: {fa: "ارتقا با cephadm: ترتیب daemonها و ارتقای مرحله‌ای.", en: "Upgrading with cephadm: the order of the daemons and staggered upgrades."}
           - ref: sec-19-10
             why: {fa: "پرچم‌های نگهداری که بازسازی ناخواسته را متوقف می‌کنند.", en: "The maintenance flags that stop unwanted rebuilding."}
           - ref: sec-07-6
@@ -557,7 +557,7 @@ paths:
             hands_on: 45
             why: {fa: "نقشه‌ی مخزن، ساخت و محیط توسعه، کلاس‌های اصلی، مدل thread و مسیر کامل یک نوشتن.", en: "The repository map, build and development environment, the main classes, the thread model and a full write path."}
           - ref: sec-08-6
-            why: {fa: "از درون کد: جایگذاری، احراز هویت و پیام‌رسانی.", en: "Inside the code: placement, authentication and messaging."}
+            why: {fa: "از درون کد: جای‌گذاری، احراز هویت و پیام‌رسانی.", en: "Inside the code: placement, authentication and messaging."}
           - ref: appM
             optional: true
             why: {fa: "هر دستور و گزینه‌ی خط فرمان با خط سورس آن؛ موارد مستندنشده و کهنه جای خوبی برای نخستین وصله به کد یا مستندات‌اند.", en: "Every command-line command and option with its source line; the undocumented and stale ones are a good place for a first patch to the code or the docs."}
@@ -583,7 +583,7 @@ paths:
             why: {fa: "قالب روی دیسک BlueStore و BlueFS.", en: "The BlueStore and BlueFS on-disk format."}
           - ref: ch25
             why: {fa: "RocksDB درون BlueStore: WAL، memtable، SST و compaction.", en: "RocksDB inside BlueStore: the WAL, memtable, SSTs and compaction."}
-      - title: {fa: "جایگذاری و شبکه", en: "Placement and the network"}
+      - title: {fa: "جای‌گذاری و شبکه", en: "Placement and the network"}
         steps:
           - ref: ch28
             why: {fa: "CRUSH در سطح بیت: از rjenkins تا upmap.", en: "CRUSH at the bit level, from rjenkins to upmap."}
