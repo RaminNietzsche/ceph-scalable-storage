@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 8: the stable-mod example now moves the right objects when pg_num grows from 12 to 13 (from PG 4 to the new PG 12); the extra movement when adding a host is about 12%, not 15% (2512 vs 2234); read-from-replica is an RBD and librados feature, not RGW.
 - Chapter 6: ceph-fuse matches the Ceph packages on the client, not the cluster version; the dirfrag section lists the cases where can_fragment and maybe_fragment refuse to split as the source has them (mdsdir, `.ceph`, stray contents; root via base inodes).
 - Chapter 4: «گره» instead of «node» in the Persian text.
 - Chapter 3: «گره» instead of «node» in the Persian text.

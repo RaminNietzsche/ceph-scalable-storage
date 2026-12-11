@@ -247,7 +247,7 @@ static inline int ceph_stable_mod(int x, int b, int bmask)
 }
 ```
 
-`b` is the number of PGs and `bmask` is the smallest power of 2 minus one that is at least `b`. If pg_num is not a power of 2 (for example 12 with bmask=15), the values 12 to 15, which have no corresponding PG, are "folded" into the lower half (4 to 7). The important result: when pg_num grows from 12 to 13, only the objects that went to PG 5 and whose hash falls on 13 move; that is, PG splitting is **local** and the data is not all reshuffled. This property is what made gradual pg_num increases (since Nautilus) possible.
+`b` is the number of PGs and `bmask` is the smallest power of 2 minus one that is at least `b`. If pg_num is not a power of 2 (for example 12 with bmask=15), the values 12 to 15, which have no corresponding PG, are "folded" into the lower half (4 to 7). The important result: when pg_num grows from 12 to 13, only the objects that went to PG 4 and whose `hash & 15` equals 12 move, to the new PG 12; that is, PG splitting is **local** and the data is not all reshuffled. This property is what made gradual pg_num increases (since Nautilus) possible.
 
 ::: {.note}
 For this reason, when pg_num is not a power of 2, PG sizes are unequal: the "folded" PGs have roughly twice as much data. This is one of the reasons for the power-of-2 recommendation and for the autoscaler's behaviour (chapter 19).
@@ -370,7 +370,7 @@ ideal = pg_num × size × (new host weight / total weight)               # 24576
 
 **Result.** Of 24576 replica placements, 2184 (8.89%) went to the new host. The ideal is 2234 (9.09%). This is exactly the behaviour straw2 guarantees: each item has an independent "draw" `ln(u)/w` (the `generate_exponential_distribution` function), and adding an item changes the winner only where the new item's draw is higher.
 
-But another 328 placements (1.33%) moved between old OSDs. A real example from this mapping: PG `1.58` went from `[76, 113, 46]` to `[76, 125, 116]`. The new host took the second position and host 9 was pushed to the third. In `crush_choose_firstn` the leaf within a host is chosen with `sub_r = r >> (vary_r − 1)`, i.e. it depends on the position's r. So within the same host 9, osd.116 was chosen instead of osd.113. The practical consequence is that adding capacity causes about 15% more movement than the ideal (2512 versus 2234). Take this into account when estimating backfill time.
+But another 328 placements (1.33%) moved between old OSDs. A real example from this mapping: PG `1.58` went from `[76, 113, 46]` to `[76, 125, 116]`. The new host took the second position and host 9 was pushed to the third. In `crush_choose_firstn` the leaf within a host is chosen with `sub_r = r >> (vary_r − 1)`, i.e. it depends on the position's r. So within the same host 9, osd.116 was chosen instead of osd.113. The practical consequence is that adding capacity causes about 12% more movement than the ideal (2512 versus 2234). Take this into account when estimating backfill time.
 
 ![Adding an eleventh host (12 OSDs) to a 10 × 12 cluster with straw2, a three-replica pool and 8192 PGs, measured with osdmaptool. Grey is the ideal share, green the replicas that went to the new host, and orange the movement between old OSDs caused by the position's r changing in chooseleaf](figures/ch08/f07_addhost.png){#fig-08-f07_addhost}
 
@@ -459,7 +459,7 @@ ceph config get mon ms_cluster_mode
 So write latency equals the slowest OSD in the acting set plus two network round trips. This is why one slow disk slows down the whole cluster (chapter 17). In an EC pool the primary splits the data into k data chunks and m parity chunks and sends each chunk to one OSD (chapter 13).
 
 ::: {.note}
-By default reads are served by the primary. RBD and RGW clients can, under certain conditions, read from the nearest replica (for example the `rbd_read_from_replica_policy` option with the values balance and localize), which is useful in clusters stretched across sites.
+By default reads are served by the primary. RBD clients (and librados applications that set the balance or localize flag on read operations) can, under certain conditions, read from the nearest replica (for example the `rbd_read_from_replica_policy` option with the values balance and localize), which is useful in clusters stretched across sites.
 :::
 
 ## PG states {#sec-08-9-2}
