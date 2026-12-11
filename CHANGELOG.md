@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Appendix J (Persian): clearer wording in the threat table and in the lesson drawn from past RGW CVEs.
 - Chapters 7, 19 and 28: the `read` and `upmap-read` balancer modes arrived in Squid (Reef brought `pg-upmap-primary` and the offline read balancer in `osdmaptool`); both still need Reef or newer clients.
 - Chapters 6, 7 and 8 no longer refer to an earlier book; they compare with older Ceph releases and older guides instead. Chapter 7: `ceph config dump` lists the settings stored in the monitor configuration database.
 - Chapter 1, centralised configuration: the `ceph config set` example sets `osd_mclock_profile` instead of `osd_max_backfills`, which the default mClock scheduler ignores unless `osd_mclock_override_recovery_settings` is on (chapter 21); `ceph config dump` lists what is stored in the monitor configuration database, not every non-default value.
