@@ -9,7 +9,7 @@ sequenceDiagram
   P->>P: _range_available_for_scrub? otherwise RangeBlocked
   P->>R1: MOSDRepScrub(start, end, deep, scrub_to)
   P->>R2: MOSDRepScrub(start, end, deep, scrub_to)
-  P->>BE: build_scrub_map_chunk (data read in 4 MiB steps in deep)
+  P->>BE: build_scrub_map_chunk (data read in osd_deep_scrub_stride steps in deep)
   R1-->>P: MOSDRepScrubMap (size, attrs, data and omap digests)
   R2-->>P: MOSDRepScrubMap
   P->>P: select_auth_object for each object ⇒ inconsistencies

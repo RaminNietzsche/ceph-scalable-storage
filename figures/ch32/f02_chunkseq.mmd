@@ -9,7 +9,7 @@ sequenceDiagram
   P->>P: _range_available_for_scrub؟ در غیر این صورت RangeBlocked
   P->>R1: MOSDRepScrub(start, end, deep, scrub_to)
   P->>R2: MOSDRepScrub(start, end, deep, scrub_to)
-  P->>BE: build_scrub_map_chunk (خواندن داده در گام‌های 4 MiB در deep)
+  P->>BE: build_scrub_map_chunk (خواندن داده در گام‌های osd_deep_scrub_stride در deep)
   R1-->>P: MOSDRepScrubMap (اندازه، attrs، digest داده و omap)
   R2-->>P: MOSDRepScrubMap
   P->>P: select_auth_object برای هر شیء ⇒ ناسازگاری‌ها

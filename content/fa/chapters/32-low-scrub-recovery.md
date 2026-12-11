@@ -75,7 +75,7 @@ initiate_scrub (هر tick مربوط به OSD):
 
 ## انتخاب chunk و preemption {#sec-32-3-1}
 
-![توالی یک chunk. primary فهرست اشیای بازه را از PGBackend می‌گیرد، مرز را طوری تنظیم می‌کند که head و cloneهایش در یک chunk بمانند، بازه را قفل می‌کند و به replicaها MOSDRepScrub می‌فرستد. هر طرف نقشه‌ی خود را می‌سازد (در deep، خواندن داده در گام‌های 4 MiB). سپس primary نقشه‌ها را مقایسه می‌کند. نوشتن مشتری در بازه‌ی قفل‌شده chunk را preempt می‌کند](figures/ch32/f02_chunkseq.png){#fig-32-f02_chunkseq}
+![توالی یک chunk. primary فهرست اشیای بازه را از PGBackend می‌گیرد، مرز را طوری تنظیم می‌کند که head و cloneهایش در یک chunk بمانند، بازه را قفل می‌کند و به replicaها MOSDRepScrub می‌فرستد. هر طرف نقشه‌ی خود را می‌سازد (در deep، خواندن داده در گام‌های `osd_deep_scrub_stride`). سپس primary نقشه‌ها را مقایسه می‌کند. نوشتن مشتری در بازه‌ی قفل‌شده chunk را preempt می‌کند](figures/ch32/f02_chunkseq.png){#fig-32-f02_chunkseq}
 
 ::: {.algo #alg-32-2 title="انتخاب بازه‌ی chunk با کوچک‌شدن پس از preemption" src="src/osd/scrubber/pg_scrubber.cc :: PgScrubber::select_range؛ preemption_data_t::adjust_left در pg_scrubber.h" complexity="O(chunk) برای فهرست کردن؛ کل PG در O(N/chunk) دور"}
 :::
@@ -123,7 +123,7 @@ dcount(oi) = [data_digest present] + [omap_digest present]
 **مثال عددی.** شیء `rbd_data.abc.0000000000000012` روی سه shard. primary (osd.4): oi.version = 812'5530 و هر دو digest ثبت شده‌اند. osd.9: همان نسخه، فقط data_digest ثبت شده است. osd.11: خطای خواندن (EIO از BlueStore به خاطر ناهمخوانی checksum). نتیجه: osd.11 کنار گذاشته و در `shard_info` با `read_error` علامت می‌خورد. میان osd.4 و osd.9 نسخه برابر است، اما dcount(osd.4)=2 > dcount(osd.9)=1، پس osd.4 معتبر است. اگر digest داده‌ی osd.9 با osd.4 فرق کند، ناسازگاری `data_digest_mismatch` برای osd.9 هم ثبت می‌شود. خروجی `rados list-inconsistent-obj` همین ساختار را نشان می‌دهد.
 
 ::: {.deep}
-**digest در deep scrub.** در deep scrub، هر شیء در گام‌های `osd_deep_scrub_stride` (4 MiB) خوانده و crc32c آن به‌صورت پیوسته محاسبه می‌شود. omap در دسته‌های `osd_deep_scrub_keys` (1024 کلید) پیمایش و digest آن ساخته می‌شود. اگر شیء digest ذخیره‌شده در object_info داشته باشد، مقدار محاسبه‌شده با آن هم مقایسه می‌شود. در غیر این صورت، اگر شیء از `osd_deep_scrub_update_digest_min_age` قدیمی‌تر باشد، در WaitDigestUpdate digest ثبت می‌شود. در EC، هر shard hash خودش را دارد و بررسی ناسازگاری در `check_ec_stripe_digests` در سطح stripe انجام می‌شود (برای جزئیات ریاضی EC فصل ۲۷ را ببینید).
+**digest در deep scrub.** در deep scrub، هر شیء در گام‌های `osd_deep_scrub_stride` (4 MiB در main؛ 512 KiB در Squid و Tentacle) خوانده و crc32c آن به‌صورت پیوسته محاسبه می‌شود. omap در دسته‌های `osd_deep_scrub_keys` (1024 کلید) پیمایش و digest آن ساخته می‌شود. اگر شیء digest ذخیره‌شده در object_info داشته باشد، مقدار محاسبه‌شده با آن هم مقایسه می‌شود. در غیر این صورت، اگر شیء از `osd_deep_scrub_update_digest_min_age` قدیمی‌تر باشد، در WaitDigestUpdate digest ثبت می‌شود. در EC، هر shard hash خودش را دارد و بررسی ناسازگاری در `check_ec_stripe_digests` در سطح stripe انجام می‌شود (برای جزئیات ریاضی EC فصل ۲۷ را ببینید).
 :::
 
 # recovery و backfill {#sec-32-4}

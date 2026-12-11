@@ -75,7 +75,7 @@ Before starting, `PgScrubber` reserves one slot of `osd_max_scrubs` (default 3) 
 
 ## Choosing the chunk and preemption {#sec-32-3-1}
 
-![The sequence of one chunk. The primary gets the list of objects in the range from the PGBackend, adjusts the boundary so that a head and its clones stay in one chunk, locks the range and sends MOSDRepScrub to the replicas. Each side builds its own map (in deep, reading the data in 4 MiB steps). Then the primary compares the maps. A client write in the locked range preempts the chunk](figures/ch32/f02_chunkseq.png){#fig-32-f02_chunkseq}
+![The sequence of one chunk. The primary gets the list of objects in the range from the PGBackend, adjusts the boundary so that a head and its clones stay in one chunk, locks the range and sends MOSDRepScrub to the replicas. Each side builds its own map (in deep, reading the data in `osd_deep_scrub_stride` steps). Then the primary compares the maps. A client write in the locked range preempts the chunk](figures/ch32/f02_chunkseq.png){#fig-32-f02_chunkseq}
 
 ::: {.algo #alg-32-2 title="Choosing the chunk range, shrinking after preemption" src="src/osd/scrubber/pg_scrubber.cc :: PgScrubber::select_range; preemption_data_t::adjust_left in pg_scrubber.h" complexity="O(chunk) for listing; the whole PG in O(N/chunk) rounds"}
 :::
@@ -123,7 +123,7 @@ dcount(oi) = [data_digest present] + [omap_digest present]
 **Numerical example.** The object `rbd_data.abc.0000000000000012` on three shards. The primary (osd.4): oi.version = 812'5530 and both digests recorded. osd.9: the same version, only data_digest recorded. osd.11: a read error (EIO from BlueStore because of a checksum mismatch). The result: osd.11 is excluded and marked with `read_error` in `shard_info`. Between osd.4 and osd.9 the version is equal, but dcount(osd.4)=2 > dcount(osd.9)=1, so osd.4 is authoritative. If osd.9's data digest differs from osd.4's, a `data_digest_mismatch` inconsistency is also recorded for osd.9. The output of `rados list-inconsistent-obj` shows this same structure.
 
 ::: {.deep}
-**Digests in deep scrub.** In a deep scrub, each object is read in steps of `osd_deep_scrub_stride` (4 MiB) and its crc32c is computed incrementally. The omap is walked in batches of `osd_deep_scrub_keys` (1024 keys) and its digest is built. If the object has a digest stored in its object_info, the computed value is also compared with it. Otherwise, if the object is older than `osd_deep_scrub_update_digest_min_age`, the digest is recorded in WaitDigestUpdate. In EC, each shard has its own hash, and the inconsistency check is done at the stripe level in `check_ec_stripe_digests` (for the mathematical details of EC see chapter 27).
+**Digests in deep scrub.** In a deep scrub, each object is read in steps of `osd_deep_scrub_stride` (4 MiB in main; 512 KiB in Squid and Tentacle) and its crc32c is computed incrementally. The omap is walked in batches of `osd_deep_scrub_keys` (1024 keys) and its digest is built. If the object has a digest stored in its object_info, the computed value is also compared with it. Otherwise, if the object is older than `osd_deep_scrub_update_digest_min_age`, the digest is recorded in WaitDigestUpdate. In EC, each shard has its own hash, and the inconsistency check is done at the stripe level in `check_ec_stripe_digests` (for the mathematical details of EC see chapter 27).
 :::
 
 # recovery and backfill {#sec-32-4}

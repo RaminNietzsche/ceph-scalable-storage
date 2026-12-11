@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 32: osd_deep_scrub_stride is 4 MiB only in main; Squid and Tentacle default to 512 KiB (text and the chunk-sequence figure).
 - Chapter 32: the 68% window of the next deep scrub after Monday 10:00 starts at about 00:30 on Sunday (5.6 days later), not 22:00 on Saturday.
 - Chapter 31: NVMe-oF gateway locations and disaster mode (set-location, disaster-set) exist from Tentacle v20.2.2, not only in main; listeners appears from v20.2.1; ok-to-stop and mon_nvmeofgw_max_down_gws are marked as main-only.
 - Chapter 30: crimson_reactor_backend, crimson_poll_mode, crimson_cpu_num, crimson_cpu_set, crimson_bluestore_cpu_set and dump_store_shards are marked as main-only, with the Squid/Tentacle option names (crimson_seastar_num_threads, crimson_seastar_cpu_cores, crimson_alien_thread_cpu_cores) where they exist.

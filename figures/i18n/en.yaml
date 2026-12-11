@@ -2124,7 +2124,7 @@ ch32/f02_chunkseq:
   فهرست hobjectها و candidate_end: list of hobjects and candidate_end
   جابه‌جایی end تا head و clone در یک chunk باشند: move end so that head and clones are in one chunk
   _range_available_for_scrub؟ در غیر این صورت RangeBlocked: _range_available_for_scrub? otherwise RangeBlocked
-  build_scrub_map_chunk (خواندن داده در گام‌های 4 MiB در deep): build_scrub_map_chunk (data read in 4 MiB steps in deep)
+  build_scrub_map_chunk (خواندن داده در گام‌های osd_deep_scrub_stride در deep): build_scrub_map_chunk (data read in osd_deep_scrub_stride steps in deep)
   MOSDRepScrubMap (اندازه، attrs، digest داده و omap): MOSDRepScrubMap (size, attrs, data and omap digests)
   select_auth_object برای هر شیء ⇒ ناسازگاری‌ها: select_auth_object for each object ⇒ inconsistencies
   'اگر نوشتن مشتری در محدوده رسید: preemption': 'if a client write hits the range: preemption'
