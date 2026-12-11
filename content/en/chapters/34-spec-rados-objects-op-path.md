@@ -253,7 +253,7 @@ finish_ctx(ctx, log_op_type):
                                     user_at_version, reqid, mtime, return_code))
 ```
 
-**Numerical example.** PG 3.1f is at epoch 1462 with `last_update = 1462'92` and `last_user_version = 93`. A write to object A (whose `user_version` is 40) arrives. at_version becomes `1462'93`. user_at_version is max(93, 40) + 1 = 94, and since 93 is not greater than 94 it stays 94. So after the write, A has `version = 1462'93` and `user_version = 94`. Note: user_version is monotonic at the **PG** level, not at the object level; so an object can jump from 40 to 94 between two of its own changes. A program that builds a compare-and-swap pattern with `assert_version` (chapter 14) relies only on it being unique and increasing, not on it being contiguous.
+**Numerical example.** PG 3.1f is at epoch 1462 with `last_update = 1462'92` and `last_user_version = 93`. A write to object A (whose `user_version` is 40) arrives. at_version becomes `1462'93`. user_at_version is max(93, 40) + 1 = 94, and since `at_version.version` (93) is not greater than 94 it stays 94. So after the write, A has `version = 1462'93` and `user_version = 94`. Note: user_version is monotonic at the **PG** level, not at the object level; so an object can jump from 40 to 94 between two of its own changes. A program that builds a compare-and-swap pattern with `assert_version` (chapter 14) relies only on it being unique and increasing, not on it being contiguous.
 
 ## Replication and commit {#sec-34-6-1}
 

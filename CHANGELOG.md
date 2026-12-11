@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 34: the user_version example now names at_version.version as the value compared with 94.
 - Chapter 33: a hot PG is reachable only by the two threads of its shard, and the PG lock serialises its ops, so in practice one thread works on it at a time (was "at most two threads work on it").
 - Chapter 32: osd_deep_scrub_stride is 4 MiB only in main; Squid and Tentacle default to 512 KiB (text and the chunk-sequence figure).
 - Chapter 32: the 68% window of the next deep scrub after Monday 10:00 starts at about 00:30 on Sunday (5.6 days later), not 22:00 on Saturday.

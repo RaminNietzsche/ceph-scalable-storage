@@ -253,7 +253,7 @@ finish_ctx(ctx, log_op_type):
                                     user_at_version, reqid, mtime, return_code))
 ```
 
-**مثال عددی.** PG ‏3.1f در epoch ‏1462 است و `last_update = 1462'92` و `last_user_version = 93`. یک نوشتن روی شیء A (که `user_version`ش 40 است) می‌رسد. at_version برابر `1462'93` می‌شود. user_at_version برابر max(93, 40) + 1 = 94 است و چون 93 بزرگ‌تر از 94 نیست، همان 94 می‌ماند. پس A پس از نوشتن `version = 1462'93` و `user_version = 94` دارد. نکته: user_version در سطح **PG** یکنواخت است، نه در سطح شیء؛ پس یک شیء ممکن است بین دو تغییر خودش از 40 به 94 بپرد. برنامه‌ای که با `assert_version` الگوی compare-and-swap می‌سازد (فصل ۱۴) فقط به یکتایی و افزایشی بودن آن تکیه می‌کند، نه به پیوستگی‌اش.
+**مثال عددی.** PG ‏3.1f در epoch ‏1462 است و `last_update = 1462'92` و `last_user_version = 93`. یک نوشتن روی شیء A (که `user_version`ش 40 است) می‌رسد. at_version برابر `1462'93` می‌شود. user_at_version برابر max(93, 40) + 1 = 94 است و چون `at_version.version` (یعنی 93) بزرگ‌تر از 94 نیست، همان 94 می‌ماند. پس A پس از نوشتن `version = 1462'93` و `user_version = 94` دارد. نکته: user_version در سطح **PG** یکنواخت است، نه در سطح شیء؛ پس یک شیء ممکن است بین دو تغییر خودش از 40 به 94 بپرد. برنامه‌ای که با `assert_version` الگوی compare-and-swap می‌سازد (فصل ۱۴) فقط به یکتایی و افزایشی بودن آن تکیه می‌کند، نه به پیوستگی‌اش.
 
 ## تکثیر و commit {#sec-34-6-1}
 
