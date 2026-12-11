@@ -148,13 +148,13 @@ check_quota(bucket, owner, num_objs = 1, size):
 
 # محدودیت نرخ {#sec-41-6}
 
-::: {.algo #alg-41-5 title="سطل توکن در هر RGW" src="src/rgw/rgw_ratelimit.h :: RateLimiterEntry؛ src/rgw/rgw_process.cc" complexity="O(1) به‌ازای هر درخواست؛ یک ورودی برای هر account، کاربر و bucket در حافظه‌ی هر RGW"}
+::: {.algo #alg-41-5 title="سطل توکن در هر RGW" src="src/rgw/rgw_ratelimit.h :: RateLimiterEntry؛ src/rgw/rgw_process.cc" complexity="O(1) به‌ازای هر درخواست؛ یک ورودی برای هر کاربر و bucket (و در شاخه‌ی main، هر account) در حافظه‌ی هر RGW"}
 :::
 
 ```text
 pseudocode
 tokens kept ×1000 (fixed point) ; interval = rgw_ratelimit_interval (60 s)
-on request, levels checked in order: account, user, bucket (each with its own bucket of tokens):
+on request, levels checked in order: user (or anonymous), bucket; main adds an account level first (each with its own bucket of tokens):
     elapsed = now - ts ; refill = limit × elapsed / interval  (capped at limit)
     op type ∈ {read, write, list, delete}            # list/delete classes: main branch
     if ops tokens < 1 or bytes tokens < 0:

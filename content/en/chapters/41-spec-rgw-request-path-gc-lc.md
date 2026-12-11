@@ -148,13 +148,13 @@ Two consequences: the quota is read from a cache in each RGW, so several RGWs at
 
 # Rate limits {#sec-41-6}
 
-::: {.algo #alg-41-5 title="A token bucket in each RGW" src="src/rgw/rgw_ratelimit.h :: RateLimiterEntry; src/rgw/rgw_process.cc" complexity="O(1) per request; one entry for each account, user and bucket in each RGW's memory"}
+::: {.algo #alg-41-5 title="A token bucket in each RGW" src="src/rgw/rgw_ratelimit.h :: RateLimiterEntry; src/rgw/rgw_process.cc" complexity="O(1) per request; one entry for each user and bucket (and, in the main branch, account) in each RGW's memory"}
 :::
 
 ```text
 pseudocode
 tokens kept ×1000 (fixed point) ; interval = rgw_ratelimit_interval (60 s)
-on request, levels checked in order: account, user, bucket (each with its own bucket of tokens):
+on request, levels checked in order: user (or anonymous), bucket; main adds an account level first (each with its own bucket of tokens):
     elapsed = now - ts ; refill = limit × elapsed / interval  (capped at limit)
     op type ∈ {read, write, list, delete}            # list/delete classes: main branch
     if ops tokens < 1 or bytes tokens < 0:

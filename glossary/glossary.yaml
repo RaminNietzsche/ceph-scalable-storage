@@ -147,7 +147,7 @@
   en: Automatic increase of the index shard count of a large bucket in RGW
 - term: Erasure coding
   fa_term: کدگذاری پاک‌شونده
-  fa: کد پاک‌سازی؛ تقسیم داده به k قطعه‌ی داده و m قطعه‌ی parity
+  fa: تقسیم داده به k قطعه‌ی داده و m قطعه‌ی parity
   en: Splitting data into k data chunks and m parity chunks
 - term: Exclusive lock
   fa_term: قفل انحصاری
@@ -411,8 +411,8 @@
   en: The memory budget manager that tunes the BlueStore and RocksDB caches to osd_memory_target
 - term: Reed-Solomon
   fa_term: رید-سولومون
-  fa: کد پاک‌سازی MDS که با k تکه‌ی داده و m تکه‌ی parity هر m خرابی را تحمل می‌کند
-  en: An MDS erasure code that tolerates any m failures with k data chunks and m parity chunks
+  fa: کدگذاری پاک‌شونده‌ی MDS (با بیشترین فاصله‌ی ممکن، نه سرویس فراداده‌ی CephFS) که با k تکه‌ی داده و m تکه‌ی parity هر m خرابی را تحمل می‌کند
+  en: An MDS (maximum distance separable, not the CephFS metadata server) erasure code that tolerates any m failures with k data chunks and m parity chunks
 - term: Rjenkins hash
   fa: تابع hash باب جنکینز که برای نام شیء و ورودی CRUSH استفاده می‌شود
   en: Bob Jenkins' hash function, used for object names and CRUSH input
@@ -486,8 +486,8 @@
   en: The queue of tails of deleted or overwritten objects in gc.N objects, processed after rgw_gc_obj_min_wait
 - term: Rate limit (RGW)
   fa_term: محدودیت نرخ
-  fa: سطل توکن در حافظه‌ی هر RGW برای account، کاربر و bucket که درخواست اضافی را با 503 SlowDown رد می‌کند
-  en: An in-memory token bucket per RGW for accounts, users and buckets that rejects excess requests with 503 SlowDown
+  fa: سطل توکن در حافظه‌ی هر RGW برای کاربر (یا کاربر ناشناس) و bucket، و در شاخه‌ی main برای account هم، که درخواست اضافی را با 503 SlowDown رد می‌کند
+  en: An in-memory token bucket per RGW for users (or anonymous users) and buckets, and in the main branch for accounts too, that rejects excess requests with 503 SlowDown
 - term: SnapSet
   fa: فراداده‌ی snapshot یک شیء RADOS روی head (seq، clones، clone_overlap، clone_size) که خواندن از snapshot را حل می‌کند
   en: The snapshot metadata of a RADOS object on its head (seq, clones, clone_overlap, clone_size) used to resolve snapshot reads

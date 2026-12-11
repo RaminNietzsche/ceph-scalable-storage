@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 41 and glossary: in Tentacle the RGW rate limiter checks the user (or anonymous) and bucket levels; the account level exists only in the main branch. Glossary: Reed-Solomon is an MDS (maximum distance separable) code, not related to the CephFS MDS; one Persian term for erasure coding.
 - Persian edition: an RBD image is written «image» everywhere, as in the rest of the book, instead of «تصویر/تصاویر» (about 80 places, glossary included).
 - Appendix J (security): a presigned URL can also be revoked by suspending the user or removing the signer's permission, not only by deleting the key; default quota options cover new users and buckets.
 - Appendix K: `rbd_mirroring_replay_delay` applies only to journal-mode mirroring.
