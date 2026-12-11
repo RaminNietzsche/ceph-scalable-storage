@@ -17,7 +17,7 @@ lang: fa
 rbd lock ls rbd/vm01
 ```
 
-[![لایه‌های dispatch در librbd از درخواست تصویر تا cache، قفل انحصاری، striper و اشیای RADOS](figures/ch38/f01_dispatch.png)](#fig-38-f01_dispatch)
+[![لایه‌های dispatch در librbd از درخواست image تا cache، قفل انحصاری، striper و اشیای RADOS](figures/ch38/f01_dispatch.png)](#fig-38-f01_dispatch)
 
 :::
 
@@ -53,7 +53,7 @@ librbd یک کتابخانه‌ی سنگین است: هر درخواست از چ
 | 6 | `JOURNAL` | ثبت رویداد در journal پیش از نوشتن (فصل ۳۹) |
 | 7 | `WRITE_BLOCK` | توقف موقت نوشتن‌ها در عملیاتی مثل snapshot |
 | 8 | `WRITEBACK_CACHE` | cache پایدار PWL، اگر فعال باشد |
-| 9 | `CORE` | تبدیل extent تصویر به extent شیء با Striper (فصل ۳۷) |
+| 9 | `CORE` | تبدیل extent image به extent شیء با Striper (فصل ۳۷) |
 
 | ترتیب | لایه‌ی شیء | نقش |
 |---|---|---|
@@ -83,7 +83,7 @@ CORE: ObjectWriteRequest:
     else object_map_update(EXISTS) if needed → RADOS write op with snapc
 ```
 
-![لایه‌های dispatch در librbd. درخواست تصویر از نُه لایه‌ی image عبور و در CORE با Striper به extentهای شیء شکسته می‌شود؛ هر extent سپس از شش لایه‌ی شیء عبور می‌کند تا به‌صورت op به RADOS برسد. لایه‌های غیرفعال (مثلاً journal یا crypto) در زنجیره نیستند](figures/ch38/f01_dispatch.png){#fig-38-f01_dispatch}
+![لایه‌های dispatch در librbd. درخواست image از نُه لایه‌ی image عبور و در CORE با Striper به extentهای شیء شکسته می‌شود؛ هر extent سپس از شش لایه‌ی شیء عبور می‌کند تا به‌صورت op به RADOS برسد. لایه‌های غیرفعال (مثلاً journal یا crypto) در زنجیره نیستند](figures/ch38/f01_dispatch.png){#fig-38-f01_dispatch}
 
 # layering: clone، copyup و flatten {#sec-38-3}
 
@@ -119,7 +119,7 @@ cls rbd.copyup on OSD: if object exists → return 0 ; else write data at offset
 
 **flatten** همه‌ی اشیای درون overlap را با یک copyup بدون داده‌ی کاربر پر می‌کند (`FlattenRequest` برای هر شیء یک نوشتن خالی می‌فرستد که copyup را برمی‌انگیزد) و سپس پیوند والد را حذف می‌کند (`child_detach` در header والد و حذف کلید `parent`). **deep-flatten** یعنی copyup به snapshotهای clone هم برسد؛ بدون آن، snapshotهای clone هنوز به والد وابسته می‌مانند و والد را نمی‌توان حذف کرد.
 
-**مثال عددی.** یک clone از تصویر سیستم‌عامل 20 GiB با 5120 شیء. VM ‏4 KiB در آفست 5 GiB + 8 KiB می‌نویسد. شیء 1280 در clone وجود ندارد. librbd شیء 1280 والد را (فرض: کاملاً پر، 4 MiB) می‌خواند و op مرکب `[rbd.copyup(4 MiB), write(8 KiB, 4 KiB)]` را می‌فرستد. پس نخستین نوشتن 4 KiB روی هر شیء clone در واقع 4 MiB خواندن و 4 MiB نوشتن است. به همین دلیل VMهای تازه‌ی clone در دقایق اول کندترند و `rbd du` روی clone به‌سرعت بالا می‌رود.
+**مثال عددی.** یک clone از image سیستم‌عامل 20 GiB با 5120 شیء. VM ‏4 KiB در آفست 5 GiB + 8 KiB می‌نویسد. شیء 1280 در clone وجود ندارد. librbd شیء 1280 والد را (فرض: کاملاً پر، 4 MiB) می‌خواند و op مرکب `[rbd.copyup(4 MiB), write(8 KiB, 4 KiB)]` را می‌فرستد. پس نخستین نوشتن 4 KiB روی هر شیء clone در واقع 4 MiB خواندن و 4 MiB نوشتن است. به همین دلیل VMهای تازه‌ی clone در دقایق اول کندترند و `rbd du` روی clone به‌سرعت بالا می‌رود.
 
 # exclusive-lock {#sec-38-4}
 

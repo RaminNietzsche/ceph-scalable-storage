@@ -1,6 +1,6 @@
 ceph: خط فرمان اصلی کلاستر
 rados: کار مستقیم با اشیای RADOS
-rbd: مدیریت تصاویر RBD
+rbd: مدیریت imageهای RBD
 radosgw-admin: مدیریت RGW
 cephadm: استقرار و مدیریت با cephadm
 ceph-volume: آماده‌سازی دیسک و OSD

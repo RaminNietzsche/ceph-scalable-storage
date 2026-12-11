@@ -9,8 +9,8 @@ lang: fa
 ::: {.tldr}
 
 - یک کلاستر Ceph می‌تواند همه‌ی نیازهای ذخیره‌سازی OpenStack را پوشش دهد: Glance، Cinder، Cinder Backup، دیسک‌های ephemeral در Nova، Manila و Swift/S3 از راه RGW.
-- هر سرویس pool و کاربر Ceph خودش را دارد؛ `client.cinder` روی pool تصاویر فقط اجازه‌ی خواندن دارد.
-- copy-on-write از image به volume به تصویر با قالب raw و `show_image_direct_url = True` نیاز دارد؛ با qcow2 بی‌صدا از دست می‌رود.
+- هر سرویس pool و کاربر Ceph خودش را دارد؛ `client.cinder` روی pool imageها فقط اجازه‌ی خواندن دارد.
+- copy-on-write از image به volume به imageهایی با قالب raw و `show_image_direct_url = True` نیاز دارد؛ با qcow2 بی‌صدا از دست می‌رود.
 - UUID مربوط به secret در libvirt باید روی همه‌ی compute nodeها یکسان و برابر `rbd_secret_uuid` باشد؛ `images_type = rbd` دیسک‌های ephemeral را هم به Ceph می‌برد و live migration و evacuate را ساده می‌کند.
 
 ```bash
@@ -351,15 +351,15 @@ sudo ceph --admin-daemon /var/run/ceph/guests/ceph-client.cinder.<pid>.<cctid>.a
 
 ## چرا این بخش برای OpenStack مهم است {#sec-03-9-1}
 
-وقتی Glance و Cinder/Nova هر دو روی Ceph باشند، ساختن یک VM جدید به معنای **کپی کردن تصویر نیست**. سرویس یک snapshot از تصویر Glance می‌گیرد و یک clone لایه‌ای (feature `layering`) از آن می‌سازد. clone فقط فراداده است: یک header جدید با اشاره‌گر `parent` به (pool، image id، snap id) و overlap. هزینه‌ی واقعی بعداً و به‌صورت تدریجی پرداخت می‌شود، یعنی در **اولین نوشتن روی هر شیء** با عملیاتی به نام copyup.
+وقتی Glance و Cinder/Nova هر دو روی Ceph باشند، ساختن یک VM جدید به معنای **کپی کردن image نیست**. سرویس یک snapshot از image Glance می‌گیرد و یک clone لایه‌ای (feature `layering`) از آن می‌سازد. clone فقط فراداده است: یک header جدید با اشاره‌گر `parent` به (pool، image id، snap id) و overlap. هزینه‌ی واقعی بعداً و به‌صورت تدریجی پرداخت می‌شود، یعنی در **اولین نوشتن روی هر شیء** با عملیاتی به نام copyup.
 
-![الگوی رایج OpenStack روی RBD. ردیف بالا نشان می‌دهد که Glance تصویر را با یک snapshot ذخیره می‌کند. در clone v1 این snapshot باید protect شود؛ در clone v2 (پیش‌فرض rbd_default_clone_format=auto، در صورتی که min_compat_client حداقل mimic باشد) این کار لازم نیست و snapshot والد حتی با وجود فرزند قابل حذف است و به trash می‌رود. ردیف میانی صدها volume را نشان می‌دهد که بدون کپی داده از یک snapshot ساخته شده‌اند. ردیف پایین پیامدهای عملیاتی است: خواندن ناحیه‌های نوشته‌نشده از والد سرویس داده می‌شود، اولین نوشتن روی هر شیء یک copyup به اندازه‌ی کل شیء ایجاد می‌کند، و flatten وابستگی را قطع ولی کل فضا را مصرف می‌کند](figures/ch03/s02_openstack.png){#fig-03-s02_openstack}
+![الگوی رایج OpenStack روی RBD. ردیف بالا نشان می‌دهد که Glance image را با یک snapshot ذخیره می‌کند. در clone v1 این snapshot باید protect شود؛ در clone v2 (پیش‌فرض rbd_default_clone_format=auto، در صورتی که min_compat_client حداقل mimic باشد) این کار لازم نیست و snapshot والد حتی با وجود فرزند قابل حذف است و به trash می‌رود. ردیف میانی صدها volume را نشان می‌دهد که بدون کپی داده از یک snapshot ساخته شده‌اند. ردیف پایین پیامدهای عملیاتی است: خواندن ناحیه‌های نوشته‌نشده از والد سرویس داده می‌شود، اولین نوشتن روی هر شیء یک copyup به اندازه‌ی کل شیء ایجاد می‌کند، و flatten وابستگی را قطع ولی کل فضا را مصرف می‌کند](figures/ch03/s02_openstack.png){#fig-03-s02_openstack}
 
 ## ماشین حالت CopyupRequest {#sec-03-9-2}
 
 در `src/librbd/io/CopyupRequest.cc` توابع به ترتیب اجرا این‌ها هستند: `send` → `read_from_parent` → (`deep_copy` در صورت نیاز) → `update_object_maps` → `copyup` → `finish`. چند درخواست نوشتن هم‌زمان روی یک شیء با `append_request` به **یک** copyup مشترک متصل می‌شوند تا داده‌ی والد فقط یک بار خوانده شود.
 
-![مسیر نوشتن روی یک تصویر clone. اگر شیء فرزند وجود داشته باشد، نوشتن مستقیم است. در غیر این صورت، CopyupRequest کل محدوده‌ی شیء را از snapshot والد می‌خواند، در صورت وجود deep-flatten و snapshotهای فرزند داده را به آن‌ها هم کپی می‌کند (deep_copy)، object map را به‌روز می‌کند و در نهایت یک عملیات اتمیک واحد روی OSD می‌فرستد. این عملیات شامل متد cls به نام rbd.copyup یا sparse_copyup است که داده‌ی والد را فقط در صورت نبود شیء می‌نویسد، و به دنبال آن خود write کاربر می‌آید. اتمیک بودن این ترکیب تضمین می‌کند که هیچ خواننده‌ای شیء نیمه‌کپی‌شده نبیند](figures/ch03/s01_copyup.png){#fig-03-s01_copyup}
+![مسیر نوشتن روی یک image clone. اگر شیء فرزند وجود داشته باشد، نوشتن مستقیم است. در غیر این صورت، CopyupRequest کل محدوده‌ی شیء را از snapshot والد می‌خواند، در صورت وجود deep-flatten و snapshotهای فرزند داده را به آن‌ها هم کپی می‌کند (deep_copy)، object map را به‌روز می‌کند و در نهایت یک عملیات اتمیک واحد روی OSD می‌فرستد. این عملیات شامل متد cls به نام rbd.copyup یا sparse_copyup است که داده‌ی والد را فقط در صورت نبود شیء می‌نویسد، و به دنبال آن خود write کاربر می‌آید. اتمیک بودن این ترکیب تضمین می‌کند که هیچ خواننده‌ای شیء نیمه‌کپی‌شده نبیند](figures/ch03/s01_copyup.png){#fig-03-s01_copyup}
 
 ```cpp
 // from ceph/ceph, LGPL — src/librbd/io/CopyupRequest.cc, copyup() (excerpt)
@@ -390,7 +390,7 @@ pseudocode: مسیر خواندن/نوشتن clone (خلاصه‌ی این کت�
 | rbd_sparse_read_threshold_bytes | 64_K | آستانه‌ی استفاده از sparse-read |
 
 ::: {.warn}
-«طوفان copyup»: پس از راه‌اندازی هم‌زمان صدها VM از یک تصویر، هر نوشتن کوچکی (مثل لاگ یا cloud-init) روی شیئی دست‌نخورده یک خواندن و نوشتن ۴MiB ایجاد می‌کند. نشانه‌ها: افزایش ناگهانی write bandwidth با IOPS پایین در `ceph osd pool stats`. راه‌حل‌ها: اشیای کوچک‌تر برای تصاویر پایه، `rbd flatten` تدریجی برای VMهای پرنوشتن، یا محدود کردن شدت boot.
+«طوفان copyup»: پس از راه‌اندازی هم‌زمان صدها VM از یک image، هر نوشتن کوچکی (مثل لاگ یا cloud-init) روی شیئی دست‌نخورده یک خواندن و نوشتن ۴MiB ایجاد می‌کند. نشانه‌ها: افزایش ناگهانی write bandwidth با IOPS پایین در `ceph osd pool stats`. راه‌حل‌ها: اشیای کوچک‌تر برای imageهای پایه، `rbd flatten` تدریجی برای VMهای پرنوشتن، یا محدود کردن شدت boot.
 :::
 
 ::: {.debug}

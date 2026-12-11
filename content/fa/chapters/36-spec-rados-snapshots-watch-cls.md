@@ -50,7 +50,7 @@ snapshot در RADOS پایه‌ی snapshot در RBD و CephFS است، watch/not
 
 هر دو نوع از یک شمارنده‌ی `snap_seq` در pool شماره می‌گیرند. اگر هر دو روی یک pool فعال باشند، مالکیت شماره‌ها نامعلوم می‌شود. به همین دلیل mon پس از اولین استفاده از یک نوع، نوع دیگر را رد می‌کند. pool‌ی که RBD از آن استفاده می‌کند نباید pool snapshot داشته باشد.
 
-**SnapContext** دو چیز دارد: `seq` (بزرگ‌ترین شماره‌ی snapshot که نویسنده از آن خبر دارد) و `snaps` (فهرست snapshotهای زنده، به ترتیب نزولی). RBD آن را در header تصویر نگه می‌دارد و librbd در هر نوشتن روی اشیای داده آن را می‌فرستد (فصل ۳۷).
+**SnapContext** دو چیز دارد: `seq` (بزرگ‌ترین شماره‌ی snapshot که نویسنده از آن خبر دارد) و `snaps` (فهرست snapshotهای زنده، به ترتیب نزولی). RBD آن را در header image نگه می‌دارد و librbd در هر نوشتن روی اشیای داده آن را می‌فرستد (فصل ۳۷).
 
 # SnapSet و clone {#sec-36-3}
 
@@ -319,9 +319,9 @@ pool 3 'rbd' replicated size 3 min_size 2 crush_rule 0 object_hash rjenkins pg_n
 # تنظیم و عیب‌یابی {#sec-36-9}
 
 - **snaptrim کند و فضای آزادنشده:** `ceph pg ls snaptrim_wait` را ببینید. روی HDD، `osd_snap_trim_sleep_hdd` را با احتیاط کم کنید یا profile mClock را برای مدتی به `high_recovery_ops` ببرید.
-- **کندی پس از گرفتن snapshot:** نخستین نوشتن روی هر شیء پس از snapshot یک clone می‌سازد و فراداده‌ی بیشتری می‌نویسد. گرفتن snapshot بسیار پرتکرار روی تصویر پرنوشتن باعث تعداد زیادی clone و SnapMapper بزرگ می‌شود.
+- **کندی پس از گرفتن snapshot:** نخستین نوشتن روی هر شیء پس از snapshot یک clone می‌سازد و فراداده‌ی بیشتری می‌نویسد. گرفتن snapshot بسیار پرتکرار روی image پرنوشتن باعث تعداد زیادی clone و SnapMapper بزرگ می‌شود.
 - **`rados ls` شیئی را نشان می‌دهد ولی stat آن ENOENT است:** احتمالاً head whiteout است و cloneها هنوز trim نشده‌اند.
-- **watch مرده روی header تصویر RBD:** `rbd status` و `rados listwatchers` را ببینید. اگر کلاینت واقعاً مرده است، پس از `osd_client_watch_timeout` خودبه‌خود حذف می‌شود. برای قطع فوری، `ceph osd blocklist add` آدرس آن کلاینت را مسدود می‌کند.
+- **watch مرده روی header image RBD:** `rbd status` و `rados listwatchers` را ببینید. اگر کلاینت واقعاً مرده است، پس از `osd_client_watch_timeout` خودبه‌خود حذف می‌شود. برای قطع فوری، `ceph osd blocklist add` آدرس آن کلاینت را مسدود می‌کند.
 - **`EOPNOTSUPP` در فراخوانی کلاس:** کلاس در `osd_class_load_list` نیست یا فایل `.so` آن نصب نشده است.
 
 # تکمیلی و به‌روز {#sec-36-10}
@@ -333,7 +333,7 @@ pool 3 'rbd' replicated size 3 min_size 2 crush_rule 0 object_hash rjenkins pg_n
 # تمرین عملی {#sec-36-11}
 
 1. روی یک pool آزمایشی (نه pool ‏RBD) یک شیء بنویسید، `rados mksnap s1` بگیرید، بخشی از شیء را بازنویسی کنید و `listsnaps` را بخوانید. سپس `rados -s s1 get` را با نسخه‌ی جاری مقایسه کنید.
-2. یک تصویر RBD بسازید، سه snapshot بگیرید و میان آن‌ها بنویسید؛ با `rados listsnaps` روی یکی از اشیای داده، clone_snaps و overlap را با محاسبه‌ی دستی تطبیق دهید.
+2. یک image RBD بسازید، سه snapshot بگیرید و میان آن‌ها بنویسید؛ با `rados listsnaps` روی یکی از اشیای داده، clone_snaps و overlap را با محاسبه‌ی دستی تطبیق دهید.
 3. snapshot میانی را حذف کنید و در `ceph pg ls snaptrim` و دوباره در `listsnaps` اثر آن را ببینید.
 4. در دو ترمینال `rados watch` و `rados notify` را اجرا کنید؛ سپس فرایند watch را با `kill -STOP` متوقف و زمان حذف شدنش از `listwatchers` را اندازه بگیرید.
 

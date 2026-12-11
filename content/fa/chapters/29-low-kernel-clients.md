@@ -45,7 +45,7 @@ rbd map rbd/img1 -o ms_mode=prefer-crc,queue_depth=256,alloc_size=65536
 | `osd_client.c` | `ceph_osd_request`، `calc_target`، `send_request`، linger (watch/notify)، timeout | `Objecter` |
 | `osdmap.c` + `crush/` | decode کردن OSDMap و اجرای CRUSH در هسته | `OSDMap` + `CrushWrapper` |
 | `auth_x.c` | cephx (ticket، authorizer) | `auth/cephx` |
-| `striper.c` | نگاشت بازه‌ی فایل یا تصویر به اشیا | `Striper` |
+| `striper.c` | نگاشت بازه‌ی فایل یا image به اشیا | `Striper` |
 
 ::: {.note}
 `net/ceph/crush/mapper.c` و `hash.c` در هسته در اصل همان فایل‌های `src/crush/` در Ceph هستند. شرط‌های `#ifdef __KERNEL__` در ابتدای `hash.c` در Ceph (فصل ۲۸) برای همین اشتراک‌اند. نتیجه این است که کلاینت هسته دقیقاً همان PG→OSD را محاسبه می‌کند که librados. ولی پشتیبانی از tunableها و قابلیت‌های جدید CRUSH به نسخه‌ی هسته بستگی دارد. اگر کلاستر قابلیتی را لازم کند که هسته نمی‌شناسد، mount یا map با خطای feature mismatch شکست می‌خورد و در `dmesg` پیام `missing required protocol features` دیده می‌شود.
@@ -67,7 +67,7 @@ rbd map rbd/img1 -o ms_mode=prefer-crc,queue_depth=256,alloc_size=65536
 
 ![مسیر یک نوشتن در krbd. برنامه روی /dev/rbd0 یا فایل‌سیستمی روی آن می‌نویسد. لایه‌ی block درخواست‌ها را از طریق tag_set مربوط به blk-mq (با عمق queue_depth، پیش‌فرض BLKDEV_DEFAULT_RQ) به rbd_queue_rq می‌دهد. rbd.c هر request را به یک img_request تبدیل و آن را بر اساس اندازه‌ی شیء به obj_requestها تقسیم می‌کند. هر obj_request یک ceph_osd_request است که osd_client با CRUSH درون هسته به primary OSD می‌فرستد](figures/ch29/f01_krbd.png){#fig-29-f01_krbd}
 
-محدودیت‌های صف که `rbd.c` تنظیم می‌کند، مستقیم از ساختار تصویر می‌آیند: `io_opt` برابر اندازه‌ی یک object set (object_size × stripe_count) است، `io_min` برابر `alloc_size` (پیش‌فرض 64K، `RBD_ALLOC_SIZE_DEFAULT`) و `discard_granularity` هم برابر `alloc_size`. فایل‌سیستم‌هایی مثل XFS این مقادیر را در `mkfs` می‌خوانند تا هم‌ترازی را تنظیم کنند.
+محدودیت‌های صف که `rbd.c` تنظیم می‌کند، مستقیم از ساختار image می‌آیند: `io_opt` برابر اندازه‌ی یک object set (object_size × stripe_count) است، `io_min` برابر `alloc_size` (پیش‌فرض 64K، `RBD_ALLOC_SIZE_DEFAULT`) و `discard_granularity` هم برابر `alloc_size`. فایل‌سیستم‌هایی مثل XFS این مقادیر را در `mkfs` می‌خوانند تا هم‌ترازی را تنظیم کنند.
 
 | نوع I/O در blk-mq | op روی OSD (در `__rbd_osd_setup_write_ops` و مشابه) |
 |---|---|
@@ -216,7 +216,7 @@ pseudocode: نگاشت یک آفست (بازنویسی این کتاب)
 
 ## watch و exclusive lock در krbd {#sec-29-7-3}
 
-krbd روی شیء `rbd_header.<id>` یک **linger request** (watch) ثبت می‌کند. `rbd_watch_cb` اعلان‌ها را دریافت می‌کند: `HEADER_UPDATE` (تغییر اندازه یا snapshot) و پیام‌های قفل (`ACQUIRED_LOCK`، `RELEASED_LOCK`، `REQUEST_LOCK`). وقتی exclusive-lock فعال است و کلاینت دیگری (مثلاً librbd یک VM) قفل را دارد، krbd پیش از اولین نوشتن `REQUEST_LOCK` می‌فرستد و منتظر آزاد شدن قفل می‌ماند. گزینه‌ی نگاشت `exclusive` این رفتار را سخت‌گیرانه می‌کند، یعنی قفل گرفته و پس داده نمی‌شود. linger requestها هم مثل درخواست‌های عادی با هر osdmap دوباره ارزیابی می‌شوند و پس از قطع اتصال، watch دوباره ثبت می‌شود (reconnect watch). اگر این کار شکست بخورد، تصویر تغییرات اندازه را نمی‌بیند تا watch برگردد.
+krbd روی شیء `rbd_header.<id>` یک **linger request** (watch) ثبت می‌کند. `rbd_watch_cb` اعلان‌ها را دریافت می‌کند: `HEADER_UPDATE` (تغییر اندازه یا snapshot) و پیام‌های قفل (`ACQUIRED_LOCK`، `RELEASED_LOCK`، `REQUEST_LOCK`). وقتی exclusive-lock فعال است و کلاینت دیگری (مثلاً librbd یک VM) قفل را دارد، krbd پیش از اولین نوشتن `REQUEST_LOCK` می‌فرستد و منتظر آزاد شدن قفل می‌ماند. گزینه‌ی نگاشت `exclusive` این رفتار را سخت‌گیرانه می‌کند، یعنی قفل گرفته و پس داده نمی‌شود. linger requestها هم مثل درخواست‌های عادی با هر osdmap دوباره ارزیابی می‌شوند و پس از قطع اتصال، watch دوباره ثبت می‌شود (reconnect watch). اگر این کار شکست بخورد، image تغییرات اندازه را نمی‌بیند تا watch برگردد.
 
 ## اعداد CephFS در debugfs {#sec-29-7-4}
 
@@ -264,7 +264,7 @@ while len > 0:
 
 تکه‌ی پنجم دقیقاً پس از تکه‌ی اول در شیء 0 می‌نشیند (288K + 32K = 320K)، پس lookup_last آن را ادغام می‌کند. نتیجه چهار درخواست OSD است، هرکدام 64K، نه پنج. با layout پیش‌فرض RBD (su = os = 4M، sc = 1)، نوشتن 4M در آفست 3M دو extent می‌دهد: شیء 0 [3M، +1M] و شیء 1 [0، +3M].
 
-![نگاشت یک نوشتن 256 کیلوبایتی روی دستگاه krbd با striping سفارشی. ردیف بالا تکه‌های درخواست را در فضای تصویر و شیء مقصد هرکدام را نشان می‌دهد. ردیف پایین همان تکه‌ها را درون چهار شیء نشان می‌دهد. دو تکه‌ی شیء 0 که در فضای تصویر 224K از هم فاصله دارند، درون شیء کنار هم می‌افتند و ceph_file_to_extents آن‌ها را به یک extent تبدیل می‌کند. پس یک obj_request با دو bio_vec ساخته می‌شود](figures/ch29/f08_extents.png){#fig-29-f08_extents}
+![نگاشت یک نوشتن 256 کیلوبایتی روی دستگاه krbd با striping سفارشی. ردیف بالا تکه‌های درخواست را در فضای image و شیء مقصد هرکدام را نشان می‌دهد. ردیف پایین همان تکه‌ها را درون چهار شیء نشان می‌دهد. دو تکه‌ی شیء 0 که در فضای image 224K از هم فاصله دارند، درون شیء کنار هم می‌افتند و ceph_file_to_extents آن‌ها را به یک extent تبدیل می‌کند. پس یک obj_request با دو bio_vec ساخته می‌شود](figures/ch29/f08_extents.png){#fig-29-f08_extents}
 
 ## تصمیم بازفرستادن پس از نقشه‌ی تازه {#sec-29-8-2}
 
@@ -363,12 +363,12 @@ revoking = implemented & ~issued                # در __ceph_check_caps و hand
 # تکمیلی و به‌روز {#sec-29-9}
 
 - پشتیبانی msgr2.1 در کلاینت هسته از نسخه‌ی ۵٫۱۱ است (طبق `Documentation/filesystems/ceph.rst`).
-- `RBD_FEATURES_ALL` در rbd.c مربوط به master شامل layering، striping v2، exclusive-lock، object-map، fast-diff، deep-flatten، data-pool و operations است. journaling (بیت ۶) در آن نیست. پس تصویرهای دارای journaling برای rbd-mirror در حالت journal، با krbd map نمی‌شوند.
+- `RBD_FEATURES_ALL` در rbd.c مربوط به master شامل layering، striping v2، exclusive-lock، object-map، fast-diff، deep-flatten، data-pool و operations است. journaling (بیت ۶) در آن نیست. پس imageهای دارای journaling برای rbd-mirror در حالت journal، با krbd map نمی‌شوند.
 - کدهای نقل‌شده یا نام‌برده در این فصل از شاخه‌ی master هسته در تاریخ نگارش است. توزیع‌های سازمانی (RHEL، Ubuntu LTS) ممکن است backportهای متفاوتی داشته باشند. همیشه `modinfo rbd` و `uname -r` را با changelog توزیع خود بسنجید.
 
 # تمرین عملی {#sec-29-10}
 
-1. یک تصویر را با `rbd map` وصل و با `fio --direct=1 --rw=randwrite --bs=4k --iodepth=64` تست کنید. هم‌زمان `cat /sys/kernel/debug/ceph/*/osdc` را چند بار بخوانید و تعداد درخواست‌های در جریان را با iodepth مقایسه کنید.
+1. یک image را با `rbd map` وصل و با `fio --direct=1 --rw=randwrite --bs=4k --iodepth=64` تست کنید. هم‌زمان `cat /sys/kernel/debug/ceph/*/osdc` را چند بار بخوانید و تعداد درخواست‌های در جریان را با iodepth مقایسه کنید.
 2. همان تست را با `rbd-nbd` و librbd اجرا و تأخیر را مقایسه کنید.
 3. یک فایل CephFS را از دو کلاینت هسته‌ای باز کنید (یکی نویسنده و دیگری خواننده) و تغییر caps را در `/sys/kernel/debug/ceph/*/caps` ببینید.
 4. روی یک کلاستر آزمایشی، `ceph osd pause` را اجرا کنید، رفتار کلاینت هسته را با و بدون `osd_request_timeout=30` مقایسه کنید و سپس `ceph osd unpause` کنید.

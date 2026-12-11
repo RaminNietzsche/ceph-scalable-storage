@@ -26,7 +26,7 @@ ceph orch apply nvmeof --pool POOL --group GROUP --placement="host01, host02"
 در فصل‌های قبل، پایین‌ترین لایه‌ای که دیدیم `KernelDevice` در BlueStore بود که با libaio یا io_uring درخواست را به هسته می‌دهد. این فصل یک لایه پایین‌تر می‌رود: خود **صف‌های سخت‌افزاری NVMe**، بایت‌های یک فرمان و یک تکمیل، doorbellها و Phase Tag. سپس دو جایی را بررسی می‌کنیم که Ceph با **SPDK** (Storage Performance Development Kit) هسته را دور می‌زند:
 
 - **NVMEDevice** در BlueStore (`src/blk/spdk/NVMEDevice.cc`): درایور فضای کاربری برای دستگاه محلی یا هدف NVMe-oF.
-- **درگاه NVMe-oF** (پروژه‌ی ceph-nvmeof): هدف NVMe/TCP مبتنی بر SPDK که تصاویر RBD را به میزبان‌ها صادر می‌کند. بخش مدیریت آن در mon با `NVMeofGwMon` و `NVMeofGwMap` پیاده شده است.
+- **درگاه NVMe-oF** (پروژه‌ی ceph-nvmeof): هدف NVMe/TCP مبتنی بر SPDK که imageهای RBD را به میزبان‌ها صادر می‌کند. بخش مدیریت آن در mon با `NVMeofGwMon` و `NVMeofGwMap` پیاده شده است.
 
 ::: {.note}
 **وضعیت.** گزینه‌های `bluestore_spdk_*` در کد سطح `dev` دارند. پشتیبانی SPDK در BlueStore هنوز ابزاری برای آزمایش و پژوهش است و در استقرار cephadm مسیر معمول نیست. اما درگاه NVMe-oF با `ceph orch apply nvmeof` مستند و پشتیبانی می‌شود. همه‌ی ارجاع‌های کد این فصل به شاخه‌ی main در زمان نگارش است.
@@ -167,7 +167,7 @@ QD_needed = target_IOPS × latency
 
 ![اجزای درگاه NVMe-oF. هدف SPDK (nvmf_tgt) فرمان‌های NVMe/TCP را از میزبان می‌گیرد و هر namespace را به یک bdev از نوع rbd می‌دهد. این bdev با librbd ناهم‌گام (rbd_aio_readv و rbd_aio_writev) کار می‌کند. سرویس gRPC درگاه پیکربندی را در یک شیء omap در RADOS نگه می‌دارد. NVMeofGwMonitorClient با mon در ارتباط است و وضعیت ANA هر گروه را از NVMeofGwMap می‌گیرد](figures/ch31/f07_gw.png){#fig-31-f07_gw}
 
-مستند Ceph درگاه را یک هدف NVMe/TCP توصیف می‌کند که تصاویر RBD را صادر می‌کند. هر درگاه همچنین یک Discovery Controller اجرا می‌کند. اعدادی که مستند main برای مقیاس اعلام می‌کند: تا ۴ گروه درگاه، ۸ درگاه در هر گروه، ۱۲۸ subsystem در هر گروه، ۳۲ میزبان در هر subsystem و ۱۰۲۴ namespace در هر گروه. حداقل منابع پیشنهادی ۸ GB حافظه و چهار thread پردازنده برای هر نمونه‌ی درگاه است.
+مستند Ceph درگاه را یک هدف NVMe/TCP توصیف می‌کند که imageهای RBD را صادر می‌کند. هر درگاه همچنین یک Discovery Controller اجرا می‌کند. اعدادی که مستند main برای مقیاس اعلام می‌کند: تا ۴ گروه درگاه، ۸ درگاه در هر گروه، ۱۲۸ subsystem در هر گروه، ۳۲ میزبان در هر subsystem و ۱۰۲۴ namespace در هر گروه. حداقل منابع پیشنهادی ۸ GB حافظه و چهار thread پردازنده برای هر نمونه‌ی درگاه است.
 
 ::: {.note}
 **وابسته به نسخه.** این سقف‌ها از مستند main گرفته شده‌اند. پیکربندی نمونه‌ی شاخه‌ی devel پروژه‌ی ceph-nvmeof گزینه‌هایی مثل `max_subsystems = 128`، `max_namespaces = 4096` و `max_gws_in_grp = 16` را نشان می‌دهد. پیش از برنامه‌ریزی ظرفیت، مستند همان نسخه‌ای را که نصب می‌کنید ببینید.
@@ -191,7 +191,7 @@ NVMe-oF برای HA از **ANA** (Asymmetric Namespace Access) استفاده م
 
 ![ماشین حالت هر درگاه برای هر گروه ANA در gw_states_per_group_t (NVMeofGwTypes.h): IDLE، STANDBY، ACTIVE، OWNER_WAIT_FAILBACK_PREPARED، WAIT_FAILBACK_PREPARED و WAIT_BLOCKLIST_CMPL. حالت صادرشده به میزبان فقط دو مقدار دارد: OPTIMIZED برای ACTIVE و WAIT_BLOCKLIST_CMPL، و INACCESSIBLE برای بقیه](figures/ch31/f08_anafsm.png){#fig-31-f08_anafsm}
 
-**چرا WAIT_BLOCKLIST_CMPL؟** پیش از اینکه درگاه B گروه درگاه خراب A را بپذیرد، باید مطمئن شد A (اگر فقط از mon جدا شده و هنوز زنده است) دیگر نمی‌تواند روی تصاویر RBD بنویسد. وگرنه دو درگاه هم‌زمان روی یک namespace می‌نویسند. `set_failover_gw_for_ANA_group` نشانی‌های A را با `blocklist_gw` در OSDMap blocklist می‌کند و epoch آن را در `blocklist_data[grp].osd_epoch` نگه می‌دارد. B فقط وقتی ACTIVE می‌شود که beacon آن نشان دهد OSDMap با epoch مساوی یا بزرگ‌تر را دیده است (`fsm_handle_gw_alive`). این همان الگوی fencing با blocklist است که در exclusive lock مربوط به RBD و rbd-mirror (فصل‌های ۲ و ۱۸) دیدیم.
+**چرا WAIT_BLOCKLIST_CMPL؟** پیش از اینکه درگاه B گروه درگاه خراب A را بپذیرد، باید مطمئن شد A (اگر فقط از mon جدا شده و هنوز زنده است) دیگر نمی‌تواند روی imageهای RBD بنویسد. وگرنه دو درگاه هم‌زمان روی یک namespace می‌نویسند. `set_failover_gw_for_ANA_group` نشانی‌های A را با `blocklist_gw` در OSDMap blocklist می‌کند و epoch آن را در `blocklist_data[grp].osd_epoch` نگه می‌دارد. B فقط وقتی ACTIVE می‌شود که beacon آن نشان دهد OSDMap با epoch مساوی یا بزرگ‌تر را دیده است (`fsm_handle_gw_alive`). این همان الگوی fencing با blocklist است که در exclusive lock مربوط به RBD و rbd-mirror (فصل‌های ۲ و ۱۸) دیدیم.
 
 ![توالی failover. پس از mon_nvmeofgw_beacon_grace (پیش‌فرض 7 ثانیه) بدون beacon، درگاه A ناموجود اعلام می‌شود. find_failover_candidate کم‌بارترین درگاه را پیدا می‌کند، A blocklist می‌شود و B در WAIT_BLOCKLIST_CMPL با تایمر 30 ثانیه قرار می‌گیرد. با رسیدن OSDMap تازه به B، گروه برای B فعال و ANA میزبان به‌روز می‌شود](figures/ch31/f09_failover.png){#fig-31-f09_failover}
 

@@ -156,7 +156,7 @@ image مقصد ویژگی `non-primary` دارد و فقط rbd-mirror حق نو�
 | `last_copied_object_number` | پیشرفت کپی برای ادامه پس از قطع |
 | `snap_seqs` | نگاشت snap idهای مبدأ به مقصد |
 
-demote یک snapshot با حالت `PRIMARY_DEMOTED` می‌سازد و promote در طرف دیگر پس از رسیدن آن، تصویر را primary می‌کند. به همین دلیل failover برنامه‌ریزی‌شده بدون از دست رفتن داده است: demote آخرین تغییرات را در یک snapshot می‌گذارد و promote منتظر کامل شدن آن می‌ماند. `rbd_mirroring_max_mirroring_snapshots` (پیش‌فرض 5) تعداد snapshotهای mirror نگه‌داشته‌شده را محدود می‌کند.
+demote یک snapshot با حالت `PRIMARY_DEMOTED` می‌سازد و promote در طرف دیگر پس از رسیدن آن، image را primary می‌کند. به همین دلیل failover برنامه‌ریزی‌شده بدون از دست رفتن داده است: demote آخرین تغییرات را در یک snapshot می‌گذارد و promote منتظر کامل شدن آن می‌ماند. `rbd_mirroring_max_mirroring_snapshots` (پیش‌فرض 5) تعداد snapshotهای mirror نگه‌داشته‌شده را محدود می‌کند.
 
 ::: {.algo #alg-39-4 title="یک دور replay در حالت snapshot" src="src/tools/rbd_mirror/image_replayer/snapshot/Replayer.cc :: scan_local_mirror_snapshots، scan_remote_mirror_snapshots، copy_snapshots، create_non_primary_snapshot، copy_image، update_non_primary_snapshot، unlink_peer" complexity="O(تغییرات میان دو snapshot)؛ فهرست اشیا با fast-diff، بدون خواندن کل image"}
 :::

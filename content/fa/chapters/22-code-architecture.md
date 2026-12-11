@@ -189,7 +189,7 @@ pseudocode: do_op در primary (خلاصه‌ی این کتاب از PrimaryLogP
 
 # مسیر نوشتن RBD {#sec-22-9}
 
-![مسیر نوشتن RBD در librbd/io. درخواست از api::Io وارد ImageDispatcher می‌شود که لایه‌هایی مثل QoS، exclusive lock، journal و کش را به ترتیب اجرا می‌کند. AbstractImageWriteRequest::send_request با Striper بازه‌ی تصویر را به اشیای RADOS تقسیم می‌کند. هر شیء از ObjectDispatcher::send_dispatch و ObjectDispatch::write عبور می‌کند و AbstractObjectWriteRequest به ترتیب object map را به‌روز می‌کند، شیء را می‌نویسد و اگر در clone شیء وجود نداشته باشد copyup اجرا می‌کند (فصل ۳)](figures/ch22/f06_rbd.png){#fig-22-f06_rbd}
+![مسیر نوشتن RBD در librbd/io. درخواست از api::Io وارد ImageDispatcher می‌شود که لایه‌هایی مثل QoS، exclusive lock، journal و کش را به ترتیب اجرا می‌کند. AbstractImageWriteRequest::send_request با Striper بازه‌ی image را به اشیای RADOS تقسیم می‌کند. هر شیء از ObjectDispatcher::send_dispatch و ObjectDispatch::write عبور می‌کند و AbstractObjectWriteRequest به ترتیب object map را به‌روز می‌کند، شیء را می‌نویسد و اگر در clone شیء وجود نداشته باشد copyup اجرا می‌کند (فصل ۳)](figures/ch22/f06_rbd.png){#fig-22-f06_rbd}
 
 # مسیر PUT در RGW {#sec-22-10}
 

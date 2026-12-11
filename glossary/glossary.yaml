@@ -4,7 +4,7 @@
   fa: کیت توسعه‌ی کارایی ذخیره‌سازی؛ راه‌انداز NVMe در فضای کاربر با polling که BlueStore و Crimson می‌توانند به‌جای هسته به کار ببرند
   en: Storage Performance Development Kit; a user-space, polling NVMe driver that BlueStore and Crimson can use instead of the kernel
 - term: NVMe-oF
-  fa: دسترسی به فضاهای نام NVMe روی شبکه (TCP یا RDMA)؛ درگاه NVMe-oF در Ceph تصاویر RBD را به این شکل صادر می‌کند
+  fa: دسترسی به فضاهای نام NVMe روی شبکه (TCP یا RDMA)؛ درگاه NVMe-oF در Ceph imageهای RBD را به این شکل صادر می‌کند
   en: Access to NVMe namespaces over the network (TCP or RDMA); the Ceph NVMe-oF gateway exports RBD images this way
 - term: ANA
   fa: وضعیت دسترسی نامتقارن فضای نام در NVMe-oF که مسیر بهینه را به میزبان اعلام می‌کند
@@ -108,7 +108,7 @@
   en: The tool that prepares disks and creates OSDs (LVM)
 - term: Clone
   fa_term: کلون
-  fa: تصویر RBD قابل نوشتن که از snapshot یک تصویر والد ساخته می‌شود
+  fa: image RBD قابل نوشتن که از snapshot یک image والد ساخته می‌شود
   en: A writable RBD image created from a snapshot of a parent image
 - term: Collection
   fa_term: مجموعه (collection)
@@ -174,7 +174,7 @@
   en: The difference between two consecutive map epochs, sent to subscribers
 - term: Journal (RBD)
   fa_term: ژورنال RBD
-  fa: ثبت ترتیبی تغییرات تصویر برای mirroring مبتنی بر journal
+  fa: ثبت ترتیبی تغییرات image برای mirroring مبتنی بر journal
   en: A sequential record of image changes for journal-based mirroring
 - term: Lease
   fa_term: اجاره (lease)
@@ -204,7 +204,7 @@
   en: The minimum number of available replicas for a pool to accept I/O
 - term: Mirroring
   fa_term: آینه‌سازی
-  fa: تکثیر ناهمگام تصاویر RBD یا CephFS به کلاستر دیگر
+  fa: تکثیر ناهمگام imageهای RBD یا snapshotهای CephFS به کلاستر دیگر
   en: Asynchronous replication of RBD images or CephFS to another cluster
 - term: MON
   fa: مانیتور؛ نگه‌دارنده‌ی نقشه‌های کلاستر با اجماع Paxos
@@ -218,7 +218,7 @@
   en: The realm, zonegroup and zone structure for replicating RGW between sites
 - term: Object map
   fa_term: نقشه‌ی اشیا
-  fa: بیت‌مپ وضعیت وجود اشیای یک تصویر RBD
+  fa: بیت‌مپ وضعیت وجود اشیای یک image RBD
   en: A bitmap of which objects of an RBD image exist
 - term: ObjectStore
   fa: رابط انتزاعی ذخیره‌سازی محلی OSD
@@ -370,7 +370,7 @@
   fa: رابط ورودی و خروجی ناهم‌گام هسته‌ی لینوکس؛ در BlueStore جایگزین اختیاری libaio
   en: The Linux kernel asynchronous I/O interface; an optional replacement for libaio in BlueStore
 - term: krbd
-  fa: درایور هسته‌ای RBD (rbd.ko) که تصویر را به‌صورت دستگاه بلوکی /dev/rbdN نشان می‌دهد
+  fa: درایور هسته‌ای RBD (rbd.ko) که image را به‌صورت دستگاه بلوکی /dev/rbdN نشان می‌دهد
   en: The kernel RBD driver (rbd.ko) that exposes an image as the block device /dev/rbdN
 - term: Label (BlueStore)
   fa_term: برچسب BlueStore

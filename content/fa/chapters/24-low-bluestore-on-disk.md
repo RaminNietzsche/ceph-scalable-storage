@@ -208,7 +208,7 @@ ceph-bluestore-tool bluefs-export --path ... --out-dir /tmp/bluefs   # فایل�
 
 بقیه‌ی بیت‌ها (پس از `BLOBID_SHIFT_BITS = 4`) شناسه‌ی blob است. اگر blob محلی باشد و برای نخستین بار در این shard ظاهر شود، شناسه صفر نوشته می‌شود و decoder آن را از شمارنده‌ی خودش استنتاج می‌کند.
 
-**مثال عددی:** یک تصویر RBD با شیء ۴M که دو نوشتن ۶۴K پشت‌سرهم در offsetهای 0 و 0x10000، هرکدام در blob تازه، دریافت کرده است:
+**مثال عددی:** یک image RBD با شیء ۴M که دو نوشتن ۶۴K پشت‌سرهم در offsetهای 0 و 0x10000، هرکدام در blob تازه، دریافت کرده است:
 
 | extent | blobid پیش از varint | بایت‌های lextent |
 |---|---|---|
@@ -225,7 +225,7 @@ ceph-bluestore-tool bluefs-export --path ... --out-dir /tmp/bluefs   # فایل�
 | `bluestore_extent_map_inline_shard_prealloc_size` | 256 | پیش‌تخصیص بافر برای shard درون onode |
 
 ::: {.deep}
-چرا shardبندی؟ RocksDB هر به‌روزرسانی را به‌صورت کامل بازنویسی می‌کند (LSM خاصیت read-modify-write در سطح مقدار ندارد). اگر یک تصویر RBD نوشتن‌های تصادفی ۴K زیادی روی یک شیء ۴M داشته باشد، extent map آن صدها lextent پیدا می‌کند. بدون shard، هر نوشتن ۴K باید چند کیلوبایت onode را دوباره در WAL و memtable بنویسد و write amplification فراداده به‌شدت بالا می‌رود. با shard، فقط shardی که بازه‌ی نوشته‌شده در آن است (حدود ۵۰۰ بایت) dirty می‌شود.
+چرا shardبندی؟ RocksDB هر به‌روزرسانی را به‌صورت کامل بازنویسی می‌کند (LSM خاصیت read-modify-write در سطح مقدار ندارد). اگر یک image RBD نوشتن‌های تصادفی ۴K زیادی روی یک شیء ۴M داشته باشد، extent map آن صدها lextent پیدا می‌کند. بدون shard، هر نوشتن ۴K باید چند کیلوبایت onode را دوباره در WAL و memtable بنویسد و write amplification فراداده به‌شدت بالا می‌رود. با shard، فقط shardی که بازه‌ی نوشته‌شده در آن است (حدود ۵۰۰ بایت) dirty می‌شود.
 :::
 
 ## shared blob و clone {#sec-24-6-4}
@@ -470,7 +470,7 @@ end = 60 + 6 + len ؛ crc = u32le(b[end:end+4])
 
 1. روی یک OSD آزمایشی ۴K اول دستگاه را با `dd` بخوانید. ۶۰ بایت متنی را ببینید، بقیه را با خروجی `ceph-bluestore-tool show-label` مقایسه کنید و crc را با تابع پایتون فصل ۲۳ دوباره حساب کنید.
 2. یک تابع `lowz` و `lba` بنویسید، مقادیر جدول این فصل را بازتولید کنید و برای offsetهای واقعی خروجی `ceph-bluestore-tool fsck --deep` یا `dump onode` اندازه‌ی کدگذاری را بسنجید.
-3. یک تصویر RBD را با fio به‌صورت تصادفی 4K بنویسید و تعداد کلیدهای `O` با پسوند `x` (shardها) را پیش و پس از آن با `ceph-kvstore-tool` بشمارید.
+3. یک image RBD را با fio به‌صورت تصادفی 4K بنویسید و تعداد کلیدهای `O` با پسوند `x` (shardها) را پیش و پس از آن با `ceph-kvstore-tool` بشمارید.
 4. `bluestore allocator score block` را روزانه روی چند OSD ثبت و با درصد پر بودن آن‌ها مقایسه کنید.
 5. OSD را با `kill -9` متوقف کنید، دوباره راه بیندازید و در لاگ زمان `read_allocation_from_onodes` را اندازه بگیرید.
 

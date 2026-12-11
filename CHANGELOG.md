@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Persian edition: an RBD image is written «image» everywhere, as in the rest of the book, instead of «تصویر/تصاویر» (about 80 places, glossary included).
 - Appendix J (security): a presigned URL can also be revoked by suspending the user or removing the signer's permission, not only by deleting the key; default quota options cover new users and buckets.
 - Appendix K: `rbd_mirroring_replay_delay` applies only to journal-mode mirroring.
 - Part IV capstone (chapter 42): hint that in a versioned bucket an overwrite keeps the old version and a plain DELETE only adds a delete marker, so a specific version must be deleted to see gc.

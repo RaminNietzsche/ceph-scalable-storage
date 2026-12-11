@@ -383,11 +383,11 @@ rbd mirror pool peer bootstrap import --site-name site-b --direction rx-tx vms /
 
 # از درون کد: چیدمان اشیای RBD، object map و exclusive lock {#sec-02-7}
 
-## یک تصویر RBD روی RADOS چگونه ذخیره می‌شود {#sec-02-7-1}
+## یک image RBD روی RADOS چگونه ذخیره می‌شود {#sec-02-7-1}
 
-تصویر RBD در RADOS هیچ «فایل» یکپارچه‌ای نیست. librbd آن را به مجموعه‌ای از اشیای جدا تبدیل می‌کند. پیشوندها در `src/include/rbd_types.h` تعریف شده‌اند: `rbd_id.`، `rbd_header.`، `rbd_object_map.`، `rbd_data.` و اشیای سطح pool یعنی `rbd_directory` و `rbd_trash`.
+image RBD در RADOS هیچ «فایل» یکپارچه‌ای نیست. librbd آن را به مجموعه‌ای از اشیای جدا تبدیل می‌کند. پیشوندها در `src/include/rbd_types.h` تعریف شده‌اند: `rbd_id.`، `rbd_header.`، `rbd_object_map.`، `rbd_data.` و اشیای سطح pool یعنی `rbd_directory` و `rbd_trash`.
 
-![چیدمان یک تصویر فرمت ۲ در RADOS. ردیف بالا فهرست‌های سطح pool را نشان می‌دهد: در omap شیء rbd_directory کلیدهای name_ و id_ نام و شناسه را به هم نگاشت می‌کنند. ردیف میانی اشیای فراداده‌ی هر تصویر است: rbd_id.<name> شناسه را نگه می‌دارد، و rbd_header.<id> اندازه، order، features، object_prefix، snapshotها و والد را در omap ذخیره می‌کند و watcherها روی همین شیء ثبت می‌شوند. object map برای هر شیء داده دو بیت حالت دارد. ردیف پایین اشیای داده است که نامشان از object_prefix و یک عدد hex شانزده‌رقمی ساخته می‌شود؛ فقط اشیایی ساخته می‌شوند که واقعاً نوشته شده باشند (thin provisioning)](figures/ch02/s01_layout.png){#fig-02-s01_layout}
+![چیدمان یک image فرمت ۲ در RADOS. ردیف بالا فهرست‌های سطح pool را نشان می‌دهد: در omap شیء rbd_directory کلیدهای name_ و id_ نام و شناسه را به هم نگاشت می‌کنند. ردیف میانی اشیای فراداده‌ی هر image است: rbd_id.<name> شناسه را نگه می‌دارد، و rbd_header.<id> اندازه، order، features، object_prefix، snapshotها و والد را در omap ذخیره می‌کند و watcherها روی همین شیء ثبت می‌شوند. object map برای هر شیء داده دو بیت حالت دارد. ردیف پایین اشیای داده است که نامشان از object_prefix و یک عدد hex شانزده‌رقمی ساخته می‌شود؛ فقط اشیایی ساخته می‌شوند که واقعاً نوشته شده باشند (thin provisioning)](figures/ch02/s01_layout.png){#fig-02-s01_layout}
 
 فرمول یافتن شیء برای یک offset، بدون striping سفارشی (stripe_unit = اندازه‌ی شیء):
 
@@ -408,7 +408,7 @@ rbd du rbd/vm1                                  # با fast-diff سریع است
 ```
 
 ::: {.tip}
-اگر `rbd du` روی تصویری بزرگ ثانیه‌ها یا دقیقه‌ها طول می‌کشد، احتمالاً object map/fast-diff غیرفعال یا نامعتبر است. `rbd info` را برای flags نگاه کنید (`object map invalid`) و با `rbd object-map rebuild` بازسازی کنید.
+اگر `rbd du` روی imageی بزرگ ثانیه‌ها یا دقیقه‌ها طول می‌کشد، احتمالاً object map/fast-diff غیرفعال یا نامعتبر است. `rbd info` را برای flags نگاه کنید (`object map invalid`) و با `rbd object-map rebuild` بازسازی کنید.
 :::
 
 ## object map: دو بیت که I/O را سریع می‌کنند {#sec-02-7-2}
@@ -441,7 +441,7 @@ pseudocode: نوشتن با object map (خلاصه‌ی این کتاب)
 ![انتقال exclusive lock بین دو کلاینت. B ابتدا مالک فعلی را می‌خواند و اگر قفل گرفته شده باشد، از طریق watch/notify روی header درخواست قفل می‌فرستد. اگر A سالم باشد، طبق policy (پیش‌فرض: آزادسازی خودکار) کش را flush و قفل را رها می‌کند. اگر A دیگر watch نداشته باشد، B قفل را می‌شکند و با rbd_blocklist_on_break_lock=true (پیش‌فرض) آدرس A را blocklist می‌کند تا نوشتن‌های دیررسیده‌ی A پذیرفته نشوند. سپس B قفل را می‌گیرد و در PostAcquire، object map و journal را باز می‌کند](figures/ch02/s02_lock.png){#fig-02-s02_lock}
 
 ::: {.warn}
-exclusive lock **سازوکار حفاظت از چند نویسنده‌ی هم‌زمان نیست**. این قفل به‌صورت همکارانه بین کلاینت‌ها دست‌به‌دست می‌شود. اگر یک تصویر را روی دو VM هم‌زمان mount کنید (مثلاً با ext4)، داده خراب می‌شود. برای جلوگیری سخت، `rbd map --exclusive` (krbd) یا قفل‌های سطح orchestrator لازم است.
+exclusive lock **سازوکار حفاظت از چند نویسنده‌ی هم‌زمان نیست**. این قفل به‌صورت همکارانه بین کلاینت‌ها دست‌به‌دست می‌شود. اگر یک image را روی دو VM هم‌زمان mount کنید (مثلاً با ext4)، داده خراب می‌شود. برای جلوگیری سخت، `rbd map --exclusive` (krbd) یا قفل‌های سطح orchestrator لازم است.
 :::
 
 ::: {.debug}

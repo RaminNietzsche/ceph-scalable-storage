@@ -47,7 +47,7 @@ ceph config get osd osd_class_dir
 - **کاهش رفت‌وبرگشت**: یک درخواست به جای چند درخواست.
 - **اتمی بودن**: همه‌ی تغییرات متد در تراکنش همان شیء ثبت و به replicaها تکثیر می‌شود.
 - **کاهش انتقال داده**: فیلتر یا خلاصه‌سازی کنار داده انجام می‌شود و فقط نتیجه برمی‌گردد.
-- **منطق سازگار**: قواعد ساختار داده (مثل سرآیند تصویر RBD) در یک جا پیاده می‌شود و همه‌ی کلاینت‌ها از آن پیروی می‌کنند.
+- **منطق سازگار**: قواعد ساختار داده (مثل سرآیند image RBD) در یک جا پیاده می‌شود و همه‌ی کلاینت‌ها از آن پیروی می‌کنند.
 
 ::: {.warn}
 متد کلاس فقط به **همان یک شیء** دسترسی دارد. نمی‌توان از درون متد شیء دیگری را خواند یا نوشت (چون آن شیء ممکن است در PG و OSD دیگری باشد). هر منطق چندشیئی باید سمت کلاینت هماهنگ شود.
@@ -55,11 +55,11 @@ ceph config get osd osd_class_dir
 
 ## کلاس‌های موجود {#sec-15-2-2}
 
-![نقشه‌ی مصرف‌کنندگان کلاس‌های داخلی: librbd برای سرآیند تصویر و object map به cls_rbd، RGW برای شاخص bucket به cls_rgw و برای GC و صف به cls_rgw_gc و cls_2pc_queue و cls_fifo تکیه دارد؛ cls_lock و cls_version و cls_refcount عمومی‌اند](figures/ch15/f04_users.png){#fig-15-f04_users}
+![نقشه‌ی مصرف‌کنندگان کلاس‌های داخلی: librbd برای سرآیند image و object map به cls_rbd، RGW برای شاخص bucket به cls_rgw و برای GC و صف به cls_rgw_gc و cls_2pc_queue و cls_fifo تکیه دارد؛ cls_lock و cls_version و cls_refcount عمومی‌اند](figures/ch15/f04_users.png){#fig-15-f04_users}
 
 | کلاس | کاربرد |
 |---|---|
-| cls_rbd | سرآیند و فراداده‌ی تصویرهای RBD، snapshotها، object map |
+| cls_rbd | سرآیند و فراداده‌ی imageهای RBD، snapshotها، object map |
 | cls_rgw | شاخص bucket و log شاخص (bilog) |
 | cls_rgw_gc، cls_2pc_queue، cls_fifo، cls_queue | جمع‌آوری زباله، صف اعلان‌ها و logهای FIFO در RGW |
 | cls_lock | قفل مشترک و انحصاری مشورتی روی اشیا |

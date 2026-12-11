@@ -50,7 +50,7 @@ ceph dashboard get-prometheus-api-host
 
 | مؤلفه | داده | نکته |
 |---|---|---|
-| ماژول prometheus در mgr | سلامت، کدهای health، وضعیت OSD و PG، مصرف pool، فراداده‌ی daemonها، متریک‌های تصویر RBD (اختیاری) | پورت پیش‌فرض 9283؛ فقط mgr فعال داده می‌دهد |
+| ماژول prometheus در mgr | سلامت، کدهای health، وضعیت OSD و PG، مصرف pool، فراداده‌ی daemonها، متریک‌های image RBD (اختیاری) | پورت پیش‌فرض 9283؛ فقط mgr فعال داده می‌دهد |
 | ceph-exporter | شمارنده‌های عملکرد هر daemon محلی (از admin socket) | روی هر میزبان؛ بار mgr را کم می‌کند |
 | node-exporter | CPU، حافظه، دیسک، شبکه‌ی میزبان | برای همبستگی کندی Ceph با سخت‌افزار |
 | Prometheus | ذخیره‌ی سری زمانی و ارزیابی قواعد | قواعد ceph-mixin همراه cephadm |
@@ -445,7 +445,7 @@ Prometheus و Alertmanager را مستقیماً در معرض شبکه‌ی ک�
 | دسترس‌پذیری RBD | درصد زمانی که همه‌ی PGهای pool فعال‌اند | ceph_pg_active / ceph_pg_total برای pool |
 | تأخیر نوشتن | صدک ۹۹ تأخیر نوشتن OSD یا کلاینت | ceph-exporter (و شمارنده‌های librbd در صورت فعال بودن) |
 | دسترس‌پذیری S3 | نسبت پاسخ‌های غیر ۵xx در RGW | log دسترسی RGW یا شمارنده‌های rgw |
-| RPO mirroring | اختلاف timestamp محلی و راه دور تصاویر | متریک‌های ceph_rbd_mirror_snapshot_* |
+| RPO mirroring | اختلاف timestamp محلی و راه دور imageها | متریک‌های ceph_rbd_mirror_snapshot_* |
 
 ::: {.summary title="نکات SRE این فصل"}
 
