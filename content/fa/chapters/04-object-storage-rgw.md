@@ -435,7 +435,7 @@ pseudocode: put_obj (خلاصه‌ی این کتاب از rgw_rados.cc و cls_rg
 ```
 
 ::: {.deep}
-چرا bucketهای بسیار بزرگ کند می‌شوند: List با ترتیب الفبایی باید از **همه‌ی** شاردها بخواند و نتایج را merge کند؛ هزینه‌ی آن با تعداد شارد رشد می‌کند. از طرف دیگر، شارد بیش از حد بزرگ (میلیون‌ها کلید omap) باعث کندی compaction در RocksDB، scrub طولانی و هشدار `LARGE_OMAP_OBJECTS` می‌شود. dynamic resharding تعادل این دو را خودکار برقرار می‌کند، ولی در multisite فقط وقتی کار می‌کند که zone feature به نام `resharding` در zonegroup فعال باشد (ثابت آن در `rgw/rgw_zone_features.h` تعریف شده است؛ بررسی: `radosgw-admin zonegroup get | jq .enabled_features`).
+چرا bucketهای بسیار بزرگ کند می‌شوند: List با ترتیب الفبایی باید از **همه‌ی** شاردها بخواند و نتایج را merge کند؛ هزینه‌ی آن با تعداد شارد رشد می‌کند. از طرف دیگر، شارد بیش از حد بزرگ (میلیون‌ها کلید omap) باعث کندی compaction در RocksDB، scrub طولانی و هشدار `LARGE_OMAP_OBJECTS` می‌شود. dynamic resharding تعادل این دو را خودکار برقرار می‌کند، ولی در multisite فقط وقتی کار می‌کند که ویژگی `resharding` روی zonegroup فعال باشد و همه‌ی zoneهای آن zonegroup آن را پشتیبانی کنند (ثابت آن در `rgw/rgw_zone_features.h` تعریف شده است؛ بررسی: `radosgw-admin zonegroup get | jq .enabled_features`).
 :::
 
 ::: {.debug}

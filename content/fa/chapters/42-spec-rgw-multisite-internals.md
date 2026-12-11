@@ -227,7 +227,7 @@ radosgw-admin bucket sync status --bucket logs --source-zone zone-a
 
 # تکمیلی و به‌روز {#sec-42-9}
 
-- layout نسل‌دار bilog و همگام‌سازی پس از reshard در multisite از نسخه‌های اخیر پشتیبانی می‌شود و پیش‌نیاز آن ویژگی zonegroup ‏`resharding` است؛ پیش از reshard در multisite، `radosgw-admin zonegroup get` و فهرست `enabled_features` را بررسی کنید.
+- layout نسل‌دار bilog و همگام‌سازی پس از reshard در multisite از نسخه‌های اخیر پشتیبانی می‌شود و پیش‌نیاز آن ویژگی `resharding` است که روی zonegroup فعال می‌شود و همه‌ی zoneهای آن باید پشتیبانی‌اش کنند؛ پیش از reshard در multisite، `radosgw-admin zonegroup get` و فهرست `enabled_features` را بررسی کنید.
 - سازوکار bid برای پخش shardها در شاخه‌ی main هست؛ در نسخه‌های قدیمی‌تر فقط lease وجود داشت و یک RGW می‌توانست بیشتر shardها را بگیرد.
 - در شاخه‌ی main گزینه‌ی `rgw_default_bucket_bilog_type` (پیش‌فرض `fifo`) تعیین می‌کند bilog bucketهای جدید در ایندکس (`inindex`) باشد یا در FIFO جدا؛ bucketهای InIndex موجود در reshard بعدی مهاجرت می‌کنند. این رفتار در نسخه‌های منتشرشده‌ی قدیمی‌تر وجود ندارد؛ پیش از تکیه بر آن نسخه‌ی خود را بررسی کنید.
 

@@ -435,7 +435,7 @@ pseudocode: put_obj (this book's summary of rgw_rados.cc and cls_rgw.cc)
 ```
 
 ::: {.deep}
-Why very large buckets get slow: an alphabetically ordered List must read from **all** shards and merge the results; its cost grows with the number of shards. On the other hand, an oversized shard (millions of omap keys) causes slow compaction in RocksDB, long scrubs and the `LARGE_OMAP_OBJECTS` warning. Dynamic resharding balances these two automatically, but in multisite it only works when the zone feature named `resharding` is enabled in the zonegroup (its constant is defined in `rgw/rgw_zone_features.h`; to check: `radosgw-admin zonegroup get | jq .enabled_features`).
+Why very large buckets get slow: an alphabetically ordered List must read from **all** shards and merge the results; its cost grows with the number of shards. On the other hand, an oversized shard (millions of omap keys) causes slow compaction in RocksDB, long scrubs and the `LARGE_OMAP_OBJECTS` warning. Dynamic resharding balances these two automatically, but in multisite it only works when the `resharding` feature is enabled on the zonegroup and supported by every zone in that zonegroup (its constant is defined in `rgw/rgw_zone_features.h`; to check: `radosgw-admin zonegroup get | jq .enabled_features`).
 :::
 
 ::: {.debug}

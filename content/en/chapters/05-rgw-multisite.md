@@ -73,7 +73,7 @@ In Hammer and earlier, replication was done by an external Python process called
 - The realm and period make consistent, versioned configuration changes possible.
 - Failover is done by moving the master zone and committing a new period.
 
-Many features have been added since: sync policy with bucket-level control (Octopus), the archive zone, resharding without stopping sync (since Reef, with the zone feature named `resharding`), and in Umbrella numerous fixes to sync correctness.
+Many features have been added since: sync policy with bucket-level control (Octopus), the archive zone, resharding without stopping sync (since Reef, with the `resharding` feature enabled on the zonegroup), and in Umbrella numerous fixes to sync correctness.
 
 # Multisite prerequisites {#sec-05-3}
 
@@ -517,7 +517,7 @@ radosgw-admin period update --commit
 
 # Resharding in multisite {#sec-05-13}
 
-Before Reef, dynamic resharding was not supported in multisite, and a manual reshard also disrupted bucket sync. Since Reef, the zonegroup feature named `resharding` lets each zone reshard its buckets independently without interrupting replication. According to the zone features documentation, this feature should be enabled only when all zones have been upgraded to a release that supports it:
+Before Reef, dynamic resharding was not supported in multisite, and a manual reshard also disrupted bucket sync. Since Reef, the `resharding` feature lets each zone reshard its buckets independently without interrupting replication. The feature is enabled on the zonegroup (`enabled_features`) and must be supported by every zone in that zonegroup (each zone's `supported_features`). New zones and zonegroups support and enable it by default, but after upgrading an existing deployment you enable it by hand, and only once all RGWs and OSDs in every zone have been upgraded:
 
 ```bash
 radosgw-admin zonegroup modify --rgw-zonegroup=europe --enable-feature=resharding
@@ -540,7 +540,7 @@ RPO in multisite is not fixed; it depends on the rate of change, bandwidth, late
 # Supplementary and up to date {#sec-05-15}
 
 - **Automation with `ceph rgw`** and the dashboard wizard (Tentacle) have brought setup down to a few minutes.
-- **Zone features:** besides `resharding`, features such as `compress-encrypted` (Reef) and `notification_v2` (Squid) are enabled in a coordinated way across all zones with the zone feature mechanism.
+- **Zone features:** besides `resharding`, features such as `compress-encrypted` (Reef) and `notification_v2` (Squid) use the same zone feature mechanism: each zone declares them in `supported_features` and the zonegroup turns them on in `enabled_features`.
 - **OIDC in multisite:** Umbrella added support for OIDC in multi-site environments.
 - **Sync correctness fixes:** the Umbrella notes list numerous fixes, including an infinite full-sync loop, a segfault at startup, forwarded requests with UNSIGNED-PAYLOAD, bucket-level full-sync locking and zonegroup renaming. If you have sync problems on older releases, take upgrading seriously.
 - **The cloud sync module:** a zone with `--tier-type=cloud` can replicate data to an external S3 service.
@@ -557,7 +557,7 @@ RPO in multisite is not fixed; it depends on the rate of change, bandwidth, late
 - Setup is manual with `radosgw-admin` or automated with `ceph rgw realm bootstrap` and `ceph rgw zone create`.
 - `sync status`, `bucket sync status` and `sync error list` are the main monitoring tools.
 - Failover means making another zone the master and committing the period; after the return, pull the period.
-- Sync policy, the archive zone and the `resharding` zone feature have made multisite more flexible.
+- Sync policy, the archive zone and the zonegroup `resharding` feature have made multisite more flexible.
 
 :::
 

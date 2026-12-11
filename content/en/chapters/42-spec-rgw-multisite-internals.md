@@ -227,7 +227,7 @@ The operator's side of the same machinery (monitoring the lag, failover, failbac
 
 # Supplementary and up to date {#sec-42-9}
 
-- The generational bilog layout and sync after a reshard in multisite are supported in recent versions, and they require the zonegroup feature `resharding`; before resharding in multisite, check `radosgw-admin zonegroup get` and the `enabled_features` list.
+- The generational bilog layout and sync after a reshard in multisite are supported in recent versions, and they require the `resharding` feature, enabled on the zonegroup and supported by every zone in it; before resharding in multisite, check `radosgw-admin zonegroup get` and the `enabled_features` list.
 - The bid mechanism for spreading shards is in the main branch; older versions had only the lease, and one RGW could take most of the shards.
 - In the main branch the option `rgw_default_bucket_bilog_type` (default `fifo`) determines whether new buckets keep their bilog in the index (`inindex`) or in a separate FIFO; existing InIndex buckets migrate at their next reshard. This behavior does not exist in older released versions; check your version before relying on it.
 

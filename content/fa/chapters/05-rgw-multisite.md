@@ -73,7 +73,7 @@ radosgw-admin sync status
 - realm و period امکان تغییر پیکربندی سازگار و نسخه‌دار را فراهم کرده‌اند.
 - failover با جابه‌جایی master zone و commit یک period جدید انجام می‌شود.
 
-از آن زمان قابلیت‌های بسیاری اضافه شده است: sync policy با کنترل در سطح bucket (Octopus)، archive zone، resharding بدون توقف همگام‌سازی (از Reef با zone feature به نام `resharding`) و در Umbrella اصلاح‌های متعدد در درستی همگام‌سازی.
+از آن زمان قابلیت‌های بسیاری اضافه شده است: sync policy با کنترل در سطح bucket (Octopus)، archive zone، resharding بدون توقف همگام‌سازی (از Reef با ویژگی `resharding` که روی zonegroup فعال می‌شود) و در Umbrella اصلاح‌های متعدد در درستی همگام‌سازی.
 
 # پیش‌نیازهای multisite {#sec-05-3}
 
@@ -517,7 +517,7 @@ radosgw-admin period update --commit
 
 # resharding در multisite {#sec-05-13}
 
-پیش از Reef، resharding پویا در multisite پشتیبانی نمی‌شد و reshard دستی هم همگام‌سازی bucket را مختل می‌کرد. از Reef، zonegroup feature به نام `resharding` این امکان را می‌دهد که هر zone مستقل bucketهایش را reshard کند بدون قطع تکثیر. طبق مستندات zone features، این قابلیت فقط وقتی باید فعال شود که همه‌ی zoneها به نسخه‌ی پشتیبان ارتقا یافته باشند:
+پیش از Reef، resharding پویا در multisite پشتیبانی نمی‌شد و reshard دستی هم همگام‌سازی bucket را مختل می‌کرد. از Reef، ویژگی `resharding` این امکان را می‌دهد که هر zone مستقل bucketهایش را reshard کند بدون قطع تکثیر. این ویژگی روی zonegroup فعال می‌شود (`enabled_features`) و همه‌ی zoneهای آن zonegroup باید آن را پشتیبانی کنند (`supported_features` هر zone). در zone و zonegroup تازه به‌طور پیش‌فرض پشتیبانی و فعال است، ولی پس از ارتقای یک استقرار موجود باید دستی روشن شود، آن هم فقط وقتی همه‌ی RGWها و OSDهای همه‌ی zoneها ارتقا یافته باشند:
 
 ```bash
 radosgw-admin zonegroup modify --rgw-zonegroup=europe --enable-feature=resharding
@@ -540,7 +540,7 @@ RPO در multisite ثابت نیست؛ به نرخ تغییر، پهنای با�
 # تکمیلی و به‌روز {#sec-05-15}
 
 - **خودکارسازی با `ceph rgw`** و wizard داشبورد (Tentacle) راه‌اندازی را به چند دقیقه رسانده است.
-- **zone features:** علاوه بر `resharding`، قابلیت‌هایی مثل `compress-encrypted` (Reef) و `notification_v2` (Squid) با سازوکار zone feature به‌صورت هماهنگ در همه‌ی zoneها فعال می‌شوند.
+- **zone features:** علاوه بر `resharding`، قابلیت‌هایی مثل `compress-encrypted` (Reef) و `notification_v2` (Squid) با همین سازوکار zone feature کار می‌کنند: هر zone آن‌ها را در `supported_features` اعلام می‌کند و zonegroup آن‌ها را در `enabled_features` روشن می‌کند.
 - **OIDC در multisite:** در Umbrella پشتیبانی از OIDC در محیط چندسایتی اضافه شده است.
 - **اصلاح‌های درستی همگام‌سازی:** یادداشت‌های Umbrella اصلاح‌های متعددی را فهرست می‌کنند، از جمله حلقه‌ی بی‌پایان full sync، خطای segfault هنگام راه‌اندازی، درخواست‌های forward‌شده با UNSIGNED-PAYLOAD، قفل‌گذاری full sync در سطح bucket و تغییر نام zonegroup. اگر روی نسخه‌های قدیمی‌تر مشکلات همگام‌سازی دارید، ارتقا را جدی بگیرید.
 - **cloud sync module:** یک zone با `--tier-type=cloud` می‌تواند داده را به یک سرویس S3 بیرونی تکثیر کند.
@@ -557,7 +557,7 @@ RPO در multisite ثابت نیست؛ به نرخ تغییر، پهنای با�
 - راه‌اندازی دستی با `radosgw-admin` یا خودکار با `ceph rgw realm bootstrap` و `ceph rgw zone create`.
 - `sync status`، `bucket sync status` و `sync error list` ابزارهای اصلی پایش‌اند.
 - failover یعنی master کردن zone دیگر و commit period؛ پس از بازگشت، period را pull کنید.
-- sync policy، archive zone و zone feature `resharding` multisite را منعطف‌تر کرده‌اند.
+- sync policy، archive zone و ویژگی `resharding` در zonegroup ‏multisite را منعطف‌تر کرده‌اند.
 
 :::
 

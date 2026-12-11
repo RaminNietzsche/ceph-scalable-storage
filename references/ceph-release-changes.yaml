@@ -74,8 +74,8 @@ changes:
     area: RGW
     ch: [5, 42, 40]
     status: confirmed
-    en: "Bucket resharding works in multisite (the `resharding` zone feature, on by default for new deployments)."
-    fa: "reshard کردن bucket در multisite ممکن شد (zone feature با نام `resharding` که در استقرارهای تازه پیش‌فرض روشن است)."
+    en: "Bucket resharding works in multisite (the `resharding` feature, enabled on the zonegroup and supported by every zone; on by default for new deployments)."
+    fa: "reshard کردن bucket در multisite ممکن شد (ویژگی `resharding` که روی zonegroup فعال می‌شود و همه‌ی zoneها باید پشتیبانی‌اش کنند؛ در استقرارهای تازه پیش‌فرض روشن است)."
   - rel: reef
     area: RGW
     ch: [5, 4]

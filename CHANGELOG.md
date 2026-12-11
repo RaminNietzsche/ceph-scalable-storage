@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapters 4, 5, 42, the chapter 5 answers and the release-changes list: the resharding feature is consistently described as enabled on the zonegroup and supported by every zone in it, as Tentacle radosgw-admin enforces.
 - Chapter 11: Rook at the time of writing is v1.21.4, which supports Squid, Tentacle and Umbrella; its CephCluster example uses Tentacle v20.2.4.
 - Chapter 41: rgw_thread_pool_size is 512 in Squid and Tentacle; 128 is the main-branch default.
 - Chapter 40: the radosgw-admin reference marks the orphans sub-commands as deprecated in favour of rgw-orphan-list.
