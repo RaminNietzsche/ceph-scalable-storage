@@ -25,7 +25,7 @@ ceph orch ls
 
 ## What questions does this chapter answer? {#sec-07-1-1}
 
-Building a cluster takes a day; running it takes years. This chapter covers the operator's day-to-day work: managing services, configuration, growing and shrinking the cluster, replacing disks, upgrading releases and controlling recovery load. The 2019 book did these tasks by editing `ceph.conf` by hand, with `ceph-deploy` and with packaged systemd units. In a modern cluster with cephadm most of these tasks have become declarative: you state the desired state and the orchestrator keeps it in place.
+Building a cluster takes a day; running it takes years. This chapter covers the operator's day-to-day work: managing services, configuration, growing and shrinking the cluster, replacing disks, upgrading releases and controlling recovery load. Older guides did these tasks by editing `ceph.conf` by hand, with `ceph-deploy` and with packaged systemd units. In a modern cluster with cephadm most of these tasks have become declarative: you state the desired state and the orchestrator keeps it in place.
 
 - What layers does service management have in cephadm, and where does systemd fit?
 - Where is configuration kept today, and why is `ceph.conf` almost empty?
@@ -83,11 +83,11 @@ If you stop a daemon directly with systemctl, the orchestrator does not know abo
 
 ![Configuration sources and their order of precedence; see each daemon's effective value with ceph config show](figures/ch07/f02_config.png){#fig-07-f02_config}
 
-Since Mimic, the cluster configuration has been kept in the **MON configuration database**, and `ceph.conf` on the hosts holds only the minimum information needed to find the MONs (fsid and mon_host). The 2019 book still taught adding `[mon.a]` and `[osd.0]` sections to `ceph.conf`; today this is neither necessary nor recommended.
+Since Mimic, the cluster configuration has been kept in the **MON configuration database**, and `ceph.conf` on the hosts holds only the minimum information needed to find the MONs (fsid and mon_host). Older guides still taught adding `[mon.a]` and `[osd.0]` sections to `ceph.conf`; today this is neither necessary nor recommended.
 
 ```bash
 cat /etc/ceph/ceph.conf                      # usually a few lines
-ceph config dump                              # all non-default settings
+ceph config dump                              # every setting stored in the MON config database
 ceph config get osd osd_memory_target
 ceph config set osd osd_memory_target 6442450944
 ceph config set osd.12 osd_memory_target 8589934592    # one OSD only

@@ -603,9 +603,9 @@ ceph osd blocklist ls
 # تکمیلی و به‌روز {#sec-06-10}
 
 - **Pacific**: پشتیبانی از چند فایل‌سیستم در کلاسترهای تازه به‌صورت پیش‌فرض فعال شد (کلاسترهای قدیمی‌تر هنوز پرچم `enable_multiple` لازم دارند) و آینه‌سازی snapshot با cephfs-mirror معرفی شد.
-- **نسخه‌های بعدی**: رابط subvolume مدام گسترش یافته است؛ نحو جاری `ceph fs subvolume create` گزینه‌هایی مثل `--earmark`، `--normalization`، `--casesensitive` و `--namespace-isolated` دارد که در کتاب ۲۰۱۹ وجود نداشتند.
+- **نسخه‌های بعدی**: رابط subvolume مدام گسترش یافته است؛ نحو جاری `ceph fs subvolume create` گزینه‌هایی مثل `--earmark`، `--normalization`، `--casesensitive` و `--namespace-isolated` دارد که در نسخه‌های قدیمی Ceph وجود نداشتند.
 - **Tentacle**: ماژول **smb** برای مدیریت Samba، پوشه‌های غیرحساس به حروف و نرمال‌سازی نام‌ها، نیاز به تأیید صریح برای تغییر `max_mds` روی کلاستر ناسالم، و پشتیبانی Dashboard از NVMe/TCP.
-- **مسیر قدیمی کتاب**: ساخت MDS با ceph-deploy و mount با نحو IP قدیمی؛ امروز `ceph fs volume create` و نحو v2 جایگزین شده‌اند.
+- **روش قدیمی**: ساخت MDS با ceph-deploy و mount با نحو IP قدیمی؛ امروز `ceph fs volume create` و نحو v2 جایگزین شده‌اند.
 
 ::: {.note}
 جزئیات هر نسخه را در یادداشت‌های انتشار رسمی بخوانید؛ این فصل فقط تغییراتی را آورده که در مستندات جاری تأیید شده‌اند.

@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapters 6, 7 and 8 no longer refer to an earlier book; they compare with older Ceph releases and older guides instead. Chapter 7: `ceph config dump` lists the settings stored in the monitor configuration database.
 - Chapter 1, centralised configuration: the `ceph config set` example sets `osd_mclock_profile` instead of `osd_max_backfills`, which the default mClock scheduler ignores unless `osd_mclock_override_recovery_settings` is on (chapter 21); `ceph config dump` lists what is stored in the monitor configuration database, not every non-default value.
 - Persian edition: chapter numbers in cross-references use Persian digits everywhere («فصل ۲۱», not «فصل 21»), as in the rest of the text.
 - Preface: a "What's new in versions 1.7 and 1.8" section (the preface stopped at 1.6) and the list of the twelve appendices in "Structure of the book"; "a full OSD" in the Persian opening.

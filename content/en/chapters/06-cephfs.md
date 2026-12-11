@@ -603,9 +603,9 @@ Before any metadata recovery action, back up the journal (`cephfs-journal-tool -
 # Supplementary and up to date {#sec-06-10}
 
 - **Pacific**: support for multiple file systems became enabled by default on new clusters (older clusters still need the `enable_multiple` flag), and snapshot mirroring with cephfs-mirror was introduced.
-- **Later releases**: the subvolume interface has kept growing; the current syntax of `ceph fs subvolume create` has options such as `--earmark`, `--normalization`, `--casesensitive` and `--namespace-isolated` that did not exist in the 2019 book.
+- **Later releases**: the subvolume interface has kept growing; the current syntax of `ceph fs subvolume create` has options such as `--earmark`, `--normalization`, `--casesensitive` and `--namespace-isolated` that did not exist in older Ceph releases.
 - **Tentacle**: the **smb** module for managing Samba, case-insensitive directories and name normalisation, explicit confirmation for changing `max_mds` on an unhealthy cluster, and Dashboard support for NVMe/TCP.
-- **The book's old path**: creating an MDS with ceph-deploy and mounting with the old IP syntax; today `ceph fs volume create` and the v2 syntax have replaced them.
+- **The old way**: creating an MDS with ceph-deploy and mounting with the old IP syntax; today `ceph fs volume create` and the v2 syntax have replaced them.
 
 ::: {.note}
 Read the details of each release in the official release notes; this chapter includes only changes confirmed in the current documentation.

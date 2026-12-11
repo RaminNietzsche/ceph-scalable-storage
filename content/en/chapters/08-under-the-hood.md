@@ -146,7 +146,7 @@ Squid added a new rule type called **MSR** (Multi-Step Retry) which, according t
 
 ## Device classes and the shadow tree {#sec-08-3-5}
 
-Since Luminous each OSD has a **device class** (hdd, ssd, nvme or any name you like). CRUSH builds a shadow tree for each class, for example `default~ssd`, containing only the OSDs of that class. A rule with a class runs on that shadow tree. This feature replaces the old trick from the 2019 book of building two separate roots to separate SSDs and HDDs.
+Since Luminous each OSD has a **device class** (hdd, ssd, nvme or any name you like). CRUSH builds a shadow tree for each class, for example `default~ssd`, containing only the OSDs of that class. A rule with a class runs on that shadow tree. This feature replaces the old trick, common in guides written before Luminous, of building two separate roots to separate SSDs and HDDs.
 
 # Tunables {#sec-08-4}
 
