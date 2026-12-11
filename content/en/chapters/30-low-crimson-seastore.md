@@ -89,7 +89,7 @@ on any core:
 **Numerical example.** Consider an OSD with `crimson_cpu_num=4` and cores 0 to 3 holding 30, 29, 31 and 29 PGs respectively. A new PG 2.1f arrives. min_element returns the **first** minimum, so core 1 is chosen (not 3), and the counts become 30, 30, 31 and 29. The next PG goes to core 3. This method balances only the **number** of PGs, not their load. If two hot RBD PGs land on one core, that core saturates while the other cores stay idle, because the shared-nothing model has no work-stealing. This is one of the important practical differences from the classic OSD, where the threads of each shard are shared among that shard's many PGs.
 
 ::: {.deep}
-The mapping is fixed for the lifetime of the PG on the OSD and can be seen with `ceph tell osd.N dump_store_shards` (the `dump_store_shards` function in the same file). If the number of store shards (for example SeaStore's) is not equal to the number of reactors, the code adds a second layer of least-loaded selection (over `core_alien_to_num_pgs` or `core_shard_to_num_pgs`). The `seastore_require_partition_count_match_reactor_count` option restricts this case.
+The mapping is fixed for the lifetime of the PG on the OSD. The rest of this note describes the main branch: there the mapping can be seen with `ceph tell osd.N dump_store_shards` (the `dump_store_shards` function in the same file), a command that Tentacle does not have, and if the number of store shards (for example SeaStore's) is not equal to the number of reactors, the code adds a second layer of least-loaded selection (over `core_alien_to_num_pgs` or `core_shard_to_num_pgs`). The `seastore_require_partition_count_match_reactor_count` option restricts this case.
 :::
 
 # The operation pipeline {#sec-30-4}

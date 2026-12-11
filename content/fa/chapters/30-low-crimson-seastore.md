@@ -89,7 +89,7 @@ on any core:
 **مثال عددی.** OSD با `crimson_cpu_num=4` و هسته‌های 0 تا 3 را در نظر بگیرید که به‌ترتیب 30، 29، 31 و 29 PG دارند. PG تازه‌ی 2.1f وارد می‌شود. min_element **اولین** کمینه را برمی‌گرداند، پس هسته‌ی 1 انتخاب می‌شود (نه 3) و شمارش‌ها 30، 30، 31 و 29 می‌شوند. PG بعدی به هسته‌ی 3 می‌رود. این روش فقط **تعداد** PG را متوازن می‌کند، نه بار آن‌ها را. اگر دو PG داغ RBD روی یک هسته بیفتند، آن هسته اشباع می‌شود و هسته‌های دیگر بی‌کار می‌مانند، چون در مدل shared-nothing هیچ work-stealing وجود ندارد. این یکی از تفاوت‌های عملی مهم با OSD کلاسیک است که threadهای هر شارد بین PGهای متعدد آن شارد مشترک‌اند.
 
 ::: {.deep}
-نگاشت تا پایان عمر PG روی OSD ثابت است و با `ceph tell osd.N dump_store_shards` قابل مشاهده است (تابع `dump_store_shards` در همان فایل). اگر تعداد shardهای ذخیره‌ساز (مثلاً SeaStore) با تعداد reactorها برابر نباشد، کد یک لایه‌ی دوم از انتخاب کم‌بارترین (روی `core_alien_to_num_pgs` یا `core_shard_to_num_pgs`) اضافه می‌کند. گزینه‌ی `seastore_require_partition_count_match_reactor_count` این حالت را محدود می‌کند.
+نگاشت تا پایان عمر PG روی OSD ثابت است. ادامه‌ی این یادداشت شاخه‌ی main را توصیف می‌کند: در آنجا نگاشت با `ceph tell osd.N dump_store_shards` قابل مشاهده است (تابع `dump_store_shards` در همان فایل)، فرمانی که Tentacle ندارد، و اگر تعداد shardهای ذخیره‌ساز (مثلاً SeaStore) با تعداد reactorها برابر نباشد، کد یک لایه‌ی دوم از انتخاب کم‌بارترین (روی `core_alien_to_num_pgs` یا `core_shard_to_num_pgs`) اضافه می‌کند. گزینه‌ی `seastore_require_partition_count_match_reactor_count` این حالت را محدود می‌کند.
 :::
 
 # pipeline عملیات {#sec-30-4}
