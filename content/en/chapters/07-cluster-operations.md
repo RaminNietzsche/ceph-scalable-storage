@@ -310,7 +310,7 @@ ceph osd df | sort -nk17 | tail                        # the fullest OSDs
 ```
 
 ::: {.deep}
-Reef added the new modes `read` and `upmap-read`, which balance **primaries** as well as data distribution so that read load becomes more even (by default reads are served by each PG's primary OSD). These modes use the `pg-upmap-primary` mapping, and all clients must be Reef or newer. On a cluster with heterogeneous disks, this mode can reduce read bottlenecks on a few OSDs.
+Reef brought the `pg-upmap-primary` mapping and the offline read balancer (with `osdmaptool`), and Squid added the new balancer modes `read` and `upmap-read`, which balance **primaries** as well as data distribution so that read load becomes more even (by default reads are served by each PG's primary OSD). These modes use the same `pg-upmap-primary` mapping, and all clients must be Reef or newer (`require-min-compat-client reef`). On a cluster with heterogeneous disks, this mode can reduce read bottlenecks on a few OSDs.
 :::
 
 ## Automatic PG scaling {#sec-07-7-4}

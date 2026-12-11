@@ -184,7 +184,7 @@ ceph osd pool unset noautoscale
 |---|---|---|
 | upmap (پیش‌فرض) | افزودن pg_upmap_items برای جابه‌جایی تک‌تک PGها | کلاینت‌های Luminous به بعد |
 | crush-compat | تنظیم وزن‌های جایگزین در یک weight-set سازگار | سازگار با کلاینت‌های قدیمی |
-| read و upmap-read | متعادل کردن primaryها (pg_upmap_primary) برای بار خواندن | کلاینت‌های Reef به بعد |
+| read و upmap-read | متعادل کردن primaryها (pg_upmap_primary) برای بار خواندن | حالت‌های balancer از Squid؛ کلاینت‌های Reef به بعد |
 
 ![عملکرد balancer در حالت upmap: ماژول mgr در هر بازه‌ی sleep_interval (پیش‌فرض ۶۰ ثانیه) و در صورت آرام بودن کلاستر do_upmap را اجرا می‌کند؛ OSDMap::calc_pg_upmaps تعداد PG هر OSD را با مقدار هدف وزن‌دار مقایسه و برای OSDهای با انحراف بیش از max_deviation، ورودی‌های pg_upmap_items با رعایت قانون CRUSH می‌سازد؛ نتیجه backfill فقط برای PGهای منتخب است](figures/ch19/f04_balancer.png){#fig-19-f04_balancer}
 
@@ -444,7 +444,7 @@ ceph osd set norebalance && ceph osd unset norebalance
 - ارتقای OSD بر اساس bucket CRUSH در مستندات Umbrella آمده است. فرمان `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]` که این قابلیت از آن استفاده می‌کند از ۲۰.۲.۲ در Tentacle هم هست (۲۰.۲.۳ آن را طوری کرد که OSDهای کل bucket را با هم مرتب کند)، ولی cephadm در Tentacle آن را صدا نمی‌زند.
 - در Umbrella، پیش‌فرض `mon_target_pg_per_osd` به ۲۰۰ رسیده و گرد کردن PGها با بهینه‌سازی سراسری انجام می‌شود.
 - `ceph-deploy` بایگانی شده و همه‌ی روال‌ها با cephadm انجام می‌شوند؛ ceph-ansible همچنان «فعلاً» نگه‌داری می‌شود و مهاجرت به cephadm توصیه شده است (فصل ۱۱).
-- read balancer از Reef برای متوازن کردن primaryها در دسترس است.
+- read balancer از Reef برای متوازن کردن primaryها در دسترس است (آفلاین با `osdmaptool`) و از Squid به‌صورت حالت‌های `read` و `upmap-read` ماژول balancer.
 
 # تمرین عملی {#sec-19-13}
 

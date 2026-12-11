@@ -184,7 +184,7 @@ For pools you know will become large (the main RGW or RBD data), enable `bulk` f
 |---|---|---|
 | upmap (default) | Adding pg_upmap_items to move individual PGs | Luminous and later clients |
 | crush-compat | Setting alternative weights in a compatible weight-set | Compatible with old clients |
-| read and upmap-read | Balancing primaries (pg_upmap_primary) for read load | Reef and later clients |
+| read and upmap-read | Balancing primaries (pg_upmap_primary) for read load | balancer modes since Squid; Reef and later clients |
 
 ![How the balancer works in upmap mode: the mgr module runs do_upmap every sleep_interval (default 60 seconds) if the cluster is quiet; OSDMap::calc_pg_upmaps compares each OSD's PG count with the weighted target value and, for OSDs deviating by more than max_deviation, creates pg_upmap_items entries that respect the CRUSH rule; the result is backfill only for the selected PGs](figures/ch19/f04_balancer.png){#fig-19-f04_balancer}
 
@@ -444,7 +444,7 @@ The devicehealth module in the mgr collects the disks' SMART data: `ceph device 
 - OSD upgrades by CRUSH bucket appear in the Umbrella documentation. The `ceph osd ok-to-upgrade <crush_bucket> <ceph_version> [<max>]` command they use is already in Tentacle from 20.2.2 (20.2.3 made it sort the OSDs of the whole bucket together), but Tentacle's cephadm does not call it.
 - In Umbrella, the default `mon_target_pg_per_osd` has reached 200 and PG rounding is done with global optimization.
 - `ceph-deploy` has been archived and all procedures are done with cephadm; ceph-ansible is still maintained "for now", and migrating to cephadm is recommended (chapter 11).
-- The read balancer has been available since Reef for balancing primaries.
+- The read balancer has been available since Reef for balancing primaries (offline with `osdmaptool`), and since Squid as the `read` and `upmap-read` modes of the balancer module.
 
 # Hands-on exercise {#sec-19-13}
 

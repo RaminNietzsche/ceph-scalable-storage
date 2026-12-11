@@ -141,8 +141,8 @@ ceph osd map rbd rbd_data.10ab2c3d4e5f.0000000000000000     # pg و up/acting
 |---|---|---|
 | `crush-compat` | weight-set در choose_args | از Luminous؛ برای کلاینت‌های قدیمی |
 | `upmap` | `pg_upmap_items` | پیش‌فرض؛ نیازمند `require-min-compat-client luminous` |
-| `read` | `pg_upmap_primaries` (فقط primary) | Reef و بالاتر (طبق مستندات) |
-| `upmap-read` | هر دو | Reef و بالاتر |
+| `read` | `pg_upmap_primaries` (فقط primary) | حالت balancer از Squid؛ کلاینت‌ها Reef و بالاتر |
+| `upmap-read` | هر دو | حالت balancer از Squid؛ کلاینت‌ها Reef و بالاتر |
 
 ```bash
 ceph osd pg-upmap-items 3.15 4 11        # جایگزینی osd.4 با osd.11 برای PG 3.15
