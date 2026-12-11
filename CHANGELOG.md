@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Appendix C: the OSD flag is `nodeep-scrub`, not `nodeep_scrub`.
 - Chapters 2, 4 and 6 (Persian): smoother wording in the Windows/VMware, CloudStack, read/write split, Nextcloud, video streaming, ceph-dokan and HPC comparison sections.
 - Chapter 6 and appendix C: the MDS health check for a journal that falls behind on trimming is `MDS_TRIM` ("Behind on trimming"); there is no `MDS_TRIM_BEHIND`.
 - Appendix J (Persian): clearer wording in the threat table and in the lesson drawn from past RGW CVEs.
