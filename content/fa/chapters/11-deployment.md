@@ -632,7 +632,7 @@ drift همیشه بد نیست: تعویض دیسک یا autotune حافظه م�
 - **ceph-ansible**: طبق README خود پروژه فعلاً نگهداری می‌شود، اما مهاجرت به cephadm توصیه شده است؛ playbook `cephadm-adopt.yml` برای همین کار وجود دارد.
 - **cephadm-ansible**: playbookهای کمکی برای آماده‌سازی میزبان‌ها.
 - **Umbrella**: imageهای el10، نیاز به CPU x86-64-v3 و پایتون ۳.۹ یا جدیدتر برای cephadm.
-- **Rook**: نسخه‌ی v1.21.2 در زمان نگارش؛ مثال رسمی CephCluster از image Tentacle استفاده می‌کند.
+- **Rook**: نسخه‌ی v1.21.4 در زمان نگارش؛ این نسخه Squid، Tentacle و Umbrella را پشتیبانی می‌کند و مثال رسمی CephCluster از image Tentacle ‏(v20.2.4) استفاده می‌کند.
 
 # تمرین عملی {#sec-11-12}
 

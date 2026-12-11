@@ -632,7 +632,7 @@ Drift is not always bad: disk replacements or memory autotune may create changes
 - **ceph-ansible**: according to the project's own README it is maintained for now, but migrating to cephadm is recommended; the `cephadm-adopt.yml` playbook exists for this.
 - **cephadm-ansible**: helper playbooks for preparing hosts.
 - **Umbrella**: el10 images, a requirement for an x86-64-v3 CPU, and Python 3.9 or newer for cephadm.
-- **Rook**: version v1.21.2 at the time of writing; the official CephCluster example uses a Tentacle image.
+- **Rook**: version v1.21.4 at the time of writing; this release supports Squid, Tentacle and Umbrella, and the official CephCluster example uses a Tentacle image (v20.2.4).
 
 # Hands-on exercise {#sec-11-12}
 
