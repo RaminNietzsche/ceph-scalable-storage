@@ -257,7 +257,7 @@ The operator's side of the same machinery (monitoring the lag, failover, failbac
 - After deletion you show which objects were removed at once and which waited for gc, and why.
 - Anything you expected but did not observe is listed, with your explanation.
 
-**Hints.** The RGW data model and bucket index: chapter 40. The request path, gc and lifecycle: chapter 41. Multisite internals and sync status: this chapter. Basic RGW and multisite setup: chapters 4 and 5. How the OSD applies the operations underneath: chapter 34.
+**Hints.** The RGW data model and bucket index: chapter 40. The request path, gc and lifecycle: chapter 41. Multisite internals and sync status: this chapter. Basic RGW and multisite setup: chapters 4 and 5. How the OSD applies the operations underneath: chapter 34. Because the bucket is versioned, the overwrite keeps the old version and a plain DELETE only adds a delete marker; delete a specific version (`versionId`) to see its tail objects reach gc.
 
 # Review questions {#sec-42-11}
 
