@@ -40,7 +40,7 @@ Chapter 4 (RGW), chapter 40 (the data model) and chapter 21 (performance tuning)
 
 # From socket to op {#sec-41-2}
 
-The default frontend is **Beast** (`rgw_frontends = "beast port=7480"`), which, built on Boost.Asio, runs each connection in a coroutine on a pool of threads (`rgw_thread_pool_size` 128). When `rgw_beast_enable_async` is on (the default), waiting for RADOS does not block the thread, and one thread can drive thousands of concurrent requests. `rgw_max_concurrent_requests` (1024) is the cap on in-flight requests.
+The default frontend is **Beast** (`rgw_frontends = "beast port=7480"`), which, built on Boost.Asio, runs each connection in a coroutine on a pool of threads (`rgw_thread_pool_size`; 512 in Squid and Tentacle, 128 in main). When `rgw_beast_enable_async` is on (the default), waiting for RADOS does not block the thread, and one thread can drive thousands of concurrent requests. `rgw_max_concurrent_requests` (1024) is the cap on in-flight requests.
 
 ::: {.algo #alg-41-1 title="The processing pipeline of a request" src="src/rgw/rgw_process.cc :: process_request, rgw_process_authenticated; src/rgw/rgw_asio_frontend.cc" complexity="a fixed cost per request: authentication, reading the ACL and policy from cache, then op->execute"}
 :::

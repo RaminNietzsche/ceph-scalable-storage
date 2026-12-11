@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 41: rgw_thread_pool_size is 512 in Squid and Tentacle; 128 is the main-branch default.
 - Chapter 40: the radosgw-admin reference marks the orphans sub-commands as deprecated in favour of rgw-orphan-list.
 - Chapter 39: the sample journal status output now uses an entry_tid whose splay offset matches its object number (91420 in object 36).
 - Chapter 36: EOPNOTSUPP vs EPERM causes of a failing class call, the lowercase snap field in SnapMapper SNA_ keys, and the note on which installed classes are outside the default load list (lua, sdk).

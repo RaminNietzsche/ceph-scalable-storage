@@ -40,7 +40,7 @@ radosgw-admin ratelimit set --ratelimit-scope=user --uid=alice --max-read-ops=60
 
 # از سوکت تا op {#sec-41-2}
 
-frontend پیش‌فرض **Beast** است (`rgw_frontends = "beast port=7480"`) که بر پایه‌ی Boost.Asio هر اتصال را در یک coroutine روی مجموعه‌ای از نخ‌ها (`rgw_thread_pool_size` ‏128) اجرا می‌کند. وقتی `rgw_beast_enable_async` روشن است (پیش‌فرض)، انتظار برای RADOS نخ را مسدود نمی‌کند و یک نخ می‌تواند هزاران درخواست هم‌زمان را جلو ببرد. `rgw_max_concurrent_requests` ‏(1024) سقف درخواست‌های در جریان است.
+frontend پیش‌فرض **Beast** است (`rgw_frontends = "beast port=7480"`) که بر پایه‌ی Boost.Asio هر اتصال را در یک coroutine روی مجموعه‌ای از نخ‌ها (`rgw_thread_pool_size`؛ ‏512 در Squid و Tentacle و 128 در شاخه‌ی main) اجرا می‌کند. وقتی `rgw_beast_enable_async` روشن است (پیش‌فرض)، انتظار برای RADOS نخ را مسدود نمی‌کند و یک نخ می‌تواند هزاران درخواست هم‌زمان را جلو ببرد. `rgw_max_concurrent_requests` ‏(1024) سقف درخواست‌های در جریان است.
 
 ::: {.algo #alg-41-1 title="خط لوله‌ی پردازش یک درخواست" src="src/rgw/rgw_process.cc :: process_request، rgw_process_authenticated؛ src/rgw/rgw_asio_frontend.cc" complexity="هزینه‌ی ثابت هر درخواست: احراز هویت، خواندن ACL و policy از cache، سپس op->execute"}
 :::
