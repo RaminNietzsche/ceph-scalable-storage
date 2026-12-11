@@ -239,7 +239,7 @@ Because the method works on the same `OpContext`, all its changes sit with the r
 
 | Option | Default in main |
 |---|---|
-| `osd_class_load_list` | `cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex` |
+| `osd_class_load_list` | `cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set` |
 | `osd_class_default_list` | the same list; classes that can be called without an explicit `class` cap |
 
 Other classes such as `cas`, or `2pc_queue` and `queue` (which RGW uses for gc and notifications), are installed with the packages but are not in these lists. The actual list in your distribution may differ; check with `ceph config get osd osd_class_load_list`.

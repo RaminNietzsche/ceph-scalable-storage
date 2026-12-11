@@ -70,7 +70,7 @@ A class method has access only to **that one object**. From inside a method you 
 | cls_lua | Running Lua scripts inside the OSD |
 
 ::: {.note}
-In current code, the default values of `osd_class_load_list` and `osd_class_default_list` are both "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex". So **lua** is not loaded by default and must be added to the list explicitly.
+In current code, the default values of `osd_class_load_list` and `osd_class_default_list` are both "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set". So **lua** is not loaded by default and must be added to the list explicitly.
 :::
 
 # Calling a class from the client {#sec-15-3}
@@ -245,8 +245,8 @@ The class must be built with **the same Ceph version and the same compiler/ABI**
 :::
 
 ```bash
-ceph config set osd osd_class_load_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex tally"
-ceph config set osd osd_class_default_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex tally"
+ceph config set osd osd_class_load_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set tally"
+ceph config set osd osd_class_default_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set tally"
 ceph orch restart osd.<service>     # the class is loaded on first call after startup
 ```
 
@@ -266,12 +266,12 @@ with rados.Rados(conffile='/etc/ceph/ceph.conf', name='client.devapp') as c:
 ```
 
 ::: {.debug}
-If the call returns `-EOPNOTSUPP` (Operation not supported), either the class was not loaded or the method does not exist; search the primary OSD's log for the message "not permitted to load" or "does not exist". `-EPERM` is usually a cap problem.
+If the call returns `-EOPNOTSUPP` (Operation not supported), either the class file was not found in `osd_class_dir` (message "could not stat class") or the method does not exist (message "does not exist" in the primary OSD's log at `debug_osd = 10`). `-EPERM` means either a cap problem or a class that is not in `osd_class_load_list` (message "not permitted to load").
 :::
 
 # cls_lua: scripts inside the OSD {#sec-15-5}
 
-The `lua` class runs a Lua interpreter inside the OSD. The client calls the `eval_json` (or `eval_bufferlist`) method with an input containing `script`, `handler` and (optionally) `input`. The script runs first, and the handler function must have been registered with `cls.register`; the OSD then calls it with two arguments, input and output (both bufferlists). Functions such as `read`, `write_full`, `map_get_val`, `map_set_val`, `setxattr`, `stat` and `log` are available (the `clslua_lib` table in `src/cls/lua/cls_lua.cc`). These functions live in the global table **`objclass`**, not `cls`: the function `clslua_setup_env` registers them with `luaL_requiref(L, "objclass", luaopen_objclass, 1)`. That is why the script must say `objclass.read(…)` and `objclass.register(…)`. We tested this on Ceph 18.2.7. With `cls.register` we got the error `attempt to index a nil value (global 'cls')`, and the same example worked correctly with `objclass`.
+The `lua` class runs a Lua interpreter inside the OSD. The client calls the `eval_json` (or `eval_bufferlist`) method with an input containing `script`, `handler` and (optionally) `input`. The script runs first, and the handler function must have been registered with `objclass.register`; the OSD then calls it with two arguments, input and output (both bufferlists). Functions such as `read`, `write_full`, `map_get_val`, `map_set_val`, `setxattr`, `stat` and `log` are available (the `clslua_lib` table in `src/cls/lua/cls_lua.cc`). These functions live in the global table **`objclass`**, not `cls`: the function `clslua_setup_env` registers them with `luaL_requiref(L, "objclass", luaopen_objclass, 1)`. That is why the script must say `objclass.read(…)` and `objclass.register(…)`. We tested this on Ceph 18.2.7. With `cls.register` we got the error `attempt to index a nil value (global 'cls')`, and the same example worked correctly with `objclass`.
 
 ```lua
 -- our own example: count an object's lines next to the data
@@ -476,7 +476,7 @@ pseudocode: CALL in do_osd_ops (this book's summary)
 | Setting | Role | Default in current code |
 |---|---|---|
 | osd_class_dir | Path of the libcls_*.so files | The rados-classes path under the install libdir |
-| osd_class_load_list | Classes allowed to load | cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex |
+| osd_class_load_list | Classes allowed to load | cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set |
 | osd_class_default_list | Classes allowed for generic caps | The same list |
 | osd_open_classes_on_start | Open classes when the OSD starts | true |
 

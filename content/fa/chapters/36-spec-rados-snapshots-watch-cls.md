@@ -239,7 +239,7 @@ case CALL(class, method, indata):
 
 | گزینه | پیش‌فرض main |
 |---|---|
-| `osd_class_load_list` | `cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex` |
+| `osd_class_load_list` | `cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set` |
 | `osd_class_default_list` | همان فهرست؛ کلاس‌هایی که بدون cap صریح ‏`class` قابل فراخوانی‌اند |
 
 کلاس‌های دیگری مثل `cas` یا `2pc_queue` و `queue` (که RGW برای gc و اعلان‌ها استفاده می‌کند) با بسته‌ها نصب می‌شوند ولی در این فهرست‌ها نیستند. فهرست واقعی در توزیع شما ممکن است متفاوت باشد؛ با `ceph config get osd osd_class_load_list` بررسی کنید.

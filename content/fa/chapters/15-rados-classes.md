@@ -70,7 +70,7 @@ ceph config get osd osd_class_dir
 | cls_lua | اجرای اسکریپت Lua درون OSD |
 
 ::: {.note}
-در کد جاری، مقدار پیش‌فرض `osd_class_load_list` و `osd_class_default_list` هر دو برابر «cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex» است. پس **lua** به‌صورت پیش‌فرض بارگذاری نمی‌شود و باید صریحاً به فهرست اضافه شود.
+در کد جاری، مقدار پیش‌فرض `osd_class_load_list` و `osd_class_default_list` هر دو برابر «cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set» است. پس **lua** به‌صورت پیش‌فرض بارگذاری نمی‌شود و باید صریحاً به فهرست اضافه شود.
 :::
 
 # فراخوانی کلاس از کلاینت {#sec-15-3}
@@ -245,8 +245,8 @@ ceph config get osd osd_class_dir
 :::
 
 ```bash
-ceph config set osd osd_class_load_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex tally"
-ceph config set osd osd_class_default_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex tally"
+ceph config set osd osd_class_load_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set tally"
+ceph config set osd osd_class_default_list "cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set tally"
 ceph orch restart osd.<service>     # بارگذاری کلاس در نخستین فراخوانی پس از راه‌اندازی
 ```
 
@@ -266,12 +266,12 @@ with rados.Rados(conffile='/etc/ceph/ceph.conf', name='client.devapp') as c:
 ```
 
 ::: {.debug}
-اگر فراخوانی `-EOPNOTSUPP` (Operation not supported) برگرداند، یا کلاس بارگذاری نشده یا متد وجود ندارد؛ در log OSD primary پیام «not permitted to load» یا «does not exist» را جست‌وجو کنید. `-EPERM` معمولاً مشکل cap است.
+اگر فراخوانی `-EOPNOTSUPP` (Operation not supported) برگرداند، یا فایل کلاس در `osd_class_dir` پیدا نشده (پیام «could not stat class») یا متد وجود ندارد (پیام «does not exist» در log ‏OSD primary با `debug_osd = 10`). `-EPERM` یا مشکل cap است یا کلاس در `osd_class_load_list` نیست (پیام «not permitted to load»).
 :::
 
 # cls_lua: اسکریپت درون OSD {#sec-15-5}
 
-کلاس `lua` یک مفسر Lua درون OSD اجرا می‌کند. کلاینت متد `eval_json` (یا `eval_bufferlist`) را با یک ورودی شامل `script`، `handler` و `input` (اختیاری) صدا می‌زند. اسکریپت ابتدا اجرا می‌شود و تابع handler باید با `cls.register` ثبت شده باشد؛ سپس OSD آن را با دو آرگومان input و output (هر دو bufferlist) فراخوانی می‌کند. توابعی مثل `read`، `write_full`، `map_get_val`، `map_set_val`، `setxattr`، `stat` و `log` در دسترس‌اند (جدول `clslua_lib` در `src/cls/lua/cls_lua.cc`). این توابع در جدول سراسری **`objclass`** قرار دارند، نه `cls`: تابع `clslua_setup_env` آن‌ها را با `luaL_requiref(L, "objclass", luaopen_objclass, 1)` ثبت می‌کند. برای همین در اسکریپت باید `objclass.read(…)` و `objclass.register(…)` نوشت. ما این را روی Ceph 18.2.7 آزمودیم. با `cls.register` خطای `attempt to index a nil value (global 'cls')` گرفتیم، و همین نمونه با `objclass` درست کار کرد.
+کلاس `lua` یک مفسر Lua درون OSD اجرا می‌کند. کلاینت متد `eval_json` (یا `eval_bufferlist`) را با یک ورودی شامل `script`، `handler` و `input` (اختیاری) صدا می‌زند. اسکریپت ابتدا اجرا می‌شود و تابع handler باید با `objclass.register` ثبت شده باشد؛ سپس OSD آن را با دو آرگومان input و output (هر دو bufferlist) فراخوانی می‌کند. توابعی مثل `read`، `write_full`، `map_get_val`، `map_set_val`، `setxattr`، `stat` و `log` در دسترس‌اند (جدول `clslua_lib` در `src/cls/lua/cls_lua.cc`). این توابع در جدول سراسری **`objclass`** قرار دارند، نه `cls`: تابع `clslua_setup_env` آن‌ها را با `luaL_requiref(L, "objclass", luaopen_objclass, 1)` ثبت می‌کند. برای همین در اسکریپت باید `objclass.read(…)` و `objclass.register(…)` نوشت. ما این را روی Ceph 18.2.7 آزمودیم. با `cls.register` خطای `attempt to index a nil value (global 'cls')` گرفتیم، و همین نمونه با `objclass` درست کار کرد.
 
 ```lua
 -- نمونه‌ی خودمان: شمارش خطوط شیء کنار داده
@@ -476,7 +476,7 @@ pseudocode: CALL در do_osd_ops (خلاصه‌ی این کتاب)
 | پیکربندی | نقش | پیش‌فرض در کد جاری |
 |---|---|---|
 | osd_class_dir | مسیر فایل‌های libcls_*.so | مسیر rados-classes زیر libdir نصب |
-| osd_class_load_list | کلاس‌های مجاز به بارگذاری | cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex |
+| osd_class_load_list | کلاس‌های مجاز به بارگذاری | cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set |
 | osd_class_default_list | کلاس‌های مجاز برای capهای عمومی | همان فهرست |
 | osd_open_classes_on_start | باز کردن کلاس‌ها هنگام شروع OSD | true |
 
