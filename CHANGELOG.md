@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 20: the CephOSDFlapping example sees six 0-to-1 recoveries (not seven) at second 585, the alert already fires at second 525 because the rule has no `for`, and four flaps, not six, stay below the threshold.
 - Chapter 16: in Tentacle `rgw_lc_max_wp_worker` is 3 threads per lifecycle worker (128 coroutines only in main), so the capacity note now gives about 9 concurrent objects, not 384 (text and figures f06_lc and f10_lcshard); the expiration example lifetime is 30.4 to 30.65 days; the backfill tip notes that `osd_max_backfills` needs `osd_mclock_override_recovery_settings` under mClock.
 - Chapters 15 and 36: the default `osd_class_load_list` and `osd_class_default_list` contain 20 classes (the option value continues with user, version, cas, cmpomap, queue, 2pc_queue, fifo, sem_set); the example `ceph config set` commands kept only the first 12 and would have stopped OSDs loading cls_version, cls_fifo and cls_2pc_queue used by RGW. Chapter 15: the Lua handler is registered with `objclass.register`, and `-EPERM` (not `-EOPNOTSUPP`) is the error when a class is not in the load list.
 - Chapter 14: Persian wording of the byte-throttle behaviour for very large ops.
