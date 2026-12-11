@@ -222,7 +222,7 @@ find_failover_candidate: اول با location همان گروه؛ اگر -ENOENT
 | mon_nvmeofgw_beacon_grace | 7 ثانیه | بی‌خبری پس از آن درگاه خراب اعلام می‌شود |
 | mon_nvmeofgw_skip_failovers_interval | 16 ثانیه | دوره‌ای که در آن هیچ failover در آن pool و گروه انجام نمی‌شود |
 | mon_nvmeofgw_beacons_till_ack | 15 | تعداد beacon از MonClient پیش از اینکه NVMeofGwMon نقشه‌ی ack بفرستد |
-| mon_nvmeofgw_max_down_gws | 1 | فرمان ok-to-stop بررسی می‌کند بیش از این تعداد درگاه down نباشد (جلوگیری از توقف همه هنگام ارتقا) |
+| mon_nvmeofgw_max_down_gws | 1 | (فقط main؛ در Tentacle نیست) فرمان `ceph nvme-gw ok-to-stop` بررسی می‌کند بیش از این تعداد درگاه down نباشد (جلوگیری از توقف همه هنگام ارتقا) |
 | mon_nvmeofgw_delete_grace | 15 دقیقه | پس از این مدت، هشدار سلامت NVMEOF_GATEWAY_DELETING داده می‌شود |
 | mon_nvmeofgw_failback_delay | 0 | تأخیر failback پس از برگشت مالک |
 
@@ -255,8 +255,8 @@ bpftrace -e 'tracepoint:nvme:nvme_setup_cmd { @op[args->opcode] = count(); }'
 
 # تکمیلی و به‌روز {#sec-31-6}
 
-- فرمان `ceph nvme-gw listeners` طبق مستند در Tentacle افزوده شده است.
-- در main، NVMeofGwMap مفهوم **location** و حالت **disaster** برای یک location دارد (`cfg_set_location`، `cfg_location_disaster_set`). انتخاب جایگزین اول در همان location انجام می‌شود. این قابلیت را پیش از استفاده در نسخه‌ی خود بررسی کنید.
+- فرمان `ceph nvme-gw listeners` در Tentacle افزوده شده است (در کد از v20.2.1).
+- از Tentacle v20.2.2 (و در main)، NVMeofGwMap مفهوم **location** و حالت **disaster** برای یک location دارد (`cfg_set_location`، `cfg_location_disaster_set`؛ فرمان‌های `ceph nvme-gw set-location` و `ceph nvme-gw disaster-set`). در v20.2.0 و v20.2.1 این فرمان‌ها نیستند. انتخاب جایگزین اول در همان location انجام می‌شود. این قابلیت را پیش از استفاده در نسخه‌ی خود بررسی کنید.
 - `NVMeofGwBeaconConstants.h` دو نسخه‌ی beacon تعریف می‌کند: 1 (قدیمی، بدون diff) و 2 (با diff). گزینه‌ی `cfg_enable_disable_beacon_diff` در mon آن را کنترل می‌کند.
 - در NVMEDevice، `register_ctrlr` فقط namespace شماره‌ی ۱ را استفاده می‌کند و `ceph_assert(shared_driver_datas.empty())` یعنی فقط یک دستگاه SPDK برای هر فرایند OSD.
 

@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 31: NVMe-oF gateway locations and disaster mode (set-location, disaster-set) exist from Tentacle v20.2.2, not only in main; listeners appears from v20.2.1; ok-to-stop and mon_nvmeofgw_max_down_gws are marked as main-only.
 - Chapter 30: crimson_reactor_backend, crimson_poll_mode, crimson_cpu_num, crimson_cpu_set, crimson_bluestore_cpu_set and dump_store_shards are marked as main-only, with the Squid/Tentacle option names (crimson_seastar_num_threads, crimson_seastar_cpu_cores, crimson_alien_thread_cpu_cores) where they exist.
 - Chapter 29: two cross-references pointed to Chapter 22; require-min-compat-client is covered in Chapter 28 and ceph pg query in Chapter 17.
 - Chapter 28: the worked mapping table now names the example object (rbd_data.10ab2c3d4e5f.0000000000000000), so its rjenkins hash can be reproduced.

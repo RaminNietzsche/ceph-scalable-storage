@@ -222,7 +222,7 @@ find_failover_candidate: first with the group's own location; if -ENOENT, with i
 | mon_nvmeofgw_beacon_grace | 7 seconds | silence after which the gateway is declared failed |
 | mon_nvmeofgw_skip_failovers_interval | 16 seconds | a period during which no failover is done in that pool and group |
 | mon_nvmeofgw_beacons_till_ack | 15 | the number of beacons from MonClient before NVMeofGwMon sends an ack map |
-| mon_nvmeofgw_max_down_gws | 1 | the ok-to-stop command checks that no more than this many gateways are down (preventing all of them from stopping during an upgrade) |
+| mon_nvmeofgw_max_down_gws | 1 | (main only; not in Tentacle) the `ceph nvme-gw ok-to-stop` command checks that no more than this many gateways are down (preventing all of them from stopping during an upgrade) |
 | mon_nvmeofgw_delete_grace | 15 minutes | after this time, the NVMEOF_GATEWAY_DELETING health warning is raised |
 | mon_nvmeofgw_failback_delay | 0 | the failback delay after the owner comes back |
 
@@ -255,8 +255,8 @@ The documentation warns not to run `ceph nvme-gw create` and `delete` by hand on
 
 # Supplementary and up to date {#sec-31-6}
 
-- The `ceph nvme-gw listeners` command was added in Tentacle, according to the documentation.
-- In main, NVMeofGwMap has the concept of a **location** and a **disaster** state for a location (`cfg_set_location`, `cfg_location_disaster_set`). The replacement is chosen first within the same location. Check this feature in your own version before using it.
+- The `ceph nvme-gw listeners` command was added in Tentacle (in the code from v20.2.1).
+- From Tentacle v20.2.2 (and in main), NVMeofGwMap has the concept of a **location** and a **disaster** state for a location (`cfg_set_location`, `cfg_location_disaster_set`; the `ceph nvme-gw set-location` and `ceph nvme-gw disaster-set` commands). v20.2.0 and v20.2.1 do not have these commands. The replacement is chosen first within the same location. Check this feature in your own version before using it.
 - `NVMeofGwBeaconConstants.h` defines two beacon versions: 1 (old, without diff) and 2 (with diff). The mon option `cfg_enable_disable_beacon_diff` controls it.
 - In NVMEDevice, `register_ctrlr` uses only namespace number 1, and `ceph_assert(shared_driver_datas.empty())` means only one SPDK device per OSD process.
 
