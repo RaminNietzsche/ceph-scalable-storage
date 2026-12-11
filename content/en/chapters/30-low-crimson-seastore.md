@@ -35,7 +35,7 @@ This figure shows the fundamental difference between the two models. In the top 
 
 # Seastar: future, continuation and reactor {#sec-30-2}
 
-In Seastar no function blocks. A function that has asynchronous work (reading from the network, writing to disk, asking another core) immediately returns a `future<T>`. The rest of the work is attached to that future with `.then()`. When the result is ready, the producer makes it ready with `promise.set_value()` and the continuation goes into the task queue of the same reactor. The reactor is an endless loop on each core: it runs ready tasks, polls the I/O backend (io_uring, linux-aio or epoll, chosen with the `crimson_reactor_backend` option) and checks the timers.
+In Seastar no function blocks. A function that has asynchronous work (reading from the network, writing to disk, asking another core) immediately returns a `future<T>`. The rest of the work is attached to that future with `.then()`. When the result is ready, the producer makes it ready with `promise.set_value()` and the continuation goes into the task queue of the same reactor. The reactor is an endless loop on each core: it runs ready tasks, polls the I/O backend (io_uring, linux-aio or epoll, chosen with the `crimson_reactor_backend` option in main) and checks the timers.
 
 ![The path of a request on one reactor. No step waits. Every asynchronous operation returns a future, and the continuation is queued on the same core once the result is ready. Because scheduling is cooperative, each task must finish quickly. Crimson sets each task's time slice with crimson_reactor_task_quota_ms (default 0.5 milliseconds in main)](figures/ch30/f02_future.png){#fig-30-f02_future}
 
@@ -58,7 +58,7 @@ loop forever:
 **Numerical example.** Suppose each 4K read uses about 15 microseconds of CPU on the reactor (decoding, looking up the object context, building the reply). With a 0.5 millisecond quota, about 33 requests run per round, and then the reactor polls the device and the network again. So the maximum added latency for a new I/O completion is about 0.5 milliseconds. If one bad continuation uses 5 milliseconds of CPU (for example walking a large omap without splitting the work), all the PGs on that core stop for 5 milliseconds. This is the "stall" that Seastar reports in the log. In the cooperative model, long work must be cut into pieces with `seastar::maybe_yield()` or asynchronous loops.
 
 ::: {.warn}
-`crimson_reactor_idle_poll_time_us=200` means the reactor sleeps in the operating-system kernel after 200 microseconds of idleness. `crimson_poll_mode=true` removes this sleep and polls all the time. In this mode latency is lower, but each reactor keeps one core 100% busy, even with no load. A dashboard showing `osd_reactor_utilization` is always close to 100 in poll mode, and that is no longer a sign of saturation.
+`crimson_reactor_idle_poll_time_us=200` means the reactor sleeps in the operating-system kernel after 200 microseconds of idleness. `crimson_poll_mode=true` (an option that exists only in main) removes this sleep and polls all the time. In this mode latency is lower, but each reactor keeps one core 100% busy, even with no load. A dashboard showing `osd_reactor_utilization` is always close to 100 in poll mode, and that is no longer a sign of saturation.
 :::
 
 ## shared-nothing in practice {#sec-30-2-1}
@@ -86,7 +86,7 @@ on any core:
      broadcast mapping to all cores; return (core, store_index)
 ```
 
-**Numerical example.** Consider an OSD with `crimson_cpu_num=4` and cores 0 to 3 holding 30, 29, 31 and 29 PGs respectively. A new PG 2.1f arrives. min_element returns the **first** minimum, so core 1 is chosen (not 3), and the counts become 30, 30, 31 and 29. The next PG goes to core 3. This method balances only the **number** of PGs, not their load. If two hot RBD PGs land on one core, that core saturates while the other cores stay idle, because the shared-nothing model has no work-stealing. This is one of the important practical differences from the classic OSD, where the threads of each shard are shared among that shard's many PGs.
+**Numerical example.** Consider an OSD with four reactors (`crimson_cpu_num=4` in main, `crimson_seastar_num_threads=4` in Tentacle) and cores 0 to 3 holding 30, 29, 31 and 29 PGs respectively. A new PG 2.1f arrives. min_element returns the **first** minimum, so core 1 is chosen (not 3), and the counts become 30, 30, 31 and 29. The next PG goes to core 3. This method balances only the **number** of PGs, not their load. If two hot RBD PGs land on one core, that core saturates while the other cores stay idle, because the shared-nothing model has no work-stealing. This is one of the important practical differences from the classic OSD, where the threads of each shard are shared among that shard's many PGs.
 
 ::: {.deep}
 The mapping is fixed for the lifetime of the PG on the OSD. The rest of this note describes the main branch: there the mapping can be seen with `ceph tell osd.N dump_store_shards` (the `dump_store_shards` function in the same file), a command that Tentacle does not have, and if the number of store shards (for example SeaStore's) is not equal to the number of reactors, the code adds a second layer of least-loaded selection (over `core_alien_to_num_pgs` or `core_shard_to_num_pgs`). The `seastore_require_partition_count_match_reactor_count` option restricts this case.
@@ -126,7 +126,7 @@ Crimson's storage interface is `FuturizedStore` (`src/crimson/os/futurized_store
 In `alien_store.cc`, the thread pool is built with `crimson_bluestore_num_threads` (default 6 in main). The operations of one collection always go to a specific thread via `ch->get_cid().hash_to_shard(tp->size())`, so that the order of a PG's transactions is preserved. This is the same role the shard queue plays in the classic OSD.
 
 ::: {.warn}
-**The hidden cost of AlienStore.** Each operation crosses the reactor/thread boundary twice (out to the pool and back with alien::submit_to). On fast NVMe, these two transfers and BlueStore's work in its own threads wipe out a large part of Crimson's gain. That is why the documentation recommends keeping BlueStore's CPU set (`crimson_bluestore_cpu_set`) separate from the reactor cores (`crimson_cpu_set`), so that the alien threads do not compete with the reactors.
+**The hidden cost of AlienStore.** Each operation crosses the reactor/thread boundary twice (out to the pool and back with alien::submit_to). On fast NVMe, these two transfers and BlueStore's work in its own threads wipe out a large part of Crimson's gain. That is why the documentation recommends keeping BlueStore's CPU set (`crimson_bluestore_cpu_set` in main, `crimson_alien_thread_cpu_cores` in Squid and Tentacle) separate from the reactor cores (`crimson_cpu_set` in main, `crimson_seastar_cpu_cores` in Squid and Tentacle), so that the alien threads do not compete with the reactors.
 :::
 
 # SeaStore: architecture {#sec-30-6}
@@ -221,21 +221,21 @@ ceph osd dump | grep -E 'allow_crimson|crimson'          # map and pool flags
 ```
 
 ::: {.debug}
-If one reactor is close to 100% and the rest are lightly loaded, (1) check poll_mode, (2) use `dump_store_shards` to see which PGs are on that core, and (3) compare the load of each PG with `ceph pg dump pgs`. In Crimson the solution is to redistribute the PGs (increase pg_num or use upmap), not to add threads.
+If one reactor is close to 100% and the rest are lightly loaded, (1) check poll_mode, (2) use `dump_store_shards` (main only) to see which PGs are on that core, and (3) compare the load of each PG with `ceph pg dump pgs`. In Crimson the solution is to redistribute the PGs (increase pg_num or use upmap), not to add threads.
 :::
 
 # Supplementary and up to date {#sec-30-9}
 
 - In the main branch, the Crimson user documentation has moved from `doc/dev/crimson/` to `doc/crimson/crimson.rst`, and deployment is described with `ceph orch apply osd --osd-type crimson`, and for SeaStore with `--objectstore seastore`. In Squid and Tentacle these commands are not in the documentation.
-- `crimson_cpu_num` has no default and cannot be changed after deployment. The documentation recommends setting it below nproc divided by the number of OSDs on the host.
-- io_uring is the reactor's default backend, if the kernel allows it (`kernel.io_uring_disabled`). On some conservative distributions it has to be enabled explicitly.
+- `crimson_cpu_num` (in main) has no default and cannot be changed after deployment. The documentation recommends setting it below nproc divided by the number of OSDs on the host.
+- In main, io_uring is the reactor's default backend, if the kernel allows it (`kernel.io_uring_disabled`). On some conservative distributions it has to be enabled explicitly.
 - SeaStore is not suitable for HDD (according to the documentation). For HDD and slow SSDs, Crimson still supports BlueStore through AlienStore.
 
 # Hands-on exercise {#sec-30-10}
 
 1. Build a Crimson cluster with vstart (`MDS=0 MON=1 OSD=1 ../src/vstart.sh -n --crimson --crimson-smp 2`). Compare `dump_metrics reactor_utilization` before and after `rados bench`.
 2. Compare CyanStore with AlienStore+BlueStore under a random 4K load. The latency difference is the cost of the store, and CyanStore's latency is the overhead of the OSD itself.
-3. With four PGs in a pool and two reactors, look at the mapping with `dump_store_shards` and compare it with this chapter's example.
+3. With four PGs in a pool and two reactors, look at the mapping with `dump_store_shards` (in main) and compare it with this chapter's example.
 4. Make up three segments with arbitrary u and age and compute the greedy and cost-benefit scores and the autotune result by hand.
 
 # Review questions {#sec-30-11}

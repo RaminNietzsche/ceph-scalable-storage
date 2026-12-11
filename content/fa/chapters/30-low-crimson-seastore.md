@@ -35,7 +35,7 @@ OSD کلاسیک (فصل‌های ۱۲، ۲۱ و ۲۲) در دوره‌ای طر
 
 # Seastar: future، continuation و reactor {#sec-30-2}
 
-در Seastar هیچ تابعی بلوکه نمی‌شود. تابعی که کار ناهم‌گام دارد (خواندن از شبکه، نوشتن روی دیسک، پرسش از هسته‌ی دیگر) بی‌درنگ یک `future<T>` برمی‌گرداند. ادامه‌ی کار با `.then()` به آن future وصل می‌شود. وقتی نتیجه آماده شد، تولیدکننده با `promise.set_value()` آن را آماده می‌کند و continuation به صف task همان reactor می‌رود. reactor یک حلقه‌ی بی‌پایان روی هر هسته است: taskهای آماده را اجرا می‌کند، backend ورودی و خروجی (io_uring، linux-aio یا epoll، با گزینه‌ی `crimson_reactor_backend`) را poll می‌کند و تایمرها را بررسی می‌کند.
+در Seastar هیچ تابعی بلوکه نمی‌شود. تابعی که کار ناهم‌گام دارد (خواندن از شبکه، نوشتن روی دیسک، پرسش از هسته‌ی دیگر) بی‌درنگ یک `future<T>` برمی‌گرداند. ادامه‌ی کار با `.then()` به آن future وصل می‌شود. وقتی نتیجه آماده شد، تولیدکننده با `promise.set_value()` آن را آماده می‌کند و continuation به صف task همان reactor می‌رود. reactor یک حلقه‌ی بی‌پایان روی هر هسته است: taskهای آماده را اجرا می‌کند، backend ورودی و خروجی (io_uring، linux-aio یا epoll، با گزینه‌ی `crimson_reactor_backend` در main) را poll می‌کند و تایمرها را بررسی می‌کند.
 
 ![مسیر یک درخواست روی یک reactor. هیچ مرحله‌ای منتظر نمی‌ماند. هر عمل ناهم‌گام future برمی‌گرداند و continuation پس از آماده شدن نتیجه در صف همان هسته قرار می‌گیرد. چون زمان‌بندی تعاونی است، هر task باید زود تمام شود. Crimson سهم زمانی هر task را با crimson_reactor_task_quota_ms (پیش‌فرض 0.5 میلی‌ثانیه در main) تنظیم می‌کند](figures/ch30/f02_future.png){#fig-30-f02_future}
 
@@ -58,7 +58,7 @@ loop forever:
 **مثال عددی.** فرض کنید هر خواندن 4K روی reactor حدود ۱۵ میکروثانیه CPU مصرف کند (decode، جست‌وجوی object context، ساخت پاسخ). با سهم 0.5 میلی‌ثانیه، در هر دور حدود ۳۳ درخواست اجرا می‌شود و سپس reactor دوباره دستگاه و شبکه را poll می‌کند. پس بیشینه‌ی تأخیر اضافه برای یک تکمیل ورودی و خروجی تازه حدود ۰٫۵ میلی‌ثانیه است. اگر یک continuation بد ۵ میلی‌ثانیه CPU مصرف کند (مثلاً پیمایش یک omap بزرگ بدون تقسیم کار)، همه‌ی PGهای آن هسته ۵ میلی‌ثانیه متوقف می‌شوند. این همان «stall» است که Seastar در log گزارش می‌کند. در مدل تعاونی، کار طولانی باید با `seastar::maybe_yield()` یا حلقه‌های ناهم‌گام تکه‌تکه شود.
 
 ::: {.warn}
-`crimson_reactor_idle_poll_time_us=200` یعنی reactor پس از ۲۰۰ میکروثانیه بی‌کاری در هسته‌ی سیستم‌عامل می‌خوابد. `crimson_poll_mode=true` این خواب را حذف می‌کند و همیشه polling انجام می‌دهد. در این حالت تأخیر کمتر می‌شود، اما هر reactor یک هسته را صددرصد مشغول نگه می‌دارد، حتی بدون بار. داشبوردی که `osd_reactor_utilization` را نشان می‌دهد در حالت poll همیشه نزدیک ۱۰۰ است و دیگر نشانه‌ی اشباع نیست.
+`crimson_reactor_idle_poll_time_us=200` یعنی reactor پس از ۲۰۰ میکروثانیه بی‌کاری در هسته‌ی سیستم‌عامل می‌خوابد. `crimson_poll_mode=true` (گزینه‌ای که فقط در main هست) این خواب را حذف می‌کند و همیشه polling انجام می‌دهد. در این حالت تأخیر کمتر می‌شود، اما هر reactor یک هسته را صددرصد مشغول نگه می‌دارد، حتی بدون بار. داشبوردی که `osd_reactor_utilization` را نشان می‌دهد در حالت poll همیشه نزدیک ۱۰۰ است و دیگر نشانه‌ی اشباع نیست.
 :::
 
 ## shared-nothing در عمل {#sec-30-2-1}
@@ -86,7 +86,7 @@ on any core:
      broadcast mapping to all cores; return (core, store_index)
 ```
 
-**مثال عددی.** OSD با `crimson_cpu_num=4` و هسته‌های 0 تا 3 را در نظر بگیرید که به‌ترتیب 30، 29، 31 و 29 PG دارند. PG تازه‌ی 2.1f وارد می‌شود. min_element **اولین** کمینه را برمی‌گرداند، پس هسته‌ی 1 انتخاب می‌شود (نه 3) و شمارش‌ها 30، 30، 31 و 29 می‌شوند. PG بعدی به هسته‌ی 3 می‌رود. این روش فقط **تعداد** PG را متوازن می‌کند، نه بار آن‌ها را. اگر دو PG داغ RBD روی یک هسته بیفتند، آن هسته اشباع می‌شود و هسته‌های دیگر بی‌کار می‌مانند، چون در مدل shared-nothing هیچ work-stealing وجود ندارد. این یکی از تفاوت‌های عملی مهم با OSD کلاسیک است که threadهای هر شارد بین PGهای متعدد آن شارد مشترک‌اند.
+**مثال عددی.** OSD با چهار reactor (`crimson_cpu_num=4` در main، `crimson_seastar_num_threads=4` در Tentacle) و هسته‌های 0 تا 3 را در نظر بگیرید که به‌ترتیب 30، 29، 31 و 29 PG دارند. PG تازه‌ی 2.1f وارد می‌شود. min_element **اولین** کمینه را برمی‌گرداند، پس هسته‌ی 1 انتخاب می‌شود (نه 3) و شمارش‌ها 30، 30، 31 و 29 می‌شوند. PG بعدی به هسته‌ی 3 می‌رود. این روش فقط **تعداد** PG را متوازن می‌کند، نه بار آن‌ها را. اگر دو PG داغ RBD روی یک هسته بیفتند، آن هسته اشباع می‌شود و هسته‌های دیگر بی‌کار می‌مانند، چون در مدل shared-nothing هیچ work-stealing وجود ندارد. این یکی از تفاوت‌های عملی مهم با OSD کلاسیک است که threadهای هر شارد بین PGهای متعدد آن شارد مشترک‌اند.
 
 ::: {.deep}
 نگاشت تا پایان عمر PG روی OSD ثابت است. ادامه‌ی این یادداشت شاخه‌ی main را توصیف می‌کند: در آنجا نگاشت با `ceph tell osd.N dump_store_shards` قابل مشاهده است (تابع `dump_store_shards` در همان فایل)، فرمانی که Tentacle ندارد، و اگر تعداد shardهای ذخیره‌ساز (مثلاً SeaStore) با تعداد reactorها برابر نباشد، کد یک لایه‌ی دوم از انتخاب کم‌بارترین (روی `core_alien_to_num_pgs` یا `core_shard_to_num_pgs`) اضافه می‌کند. گزینه‌ی `seastore_require_partition_count_match_reactor_count` این حالت را محدود می‌کند.
@@ -126,7 +126,7 @@ on any core:
 در `alien_store.cc`، thread pool با `crimson_bluestore_num_threads` (پیش‌فرض 6 در main) ساخته می‌شود. عملیات یک collection با `ch->get_cid().hash_to_shard(tp->size())` همیشه به یک thread مشخص می‌رود تا ترتیب تراکنش‌های یک PG حفظ شود. این همان نقشی است که در OSD کلاسیک صف شارد ایفا می‌کند.
 
 ::: {.warn}
-**هزینه‌ی پنهان AlienStore.** هر عمل دو بار مرز reactor و thread را می‌گذراند (رفت به pool و برگشت با alien::submit_to). روی NVMe سریع، این دو انتقال و کار BlueStore در threadهای خودش بخش بزرگی از سود Crimson را از بین می‌برند. به همین دلیل مستند توصیه می‌کند مجموعه‌ی CPU مربوط به BlueStore (`crimson_bluestore_cpu_set`) از هسته‌های reactor (`crimson_cpu_set`) جدا باشد تا threadهای بیگانه با reactorها رقابت نکنند.
+**هزینه‌ی پنهان AlienStore.** هر عمل دو بار مرز reactor و thread را می‌گذراند (رفت به pool و برگشت با alien::submit_to). روی NVMe سریع، این دو انتقال و کار BlueStore در threadهای خودش بخش بزرگی از سود Crimson را از بین می‌برند. به همین دلیل مستند توصیه می‌کند مجموعه‌ی CPU مربوط به BlueStore (`crimson_bluestore_cpu_set` در main، `crimson_alien_thread_cpu_cores` در Squid و Tentacle) از هسته‌های reactor (`crimson_cpu_set` در main، `crimson_seastar_cpu_cores` در Squid و Tentacle) جدا باشد تا threadهای بیگانه با reactorها رقابت نکنند.
 :::
 
 # SeaStore: معماری {#sec-30-6}
@@ -221,21 +221,21 @@ ceph osd dump | grep -E 'allow_crimson|crimson'          # پرچم‌های ن�
 ```
 
 ::: {.debug}
-اگر یک reactor نزدیک ۱۰۰٪ و بقیه کم‌کار باشند، (۱) poll_mode را بررسی کنید، (۲) با `dump_store_shards` ببینید کدام PGها روی آن هسته‌اند و (۳) بار هر PG را با `ceph pg dump pgs` مقایسه کنید. در Crimson راه‌حل، توزیع PGها (افزایش pg_num یا upmap) است، نه افزایش thread.
+اگر یک reactor نزدیک ۱۰۰٪ و بقیه کم‌کار باشند، (۱) poll_mode را بررسی کنید، (۲) با `dump_store_shards` (فقط main) ببینید کدام PGها روی آن هسته‌اند و (۳) بار هر PG را با `ceph pg dump pgs` مقایسه کنید. در Crimson راه‌حل، توزیع PGها (افزایش pg_num یا upmap) است، نه افزایش thread.
 :::
 
 # تکمیلی و به‌روز {#sec-30-9}
 
 - در شاخه‌ی main، مستند کاربری Crimson از `doc/dev/crimson/` به `doc/crimson/crimson.rst` منتقل شده و استقرار با `ceph orch apply osd --osd-type crimson` و برای SeaStore با `--objectstore seastore` شرح داده شده است. در Squid و Tentacle این فرمان‌ها در مستند نیستند.
-- `crimson_cpu_num` پیش‌فرض ندارد و پس از استقرار تغییرپذیر نیست. مستند توصیه می‌کند آن را کمتر از nproc تقسیم بر تعداد OSDهای میزبان بگذارید.
-- io_uring backend پیش‌فرض reactor است، اگر هسته اجازه دهد (`kernel.io_uring_disabled`). در برخی توزیع‌های محافظه‌کار باید آن را صریحاً فعال کرد.
+- `crimson_cpu_num` (در main) پیش‌فرض ندارد و پس از استقرار تغییرپذیر نیست. مستند توصیه می‌کند آن را کمتر از nproc تقسیم بر تعداد OSDهای میزبان بگذارید.
+- در main، io_uring backend پیش‌فرض reactor است، اگر هسته اجازه دهد (`kernel.io_uring_disabled`). در برخی توزیع‌های محافظه‌کار باید آن را صریحاً فعال کرد.
 - SeaStore برای HDD مناسب نیست (طبق مستند). Crimson برای HDD و SSDهای کند همچنان BlueStore را از راه AlienStore پشتیبانی می‌کند.
 
 # تمرین عملی {#sec-30-10}
 
 1. با vstart (`MDS=0 MON=1 OSD=1 ../src/vstart.sh -n --crimson --crimson-smp 2`) یک کلاستر Crimson بسازید. `dump_metrics reactor_utilization` را پیش و پس از `rados bench` مقایسه کنید.
 2. CyanStore را با AlienStore+BlueStore با یک بار 4K تصادفی مقایسه کنید. تفاوت تأخیر، هزینه‌ی ذخیره‌ساز است و تأخیر CyanStore سربار خود OSD.
-3. با چهار PG در pool و دو reactor، با `dump_store_shards` نگاشت را ببینید و آن را با مثال این فصل مقایسه کنید.
+3. با چهار PG در pool و دو reactor، با `dump_store_shards` (در main) نگاشت را ببینید و آن را با مثال این فصل مقایسه کنید.
 4. سه سگمنت فرضی با u و سن دلخواه بسازید و امتیاز greedy و cost-benefit و نتیجه‌ی autotune را دستی حساب کنید.
 
 # پرسش‌های مرور {#sec-30-11}
