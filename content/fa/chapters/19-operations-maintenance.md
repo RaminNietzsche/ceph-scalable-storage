@@ -322,7 +322,7 @@ loop (max بار): overfull = {dev > 5} ، underfull = {dev < −5}
 
 # balancer و split با نگاشت واقعی {#sec-19-8}
 
-دو آزمایش این بخش روی همان نقشه‌ی 120 OSD (10 میزبان × 12، ‏straw2، ‏`chooseleaf host`، ‏size = 3) انجام شده است که در فصل 1 ساختیم. ابزارها crushtool و osdmaptool از Ceph 18.2.7 بودند.
+دو آزمایش این بخش روی همان نقشه‌ی 120 OSD (10 میزبان × 12، ‏straw2، ‏`chooseleaf host`، ‏size = 3) انجام شده است که در فصل ۱ ساختیم. ابزارها crushtool و osdmaptool از Ceph 18.2.7 بودند.
 
 ## upmap balancer روی 1024 و 8192 PG {#sec-19-8-1}
 

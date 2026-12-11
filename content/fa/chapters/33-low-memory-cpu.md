@@ -234,7 +234,7 @@ target = osd_target_pg_log_entries_per_osd        # پیش‌فرض 300000
 | osd_pglog | 378.6 | میانگین مخلوط ورودی‌های log و dups |
 | bluestore_blob و bluestore_shared_blob | 112.0 | برای هر blob |
 | bluestore_inline_bl | 88.2 | داده‌ی inline کوچک |
-| bluestore_alloc | 80.0 | برابر اندازه‌ی گره‌ی range_seg_t در allocator ‏AVL/hybrid (فصل 24) |
+| bluestore_alloc | 80.0 | برابر اندازه‌ی گره‌ی range_seg_t در allocator ‏AVL/hybrid (فصل ۲۴) |
 | bluestore_extent | 48.0 | هر extent منطقی |
 
 این عددها را مستقیم برای برآورد به کار ببرید. برای مثال 300000 ورودی pg log در هر OSD با حدود 380 بایت تقریباً 110 MiB است، آن هم بدون dups. اگر dups برای هر PG تا 3000 پر شوند، روی OSD با 200 PG، ‏600000 dup اضافه می‌شود.
@@ -242,7 +242,7 @@ target = osd_target_pg_log_entries_per_osd        # پیش‌فرض 300000
 این‌ها خارج از بودجه‌ی cache در osd_memory_target نیستند. PriorityCache فقط cacheهای BlueStore و RocksDB را تنظیم می‌کند. pg log حافظه‌ی ثابتی است که از سهم cache کم می‌شود.
 
 ::: {.note}
-عدد 80 بایت برای bluestore_alloc با اندازه‌ی range_seg_t که در فصل 24 از روی کد به دست آوردیم یکی است. این تطابق وارسی مستقلی برای آن عدد است.
+عدد 80 بایت برای bluestore_alloc با اندازه‌ی range_seg_t که در فصل ۲۴ از روی کد به دست آوردیم یکی است. این تطابق وارسی مستقلی برای آن عدد است.
 :::
 
 ![هزینه‌ی واقعی هر آیتم (بایت تقسیم بر تعداد آیتم) در mempoolهای اصلی osd.0 روی کلاستر آزمایشی Ceph 18.2.7، همراه با تعداد آیتم‌ها و حجم کل هر mempool](figures/ch33/f10_itemcost.png){#fig-33-f10_itemcost}

@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Persian edition: chapter numbers in cross-references use Persian digits everywhere («فصل ۲۱», not «فصل 21»), as in the rest of the text.
 - Preface: a "What's new in versions 1.7 and 1.8" section (the preface stopped at 1.6) and the list of the twelve appendices in "Structure of the book"; "a full OSD" in the Persian opening.
 - Persian edition: one term per concept across chapters, appendices, quizzes, glossary and cheat sheet: «کلاستر» (not «خوشه»), «گره» (not «نود»), «مستأجر», and the Latin `image`, `snapshot` and `scrub` where the text already uses them; Latin words take «ها/های» without a zero-width non-joiner, as in the rest of the book; «spec OSD» in chapter 11.
 
