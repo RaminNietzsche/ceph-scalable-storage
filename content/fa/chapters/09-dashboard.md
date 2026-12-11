@@ -239,7 +239,7 @@ rbd pool init analytics-rbd
 
 ## گام ۲: image و کاربر RBD {#sec-09-8-2}
 
-در **Block → Images** یک image با اندازه‌ی ۵۰۰ گیگابایت و قابلیت‌های پیش‌فرض (layering، exclusive-lock، object-map، fast-diff) بسازید. کاربر cephx در Dashboard ساخته نمی‌شود اما صفحه‌ی **Cluster → Users** (در نسخه‌های جدید) امکان مشاهده و ساخت کاربران cephx را می‌دهد.
+در **Block → Images** یک image با اندازه‌ی ۵۰۰ گیگابایت و قابلیت‌های پیش‌فرض (layering، exclusive-lock، object-map، fast-diff، deep-flatten) بسازید. فرم ساخت image کاربر cephx نمی‌سازد، اما صفحه‌ی **Cluster → Users** (در نسخه‌های جدید) امکان مشاهده و ساخت کاربران cephx را می‌دهد.
 
 ```bash
 rbd create analytics-rbd/warehouse --size 500G
@@ -324,7 +324,7 @@ ceph telemetry off
 
 Dashboard، Prometheus، balancer، pg_autoscaler، cephadm، volumes و ده‌ها قابلیت دیگر همه **ماژول‌های پایتون** داخل یک فرایند C++ به نام `ceph-mgr` هستند. بخش C++ در `src/mgr/` قرار دارد و فایل‌های اصلی آن `MgrStandby.cc`، `Mgr.cc`، `DaemonServer.cc`، `ClusterState.cc`، `DaemonState.cc`، `PyModuleRegistry.cc`، `ActivePyModules.cc`، `StandbyPyModules.cc`، `PyModuleRunner.cc` و `BaseMgrModule.cc` هستند. بخش پایتون در `src/pybind/mgr/` است و API پایه در `mgr_module.py` قرار دارد.
 
-![معماری ceph-mgr. ردیف بالا بخش C++ است. MgrStandby به MON beacon می‌فرستد و وقتی MON آن را active اعلام کند، Mgr نقشه‌ها را مشترک می‌شود و ClusterState را نگه می‌دارد. DaemonServer گزارش‌های دوره‌ای (MMgrReport) و perf counterها را از همه‌ی daemonها دریافت می‌کند. ردیف میانی میزبانی پایتون است: PyModuleRegistry ماژول‌ها را کشف و بارگذاری می‌کند، ActivePyModules هر ماژول را در یک sub-interpreter جدا با thread مخصوص serve() اجرا می‌کند، و BaseMgrModule پل C++ به پایتون برای get، mon_command و set_store است. ردیف پایین ساختار یک ماژول را نشان می‌دهد: کلاس Module که از MgrModule ارث می‌برد، با گزینه‌ها، نوع اعلان‌های موردنیاز، فرمان‌های CLI از طریق decorator و حلقه‌ی serve](figures/ch09/s01_mgr.png){#fig-09-s01_mgr}
+![معماری ceph-mgr. ردیف بالا بخش C++ است. MgrStandby به MON beacon می‌فرستد و وقتی MON آن را active اعلام کند، Mgr نقشه‌ها را مشترک می‌شود و ClusterState را نگه می‌دارد. DaemonServer گزارش‌های دوره‌ای (MMgrReport) و perf counterها را از همه‌ی daemonها دریافت می‌کند. ردیف میانی میزبانی پایتون است: PyModuleRegistry ماژول‌ها را کشف و بارگذاری می‌کند، ActivePyModules ماژول‌ها را به‌طور پیش‌فرض در مفسر اصلی پایتون و هر کدام را با thread مخصوص serve() اجرا می‌کند (فقط ماژول‌های فهرست‌شده در mgr_subinterpreter_modules در sub-interpreter جدا بار می‌شوند)، و BaseMgrModule پل C++ به پایتون برای get، mon_command و set_store است. ردیف پایین ساختار یک ماژول را نشان می‌دهد: کلاس Module که از MgrModule ارث می‌برد، با گزینه‌ها، نوع اعلان‌های موردنیاز، فرمان‌های CLI از طریق decorator و حلقه‌ی serve](figures/ch09/s01_mgr.png){#fig-09-s01_mgr}
 
 | API (mgr_module.py) | کاربرد |
 |---|---|
@@ -503,7 +503,7 @@ pseudocode
 
 **نتیجه.** پاسخ کامل `pg dump` به‌ازای هر PG حدود 2.4 KiB است: با 1024 PG برابر 2.49 MB شد و 25.8 میلی‌ثانیه طول کشید. نسخه‌ی `pgs_brief` حدود 96 بایت به‌ازای هر PG بود: 98 KB و 2.1 میلی‌ثانیه. پاسخ `status` در همه‌ی حالت‌ها حدود 1.7 KB ماند و زمانش زیر 0.25 میلی‌ثانیه بود.
 
-اگر رشد خطی را ادامه دهیم (برون‌یابی، نه اندازه‌گیری)، کلاستری با 100 هزار PG در هر `pg dump` کامل حدود 240 MB JSON تولید می‌کند. اسکریپت پایشی که هر چند ثانیه آن را صدا بزند، mgr را عملاً مشغول سریال‌سازی JSON نگه می‌دارد. این همان mgr تک‌نخی‌ای است که Dashboard و prometheus هم به آن وابسته‌اند.
+اگر رشد خطی را ادامه دهیم (برون‌یابی، نه اندازه‌گیری)، کلاستری با 100 هزار PG در هر `pg dump` کامل حدود 240 MB JSON تولید می‌کند. اسکریپت پایشی که هر چند ثانیه آن را صدا بزند، mgr را عملاً مشغول سریال‌سازی JSON نگه می‌دارد. این همان فرایند mgr است که Dashboard و prometheus هم به آن وابسته‌اند.
 
 قاعده‌ی عملی: برای پایش از `status`، `pg stat` یا متریک‌های prometheus استفاده کنید. اگر فهرست PG لازم است، `pgs_brief` را بخواهید. `pg dump` کامل را فقط برای عیب‌یابی موردی اجرا کنید.
 

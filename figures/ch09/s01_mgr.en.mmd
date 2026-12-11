@@ -5,7 +5,7 @@ flowchart TB
   end
   subgraph R2["Python hosting"]
     direction LR
-    reg["PyModuleRegistry<br/>discovers and loads modules"] --> ap["ActivePyModules<br/>each module: one sub-interpreter<br/>+ a thread for serve()"] --> bm["BaseMgrModule (C++↔Python)<br/>get, mon_command, set_store"]
+    reg["PyModuleRegistry<br/>discovers and loads modules"] --> ap["ActivePyModules<br/>all modules: main Python interpreter<br/>+ one serve() thread per module"] --> bm["BaseMgrModule (C++↔Python)<br/>get, mon_command, set_store"]
   end
   subgraph R3["Python module — pybind/mgr/&lt;name&gt;/module.py"]
     direction LR

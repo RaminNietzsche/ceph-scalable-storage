@@ -239,7 +239,7 @@ rbd pool init analytics-rbd
 
 ## Step 2: an RBD image and user {#sec-09-8-2}
 
-In **Block → Images**, create a 500 GB image with the default features (layering, exclusive-lock, object-map, fast-diff). The cephx user is not created in the Dashboard, but the **Cluster → Users** page (in recent releases) lets you view and create cephx users.
+In **Block → Images**, create a 500 GB image with the default features (layering, exclusive-lock, object-map, fast-diff, deep-flatten). The image form does not create a cephx user, but the **Cluster → Users** page (in recent releases) lets you view and create cephx users.
 
 ```bash
 rbd create analytics-rbd/warehouse --size 500G
@@ -324,7 +324,7 @@ Telemetry data helps the development team see crashes and real usage patterns. I
 
 The Dashboard, Prometheus, balancer, pg_autoscaler, cephadm, volumes and dozens of other features are all **Python modules** inside a C++ process called `ceph-mgr`. The C++ part lives in `src/mgr/`, and its main files are `MgrStandby.cc`, `Mgr.cc`, `DaemonServer.cc`, `ClusterState.cc`, `DaemonState.cc`, `PyModuleRegistry.cc`, `ActivePyModules.cc`, `StandbyPyModules.cc`, `PyModuleRunner.cc` and `BaseMgrModule.cc`. The Python part is in `src/pybind/mgr/`, and the base API is in `mgr_module.py`.
 
-![The ceph-mgr architecture. The top row is the C++ part. MgrStandby sends beacons to the MON, and when the MON declares it active, Mgr subscribes to the maps and maintains ClusterState. DaemonServer receives periodic reports (MMgrReport) and perf counters from all daemons. The middle row is the Python hosting: PyModuleRegistry discovers and loads the modules, ActivePyModules runs each module in a separate sub-interpreter with a dedicated serve() thread, and BaseMgrModule is the C++-to-Python bridge for get, mon_command and set_store. The bottom row shows the structure of a module: a Module class inheriting from MgrModule, with options, the notification types it needs, CLI commands via decorators and the serve loop](figures/ch09/s01_mgr.png){#fig-09-s01_mgr}
+![The ceph-mgr architecture. The top row is the C++ part. MgrStandby sends beacons to the MON, and when the MON declares it active, Mgr subscribes to the maps and maintains ClusterState. DaemonServer receives periodic reports (MMgrReport) and perf counters from all daemons. The middle row is the Python hosting: PyModuleRegistry discovers and loads the modules, ActivePyModules runs the modules in the main Python interpreter by default, each with a dedicated serve() thread (only modules listed in mgr_subinterpreter_modules are loaded into separate sub-interpreters), and BaseMgrModule is the C++-to-Python bridge for get, mon_command and set_store. The bottom row shows the structure of a module: a Module class inheriting from MgrModule, with options, the notification types it needs, CLI commands via decorators and the serve loop](figures/ch09/s01_mgr.png){#fig-09-s01_mgr}
 
 | API (mgr_module.py) | Use |
 |---|---|
@@ -503,7 +503,7 @@ for PG count in {32, 128, 512, 1024}:   # by creating a temporary pool p09 and w
 
 **Result.** The full `pg dump` response is about 2.4 KiB per PG: with 1024 PGs it was 2.49 MB and took 25.8 milliseconds. The `pgs_brief` version was about 96 bytes per PG: 98 KB and 2.1 milliseconds. The `status` response stayed around 1.7 KB in every case, and its time was under 0.25 milliseconds.
 
-If we extend the linear growth (extrapolation, not measurement), a cluster with 100 thousand PGs produces about 240 MB of JSON per full `pg dump`. A monitoring script that calls it every few seconds keeps the mgr effectively busy serialising JSON. This is the same single-threaded mgr that the Dashboard and prometheus also depend on.
+If we extend the linear growth (extrapolation, not measurement), a cluster with 100 thousand PGs produces about 240 MB of JSON per full `pg dump`. A monitoring script that calls it every few seconds keeps the mgr effectively busy serialising JSON. This is the same mgr process that the Dashboard and prometheus also depend on.
 
 A practical rule: for monitoring, use `status`, `pg stat` or prometheus metrics. If you need the PG list, ask for `pgs_brief`. Run a full `pg dump` only for one-off troubleshooting.
 

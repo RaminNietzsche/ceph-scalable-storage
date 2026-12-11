@@ -646,7 +646,7 @@ ch09/s01_mgr:
   DaemonServer<br/>دریافت MMgrReport/perf counters<br/>از OSD و MDS و RGW: DaemonServer<br/>receives MMgrReport/perf counters<br/>from OSD, MDS and RGW
   میزبانی پایتون: Python hosting
   PyModuleRegistry<br/>کشف و بارگذاری ماژول‌ها: PyModuleRegistry<br/>discovers and loads modules
-  'ActivePyModules<br/>هر ماژول: یک sub-interpreter<br/>+ thread برای serve()': 'ActivePyModules<br/>each module: one sub-interpreter<br/>+ a thread for serve()'
+  'ActivePyModules<br/>همه‌ی ماژول‌ها: مفسر اصلی پایتون<br/>+ یک thread برای serve() هر ماژول': 'ActivePyModules<br/>all modules: main Python interpreter<br/>+ one serve() thread per module'
   BaseMgrModule (C++↔Python)<br/>get، mon_command، set_store: BaseMgrModule (C++↔Python)<br/>get, mon_command, set_store
   ماژول پایتون — pybind/mgr/&lt;name&gt;/module.py: Python module — pybind/mgr/&lt;name&gt;/module.py
   class Module(MgrModule)<br/>MODULE_OPTIONS، NOTIFY_TYPES: class Module(MgrModule)<br/>MODULE_OPTIONS, NOTIFY_TYPES
