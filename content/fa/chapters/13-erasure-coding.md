@@ -201,7 +201,7 @@ ceph osd pool set rbd-ec allow_ec_optimizations true
 
 - تعداد دامنه‌های خرابی کمتر از k+m (مثلاً 4+2 با پنج میزبان).
 - OSDهای out یا down که دامنه‌ای را خالی کرده‌اند.
-- قانون CRUSH که کلاس دستگاه یا root اشتباهی دارد.
+- قاعده‌ی CRUSH که کلاس دستگاه یا root اشتباهی دارد.
 - تعداد تلاش‌های CRUSH کم است و در سلسله‌مراتب نامتوازن نتیجه نمی‌گیرد (`set_choose_tries`).
 
 ```bash
@@ -211,7 +211,7 @@ ceph osd getcrushmap -o cm && crushtool -i cm --test --rule <id> --num-rep 6 --s
 ```
 
 ::: {.debug}
-اگر `--show-bad-mappings` خروجی داد ولی تعداد میزبان‌ها کافی است، در قانون EC گام `set_choose_tries 100` را بررسی کنید (قانون‌هایی که با `create-erasure` ساخته می‌شوند معمولاً آن را دارند). اگر میزبان کافی ندارید، راه درست افزودن میزبان یا انتخاب k+m کوچک‌تر است، نه پایین آوردن دامنه‌ی خرابی به osd.
+اگر `--show-bad-mappings` خروجی داد ولی تعداد میزبان‌ها کافی است، در قاعده‌ی EC گام `set_choose_tries 100` را بررسی کنید (قاعده‌هایی که با `create-erasure` ساخته می‌شوند معمولاً آن را دارند). اگر میزبان کافی ندارید، راه درست افزودن میزبان یا انتخاب k+m کوچک‌تر است، نه پایین آوردن دامنه‌ی خرابی به osd.
 :::
 
 # درون backend مربوط به EC: نوشتن، rollback و recovery {#sec-13-8}
@@ -451,7 +451,7 @@ read(obj, off, len):
 
 - **Luminous**: `allow_ec_overwrites` و پشتیبانی RBD و CephFS روی EC.
 - **Tentacle**: FastEC با `allow_ec_optimizations`؛ ISA-L پیش‌فرض کلاسترهای تازه؛ رفع اشکال‌های برنامه‌ریزی truncate+write.
-- **Squid**: قانون CRUSH نوع MSR برای پیکربندی‌های انعطاف‌پذیرتر EC.
+- **Squid**: قاعده‌ی CRUSH نوع MSR برای پیکربندی‌های انعطاف‌پذیرتر EC.
 - **کد جاری**: `osd_pool_default_flag_ec_optimizations=false` (FastEC برای poolهای تازه خودکار روشن نیست).
 
 # تمرین عملی {#sec-13-12}

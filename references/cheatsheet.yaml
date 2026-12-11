@@ -173,7 +173,7 @@ categories:
     en: Pools, PG & CRUSH
     commands:
       - cmd: ceph osd pool ls detail
-        fa: فهرست همه‌ی poolها با replica، PG و قانون CRUSH آن‌ها
+        fa: فهرست همه‌ی poolها با replica، PG و قاعده‌ی CRUSH آن‌ها
         en: List all pools with size, PG count and CRUSH rules
         ref: sec-01-9-1
       - cmd: ceph osd pool create <pool> <pg_num>
@@ -211,11 +211,11 @@ categories:
         en: Define an erasure-code profile with data and parity chunks
         ref: sec-13-4
       - cmd: ceph osd crush rule ls
-        fa: فهرست قانون‌های جای‌گذاری CRUSH تعریف‌شده در کلاستر
+        fa: فهرست قاعده‌های جای‌گذاری CRUSH تعریف‌شده در کلاستر
         en: List all configured CRUSH placement rules
         ref: sec-08-3
       - cmd: ceph osd crush rule create-replicated <rule> default host ssd
-        fa: ساخت قانون CRUSH برای محدودکردن pool به کلاس دیسک مشخص
+        fa: ساخت قاعده‌ی CRUSH برای محدودکردن pool به کلاس دیسک مشخص
         en: Create a replicated CRUSH rule scoped to a device class
         ref: sec-08-10
       - cmd: ceph osd crush reweight <name> <weight>

@@ -312,7 +312,7 @@ if crush-locality: steps = [choose g type locality, chooseleaf (l+1) type failur
 
 **مثال عددی.** با k=4، m=2 و l=3: g = 6/3 = 2 و هر گروه 2 داده، 1 parity سراسری و 1 parity محلی دارد. کل chunkها 4 + 2 + 2 = 8 است. نتیجه: mapping = `DD__DD__`، لایه‌ی سراسری `DDc_DDc_` و لایه‌های محلی `DDDc____` و `____DDDc`. سربار فضا 8/4 = 2 برابر است (در برابر 1.5 برای 4+2 ساده). در مقابل، ترمیم یک chunk به جای 4 خواندن فقط 3 خواندن از همان گروه لازم دارد.
 
-![اینکه parse_kml سه پارامتر k=4، m=2 و l=3 را چگونه به رشته‌های mapping و layers تبدیل می‌کند. در mapping، حرف D جای داده و خط زیر جای chunk کدشده است. در هر لایه، c یعنی chunkی که آن لایه تولید می‌کند. لایه‌ی سراسری parityهای 2 و 6 را با RS می‌سازد و هر لایه‌ی محلی یک parity XOR مانند برای سه chunk گروه خود. با crush-locality=rack، قانون CRUSH دو rack و در هر rack چهار host انتخاب می‌کند تا ترمیم محلی از rack بیرون نرود](figures/ch27/f09_lrc.png){#fig-27-f09_lrc}
+![اینکه parse_kml سه پارامتر k=4، m=2 و l=3 را چگونه به رشته‌های mapping و layers تبدیل می‌کند. در mapping، حرف D جای داده و خط زیر جای chunk کدشده است. در هر لایه، c یعنی chunkی که آن لایه تولید می‌کند. لایه‌ی سراسری parityهای 2 و 6 را با RS می‌سازد و هر لایه‌ی محلی یک parity XOR مانند برای سه chunk گروه خود. با crush-locality=rack، قاعده‌ی CRUSH دو rack و در هر rack چهار host انتخاب می‌کند تا ترمیم محلی از rack بیرون نرود](figures/ch27/f09_lrc.png){#fig-27-f09_lrc}
 
 # Clay: کدام sub-chunkها برای ترمیم خوانده می‌شوند {#sec-27-13}
 

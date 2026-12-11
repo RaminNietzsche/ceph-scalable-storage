@@ -338,7 +338,7 @@ stretch mode برای وقتی است که دو مرکز داده با تأخی�
 
 1. ساختن bucketهای `datacenter` در CRUSH و انتقال میزبان‌ها به آن‌ها.
 2. تعیین مکان هر MON با `ceph mon set_location <mon> datacenter=<site>`.
-3. ساختن قانون CRUSH که در هر datacenter دو نسخه قرار دهد (در مستندات با ویرایش نقشه‌ی CRUSH).
+3. ساختن قاعده‌ی CRUSH که در هر datacenter دو نسخه قرار دهد (در مستندات با ویرایش نقشه‌ی CRUSH).
 4. تغییر راهبرد انتخابات MON به `connectivity`.
 5. فعال‌سازی با `ceph mon enable_stretch_mode <tiebreaker-mon> <rule> datacenter`.
 
@@ -358,7 +358,7 @@ ceph mon enable_stretch_mode e stretch_rule datacenter
 ```
 
 ::: {.note}
-**وابسته به نسخه.** نام قانون در مثال مستندات Squid و Tentacle `stretch_rule` و در Umbrella `stretch_replicated_rule` است؛ نام قانون دلخواه است اما باید با قانونی که خودتان ساخته‌اید یکی باشد. مستندات شاخه‌ی latest (نسخه‌ی در حال توسعه) مدل تازه‌ای را شرح می‌دهد که در آن هر pool با `num_zones` کشیده می‌شود، pool EC هم می‌تواند در دو zone پخش شود و فرمان‌های `ceph osd pool create ... --num_zones 2` و `ceph osd pool default set` معرفی شده‌اند؛ این در صفحه‌های umbrella و tentacle وجود ندارد و پیش از استفاده باید نسخه‌ی کلاستر خود را بررسی کنید.
+**وابسته به نسخه.** نام قاعده در مثال مستندات Squid و Tentacle `stretch_rule` و در Umbrella `stretch_replicated_rule` است؛ نام قاعده دلخواه است اما باید با قاعده‌ای که خودتان ساخته‌اید یکی باشد. مستندات شاخه‌ی latest (نسخه‌ی در حال توسعه) مدل تازه‌ای را شرح می‌دهد که در آن هر pool با `num_zones` کشیده می‌شود، pool EC هم می‌تواند در دو zone پخش شود و فرمان‌های `ceph osd pool create ... --num_zones 2` و `ceph osd pool default set` معرفی شده‌اند؛ این در صفحه‌های umbrella و tentacle وجود ندارد و پیش از استفاده باید نسخه‌ی کلاستر خود را بررسی کنید.
 :::
 
 ## رفتار هنگام خرابی {#sec-18-7-3}

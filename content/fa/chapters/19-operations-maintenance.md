@@ -186,7 +186,7 @@ ceph osd pool unset noautoscale
 | crush-compat | تنظیم وزن‌های جایگزین در یک weight-set سازگار | سازگار با کلاینت‌های قدیمی |
 | read و upmap-read | متعادل کردن primaryها (pg_upmap_primary) برای بار خواندن | حالت‌های balancer از Squid؛ کلاینت‌های Reef به بعد |
 
-![عملکرد balancer در حالت upmap: ماژول mgr در هر بازه‌ی sleep_interval (پیش‌فرض ۶۰ ثانیه) و در صورت آرام بودن کلاستر do_upmap را اجرا می‌کند؛ OSDMap::calc_pg_upmaps تعداد PG هر OSD را با مقدار هدف وزن‌دار مقایسه و برای OSDهای با انحراف بیش از max_deviation، ورودی‌های pg_upmap_items با رعایت قانون CRUSH می‌سازد؛ نتیجه backfill فقط برای PGهای منتخب است](figures/ch19/f04_balancer.png){#fig-19-f04_balancer}
+![عملکرد balancer در حالت upmap: ماژول mgr در هر بازه‌ی sleep_interval (پیش‌فرض ۶۰ ثانیه) و در صورت آرام بودن کلاستر do_upmap را اجرا می‌کند؛ OSDMap::calc_pg_upmaps تعداد PG هر OSD را با مقدار هدف وزن‌دار مقایسه و برای OSDهای با انحراف بیش از max_deviation، ورودی‌های pg_upmap_items با رعایت قاعده‌ی CRUSH می‌سازد؛ نتیجه backfill فقط برای PGهای منتخب است](figures/ch19/f04_balancer.png){#fig-19-f04_balancer}
 
 ## الگوریتم upmap {#sec-19-6-2}
 
@@ -209,7 +209,7 @@ pseudocode: calc_pg_upmaps (خلاصه‌ی این کتاب از OSDMap.cc)
 ```
 
 ::: {.deep}
-`pg_upmap_items` نگاشت CRUSH را دور نمی‌زند، بلکه **روی خروجی CRUSH** اعمال می‌شود: CRUSH up set را حساب می‌کند و سپس جفت‌های (from → to) جایگزین می‌شوند. اگر بعداً تغییر CRUSH باعث شود upmap قانون را نقض کند (مثلاً دو نسخه در یک میزبان)، OSDMap هنگام اعمال آن را نادیده می‌گیرد و MON آن را پاک می‌کند (`clean_pg_upmaps`). به همین دلیل upmap ایمن‌تر از تغییر دستی وزن‌هاست.
+`pg_upmap_items` نگاشت CRUSH را دور نمی‌زند، بلکه **روی خروجی CRUSH** اعمال می‌شود: CRUSH up set را حساب می‌کند و سپس جفت‌های (from → to) جایگزین می‌شوند. اگر بعداً تغییر CRUSH باعث شود upmap قاعده را نقض کند (مثلاً دو نسخه در یک میزبان)، OSDMap هنگام اعمال آن را نادیده می‌گیرد و MON آن را پاک می‌کند (`clean_pg_upmaps`). به همین دلیل upmap ایمن‌تر از تغییر دستی وزن‌هاست.
 :::
 
 ```bash
@@ -302,7 +302,7 @@ for osd: target = weight × pgs_per_weight ; dev = pgs − target
 if max_dev ≤ max_deviation (5): return 0
 loop (max بار): overfull = {dev > 5} ، underfull = {dev < −5}
     if هر دو خالی: break ; if overfull خالی: از more_overfull (0 < dev ≤ 5) استفاده کن
-    از پرترین OSD: یک PG پیدا کن که جابه‌جایی‌اش به underfull قانون CRUSH را نشکند ⇒ pg_upmap_items
+    از پرترین OSD: یک PG پیدا کن که جابه‌جایی‌اش به underfull قاعده‌ی CRUSH را نشکند ⇒ pg_upmap_items
     انحراف‌ها را دوباره حساب کن ؛ فقط اگر bal_score بهتر شد بپذیر
 ```
 
@@ -312,7 +312,7 @@ loop (max بار): overfull = {dev > 5} ، underfull = {dev < −5}
 - **حرکت اول**، یک PG از osd.0 به osd.1: انحراف ±6 و امتیاز 0.0417.
 - **حرکت دوم:** ±5 و امتیاز 0.0321.
 
-اکنون هیچ OSD انحراف بیش از 5 ندارد و حلقه متوقف می‌شود. در عمل، انتخاب PG به قانون CRUSH محدود است. اگر osd.0 و osd.1 در یک میزبان باشند و قانون یک نسخه در هر میزبان را بخواهد، جابه‌جایی مستقیم ممکن نیست و الگوریتم سراغ OSD کم‌بار دیگری می‌رود. کد bal_score را عمداً در double جمع می‌کند، چون در float تغییر یک PG در کلاسترهای بزرگ کمتر از دقت عدد می‌شد و balancer متوقف می‌ماند.
+اکنون هیچ OSD انحراف بیش از 5 ندارد و حلقه متوقف می‌شود. در عمل، انتخاب PG به قاعده‌ی CRUSH محدود است. اگر osd.0 و osd.1 در یک میزبان باشند و قاعده‌ی یک نسخه در هر میزبان را بخواهد، جابه‌جایی مستقیم ممکن نیست و الگوریتم سراغ OSD کم‌بار دیگری می‌رود. کد bal_score را عمداً در double جمع می‌کند، چون در float تغییر یک PG در کلاسترهای بزرگ کمتر از دقت عدد می‌شد و balancer متوقف می‌ماند.
 
 ![انحراف تعداد PG هر OSD از هدف وزن‌دارش در مثال متن، پیش از upmap و پس از هر upmap. خط‌چین‌ها مرز upmap_max_deviation = 5 هستند. هر upmap یک واحد از پرترین OSD کم و به کم‌بارترین اضافه می‌کند. امتیاز bal_score که مجموع وزن‌دار مربع انحراف نسبی است، با هر حرکت کمتر می‌شود. OSDهای وزن 2 با انحراف ±4 دست نخورده می‌مانند، چون درون مرزند](figures/ch19/f07_dev.png){#fig-19-f07_dev}
 

@@ -307,7 +307,7 @@ test: if new_bal_score > bal_score: reject (پرش از آن PG)  else: apply
 | 2 | (0 → 3) برای PG دیگر | 54، 50، 44، 44 | +6، +2، −4، −4 | 0.0313 |
 | 3 | (0 → 2) | 53، 50، 45، 44 | +5، +2، −3، −4 | 0.0234 |
 
-پس از گام 3، هیچ OSDی بیش از 5 انحراف ندارد، پس overfull و underfull خالی‌اند و حلقه پایان می‌یابد. از گام 2 به بعد underfull خالی است و جایگزین‌ها از more_underfull می‌آیند. سه ورودی `pg_upmap_items` در OSDMap ثبت می‌شوند. هر تغییر فقط **یک** جفت اضافه می‌کند. توضیح کد می‌گوید این کار عمداً «آرام» است تا هر گام کوچک توزیع را واقعاً به سمت حالت کامل ببرد. فرض این مثال آن است که قانون CRUSH اجازه‌ی این جایگزینی‌ها را بدهد (مثلاً OSDها در hostهای متفاوت باشند). اگر جایگزینی قانون failure domain را بشکند، try_pg_upmap آن را رد می‌کند.
+پس از گام 3، هیچ OSDی بیش از 5 انحراف ندارد، پس overfull و underfull خالی‌اند و حلقه پایان می‌یابد. از گام 2 به بعد underfull خالی است و جایگزین‌ها از more_underfull می‌آیند. سه ورودی `pg_upmap_items` در OSDMap ثبت می‌شوند. هر تغییر فقط **یک** جفت اضافه می‌کند. توضیح کد می‌گوید این کار عمداً «آرام» است تا هر گام کوچک توزیع را واقعاً به سمت حالت کامل ببرد. فرض این مثال آن است که قاعده‌ی CRUSH اجازه‌ی این جایگزینی‌ها را بدهد (مثلاً OSDها در hostهای متفاوت باشند). اگر جایگزینی قاعده‌ی failure domain را بشکند، try_pg_upmap آن را رد می‌کند.
 
 ::: {.note}
 `osd_calc_pg_upmaps_aggressively` (و نسخه‌ی fast آن) فهرست PGها را مخلوط و جست‌وجوی جامع‌تری می‌کند. در main، `bal_score` با double جمع می‌شود. توضیح کد می‌گوید در float، تغییر یک PG در کلاسترهای بزرگ ممکن بود کمتر از دقت مجموع باشد و balancer متوقف شود.
@@ -316,11 +316,11 @@ test: if new_bal_score > bal_score: reject (پرش از آن PG)  else: apply
 ::: {.sim name="balancer"}
 :::
 
-# قانون‌های MSR: چند OSD در هر failure domain {#sec-28-10}
+# قاعده‌های MSR: چند OSD در هر failure domain {#sec-28-10}
 
-در EC با k+m بزرگ‌تر از تعداد hostها (مثلاً 4+2 روی سه host)، قانون کلاسیک `choose indep 3 type host` و سپس `chooseleaf indep 2 type osd` یک مشکل دارد. اگر یک OSD out شود، مرحله‌ی دوم فقط در **همان** host دنبال جایگزین می‌گردد. اگر آن host OSD سالم دیگری نداشته باشد، shard بی‌جا می‌ماند، چون CRUSH کلاسیک نمی‌تواند به مرحله‌ی قبل برگردد. قانون‌های **MSR** (Multi-Step Retry) از Squid با نوع‌های `msr_firstn` و `msr_indep` و گام `choosemsr` این را حل می‌کنند: کل نزول از ریشه دوباره تلاش می‌شود.
+در EC با k+m بزرگ‌تر از تعداد hostها (مثلاً 4+2 روی سه host)، قاعده‌ی کلاسیک `choose indep 3 type host` و سپس `chooseleaf indep 2 type osd` یک مشکل دارد. اگر یک OSD out شود، مرحله‌ی دوم فقط در **همان** host دنبال جایگزین می‌گردد. اگر آن host OSD سالم دیگری نداشته باشد، shard بی‌جا می‌ماند، چون CRUSH کلاسیک نمی‌تواند به مرحله‌ی قبل برگردد. قاعده‌های **MSR** (Multi-Step Retry) از Squid با نوع‌های `msr_firstn` و `msr_indep` و گام `choosemsr` این را حل می‌کنند: کل نزول از ریشه دوباره تلاش می‌شود.
 
-![قانون MSR برای EC 4+2 روی سه host. خروجی شش‌خانه‌ای به سه stride دوتایی تقسیم می‌شود و hostهای هر stride از strideهای دیگر جدا نگه داشته می‌شوند. وقتی osd.7 out است، شاخص 3 در این دور خالی می‌ماند و در دور بعدی نزول با شماره‌ی تلاش تازه از ریشه تکرار می‌شود. جایگزین می‌تواند در همان host یا در hostی باشد که در stride دیگری استفاده نشده است](figures/ch28/f10_msr.png){#fig-28-f10_msr}
+![قاعده‌ی MSR برای EC 4+2 روی سه host. خروجی شش‌خانه‌ای به سه stride دوتایی تقسیم می‌شود و hostهای هر stride از strideهای دیگر جدا نگه داشته می‌شوند. وقتی osd.7 out است، شاخص 3 در این دور خالی می‌ماند و در دور بعدی نزول با شماره‌ی تلاش تازه از ریشه تکرار می‌شود. جایگزین می‌تواند در همان host یا در hostی باشد که در stride دیگری استفاده نشده است](figures/ch28/f10_msr.png){#fig-28-f10_msr}
 
 ::: {.algo #alg-28-5 title="نزول چندمرحله‌ای با تلاش دوباره (MSR)" src="src/crush/mapper.c :: crush_msr_do_rule، crush_msr_choose، crush_msr_descend، crush_msr_get_retry_value" complexity="O(msr_descents × result_max × عمق × اندازه‌ی bucket) در بدترین حالت؛ پیش‌فرض msr_descents = msr_collision_tries = 100"}
 :::
@@ -346,7 +346,7 @@ crush_msr_choose(bucket, [start, end), step):
 **مثال عددی.** با `choosemsr 3 host` و `choosemsr 2 osd`، total_descendants = 6، num_strides = 3 و stride_length = 2. در فراخوانی بازگشتی برای هر host، total_descendants = 2 و stride_length = 1 است (این‌ها همان اعداد توضیح بالای `crush_msr_choose` در کد هستند). مقدار تلاش برای descent=1، result_max=6، index=3 و local_try=0 برابر ((1×6+3) ≪ 16) + 0 = 9 × 65536 = 589824 است. پس hashها در هر دور کاملاً متفاوت‌اند. تضمین گام `choosemsr 3 host` «دست‌کم» سه host است، نه «دقیقاً» سه: یک stride ممکن است پس از out شدن یک OSD از دو host استفاده کند، به شرط آنکه آن hostها در strideهای دیگر نباشند.
 
 ::: {.warn}
-قانون‌های MSR به ویژگی `CRUSH_MSR` (بیت 38 در `ceph_features.h`) نیاز دارند و فقط کلاینت‌ها و OSDهایی که آن را می‌شناسند (Squid و بالاتر) می‌توانند نگاشت را حساب کنند. در زمان نگارش، `net/ceph/crush/mapper.c` در شاخه‌ی اصلی هسته‌ی لینوکس هیچ پیاده‌سازی MSR ندارد، پس krbd و ceph.ko نمی‌توانند از poolی با قانون MSR استفاده کنند. پیش از ساختن قانون MSR، `ceph features` را بررسی کنید.
+قاعده‌های MSR به ویژگی `CRUSH_MSR` (بیت 38 در `ceph_features.h`) نیاز دارند و فقط کلاینت‌ها و OSDهایی که آن را می‌شناسند (Squid و بالاتر) می‌توانند نگاشت را حساب کنند. در زمان نگارش، `net/ceph/crush/mapper.c` در شاخه‌ی اصلی هسته‌ی لینوکس هیچ پیاده‌سازی MSR ندارد، پس krbd و ceph.ko نمی‌توانند از poolی با قاعده‌ی MSR استفاده کنند. پیش از ساختن قاعده‌ی MSR، `ceph features` را بررسی کنید.
 :::
 
 # تکمیلی و به‌روز {#sec-28-11}
