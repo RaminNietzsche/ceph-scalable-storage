@@ -281,7 +281,7 @@ admin socket دسترسی کامل به daemon می‌دهد (از جمله `con
 | `exporter_sock_dir` | `/var/run/ceph/` | محل جست‌وجوی asokها |
 
 ::: {.tip}
-**چرا ceph-exporter؟** در خوشه‌ی بزرگ، مسیر mgr همه‌ی شمارنده‌های همه‌ی daemonها را از یک فرایند Python عبور می‌دهد و mgr گلوگاه می‌شود. ceph-exporter این بار را بین میزبان‌ها پخش می‌کند. وقتی هر دو فعال‌اند، شمارنده‌های per-daemon را فقط از یکی scrape کنید تا سری‌های تکراری نداشته باشید (در cephadm، ceph-exporter سرویس جداگانه‌ای با نام `ceph-exporter` است؛ وضعیت آن را با `ceph orch ls ceph-exporter` ببینید).
+**چرا ceph-exporter؟** در کلاستر بزرگ، مسیر mgr همه‌ی شمارنده‌های همه‌ی daemonها را از یک فرایند Python عبور می‌دهد و mgr گلوگاه می‌شود. ceph-exporter این بار را بین میزبان‌ها پخش می‌کند. وقتی هر دو فعال‌اند، شمارنده‌های per-daemon را فقط از یکی scrape کنید تا سری‌های تکراری نداشته باشید (در cephadm، ceph-exporter سرویس جداگانه‌ای با نام `ceph-exporter` است؛ وضعیت آن را با `ceph orch ls ceph-exporter` ببینید).
 :::
 
 ### دقت زمانی

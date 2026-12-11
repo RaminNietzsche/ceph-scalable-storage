@@ -385,19 +385,19 @@ categories:
         en: Show actual provisioned RADOS disk usage of an image
         ref: sec-02-4-4
       - cmd: rbd snap create <pool>/<image>@<snap>
-        fa: گرفتن اسنپ‌شات نقطه‌ای فقط‌خواندنی از وضعیت image
+        fa: گرفتن snapshot نقطه‌ای فقط‌خواندنی از وضعیت image
         en: Create a point-in-time read-only snapshot of an image
         ref: sec-02-5-1
       - cmd: rbd snap protect <pool>/<image>@<snap>
-        fa: قفل‌کردن اسنپ‌شات پیش از ساخت clone برای جلوگیری از حذف
+        fa: قفل‌کردن snapshot پیش از ساخت clone برای جلوگیری از حذف
         en: Protect a snapshot so clones can depend on it safely
         ref: sec-02-5-3
       - cmd: rbd clone <pool>/<image>@<snap> <pool>/<clone>
-        fa: ساخت دیسک قابل‌نوشتن copy-on-write از روی اسنپ‌شات
+        fa: ساخت دیسک قابل‌نوشتن copy-on-write از روی snapshot
         en: Create a thin copy-on-write clone from a snapshot
         ref: sec-02-5-3
       - cmd: rbd flatten <pool>/<clone>
-        fa: کپی‌کردن کامل داده‌های والد در clone برای استقلال از اسنپ‌شات
+        fa: کپی‌کردن کامل داده‌های والد در clone برای استقلال از snapshot
         en: Copy parent blocks into a clone to remove dependency
         ref: sec-02-5-4
       - cmd: rbd trash mv <pool>/<image>
@@ -470,7 +470,7 @@ categories:
         en: Print the filesystem path of a subvolume for mounting
         ref: sec-06-7
       - cmd: ceph fs subvolume snapshot create <fs> <subvol> <snap>
-        fa: گرفتن اسنپ‌شات از یک subvolume مشخص در CephFS
+        fa: گرفتن snapshot از یک subvolume مشخص در CephFS
         en: Take a snapshot of a specific CephFS subvolume
         ref: sec-06-7
       - cmd: ceph fs fail <fs>
@@ -501,7 +501,7 @@ categories:
         en: Inspect keys, caps and quotas of an RGW user
         ref: sec-04-4
       - cmd: radosgw-admin account create --account-name=<name> --email=<email>
-        fa: ساخت حساب کاربری IAM-سازگار در RGW برای جداسازی چندمستاجری
+        fa: ساخت حساب کاربری IAM-سازگار در RGW برای جداسازی چندمستأجری
         en: Create an IAM-style RGW account for multi-tenant isolation
         ref: sec-04-13
         since: squid
@@ -725,7 +725,7 @@ categories:
         en: Dry-run upgrade check showing target versions per daemon
         ref: sec-19-2
       - cmd: ceph orch upgrade start --image <image>
-        fa: شروع ارتقای گام‌به‌گام و بدون قطعی کلاستر به ایمیج جدید
+        fa: شروع ارتقای گام‌به‌گام و بدون قطعی کلاستر به image جدید
         en: Start rolling cluster upgrade to a target container image
         ref: sec-19-2
       - cmd: ceph orch upgrade start --image <image> --daemon-types osd --crush_bucket_type rack --crush_bucket_name <rack>

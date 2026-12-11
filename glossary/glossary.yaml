@@ -307,7 +307,7 @@
   fa: یک بخش از داده‌ی تقسیم‌شده؛ مثلاً شارد index، شارد EC یا شارد صف OSD
   en: One part of partitioned data, e.g. an index shard, an EC shard or an OSD queue shard
 - term: Snapshot
-  fa_term: اسنپ‌شات
+  fa_term: snapshot
   fa: تصویر فقط‌خواندنی یک نقطه‌ی زمانی
   en: A read-only image of a point in time
 - term: Stretch mode
@@ -509,9 +509,9 @@
   fa: شناسه‌ی کامل شیء در OSD (pool، namespace، key، name، snap، hash) با ترتیب bitwise که فهرست‌گیری و backfill بر آن تکیه دارند
   en: The full object identifier in the OSD (pool, namespace, key, name, snap, hash) with the bitwise order that listing and backfill rely on
 - term: PWL (persistent write log)
-  fa: cache نوشتن پایدار librbd روی SSD یا PMEM که نوشتن‌ها را به‌ترتیب ثبت و بعداً به خوشه flush می‌کند
+  fa: cache نوشتن پایدار librbd روی SSD یا PMEM که نوشتن‌ها را به‌ترتیب ثبت و بعداً به کلاستر flush می‌کند
   en: librbd's persistent write-back cache on SSD or PMEM that logs writes in order and flushes them to the cluster later
 - term: Mirror snapshot
-  fa_term: اسنپ‌شات آینه
+  fa_term: snapshot آینه
   fa: snapshot ویژه‌ی RBD با فضای نام mirror که حالت snapshot-based mirroring بر پایه‌ی آن تفاوت دو نقطه را کپی می‌کند
   en: A special RBD snapshot in the mirror namespace on which snapshot-based mirroring copies the difference between two points

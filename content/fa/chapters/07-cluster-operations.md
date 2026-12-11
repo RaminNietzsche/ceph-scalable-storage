@@ -9,7 +9,7 @@ lang: fa
 ::: {.tldr}
 
 - در cephadm هر daemon یک container زیر systemd است و سرویس‌ها را به‌صورت اعلانی با `ceph orch` مدیریت می‌کنید؛ پیکربندی در پایگاه داده‌ی MON است، نه در `ceph.conf`.
-- هیچ نودی بیش از حدود ۱۰ تا ۱۵ درصد ظرفیت خام نداشته باشد و فضای آزاد آن‌قدر باشد که با از دست رفتن بزرگ‌ترین دامنه‌ی خرابی از `nearfull` عبور نکنید.
+- هیچ گره‌ای بیش از حدود ۱۰ تا ۱۵ درصد ظرفیت خام نداشته باشد و فضای آزاد آن‌قدر باشد که با از دست رفتن بزرگ‌ترین دامنه‌ی خرابی از `nearfull` عبور نکنید.
 - OSD خراب پس از `mon_osd_down_out_interval` (۱۰ دقیقه) out می‌شود و recovery شروع می‌شود؛ دیسک را با `ceph orch osd rm --replace` عوض کنید و برای کار برنامه‌ریزی‌شده از حالت نگهداری میزبان استفاده کنید.
 - ارتقا با `ceph orch upgrade` مرحله‌ای و خودکار است؛ سه آستانه‌ی پرشدگی و `MAX AVAIL` در `ceph df` توضیح می‌دهند چرا فضای آزاد کمتر از ظاهرش است.
 
@@ -238,7 +238,7 @@ cephadm ارتقای نسخه را خودکار و مرحله‌ای انجام 
 - یادداشت‌های انتشار نسخه‌ی مقصد را کامل بخوانید، به‌ویژه بخش «Upgrading» و تغییرات ناسازگار.
 - مسیر ارتقای مجاز را بررسی کنید: Ceph معمولاً ارتقا را حداکثر از دو نسخه‌ی اصلی قبل‌تر پشتیبانی می‌کند.
 - کلاستر باید `HEALTH_OK` باشد و همه‌ی PGها `active+clean`.
-- برای Umbrella، پیش‌نیازهای میزبان را چک کنید: image‌ها مبتنی بر el10 هستند و CPU با سطح x86-64-v3 لازم است. از Tentacle 20.2.5، فرمان‌های `ceph orch upgrade check` و `ceph orch upgrade start` سطح CPU هر میزبان (fact `cpu_isa_level` که cephadm جمع می‌کند) را با نیاز نسخه‌ی مقصد مقایسه می‌کنند؛ اگر میزبانی کم بیاورد، ارتقا شروع نمی‌شود یا با هشدار `UPGRADE_INCOMPATIBLE_HOST_CPU` متوقف می‌ماند. این بررسی را فقط برای imageهای سفارشی که برای CPU قدیمی‌تر ساخته شده‌اند با `ceph config set mgr mgr/cephadm/upgrade_cpu_isa_check false` خاموش کنید.
+- برای Umbrella، پیش‌نیازهای میزبان را چک کنید: imageها مبتنی بر el10 هستند و CPU با سطح x86-64-v3 لازم است. از Tentacle 20.2.5، فرمان‌های `ceph orch upgrade check` و `ceph orch upgrade start` سطح CPU هر میزبان (fact `cpu_isa_level` که cephadm جمع می‌کند) را با نیاز نسخه‌ی مقصد مقایسه می‌کنند؛ اگر میزبانی کم بیاورد، ارتقا شروع نمی‌شود یا با هشدار `UPGRADE_INCOMPATIBLE_HOST_CPU` متوقف می‌ماند. این بررسی را فقط برای imageهای سفارشی که برای CPU قدیمی‌تر ساخته شده‌اند با `ceph config set mgr mgr/cephadm/upgrade_cpu_isa_check false` خاموش کنید.
 
 ```bash
 ceph versions
@@ -610,7 +610,7 @@ ceph health detail | grep -i scrub
 - **ceph-deploy** بازنشسته شده و ceph-ansible هم دیگر مسیر توصیه‌شده نیست؛ cephadm و Rook دو روش پشتیبانی‌شده‌ی استقرار و راهبری هستند.
 - **پیکربندی متمرکز** (Mimic) جای ویرایش `ceph.conf` را گرفت.
 - **mClock** (پیش‌فرض از Quincy) کنترل بازیابی را به پروفایل‌ها سپرد؛ نسخه‌ی نقطه‌ای ۱۹.۲.۱ از Squid پیش‌فرض‌های shard HDD را به ۱ شارد × ۵ thread تغییر داد (issue 66289).
-- **Umbrella**: ارتقای OSD به ترتیب bucketهای CRUSH در cephadm با دروازه‌ی `ceph osd ok-to-upgrade` (خود فرمان از Tentacle 20.2.2 آمده است)؛ پیش‌نیاز CPU x86-64-v3 و image‌های el10؛ و افزایش پیش‌فرض‌های `mon_target_pg_per_osd` به ۲۰۰ و `mon_max_pg_per_osd` به ۵۰۰ که بر برنامه‌ریزی PG در کلاسترهای ارتقایافته اثر دارد.
+- **Umbrella**: ارتقای OSD به ترتیب bucketهای CRUSH در cephadm با دروازه‌ی `ceph osd ok-to-upgrade` (خود فرمان از Tentacle 20.2.2 آمده است)؛ پیش‌نیاز CPU x86-64-v3 و imageهای el10؛ و افزایش پیش‌فرض‌های `mon_target_pg_per_osd` به ۲۰۰ و `mon_max_pg_per_osd` به ۵۰۰ که بر برنامه‌ریزی PG در کلاسترهای ارتقایافته اثر دارد.
 - **Tentacle**: ماژول‌های restful و zabbix از MGR حذف شدند؛ اگر اسکریپت‌های عملیاتی شما به restful وابسته‌اند، پیش از ارتقا آن‌ها را به API داشبورد منتقل کنید.
 
 # تمرین عملی {#sec-07-12}

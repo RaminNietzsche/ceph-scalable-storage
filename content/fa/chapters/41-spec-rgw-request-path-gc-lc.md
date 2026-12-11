@@ -30,7 +30,7 @@ radosgw-admin ratelimit set --ratelimit-scope=user --uid=alice --max-read-ops=60
 - چرا یک درخواست با امضای درست ممکن است با `RequestTimeTooSkewed` رد شود؟
 - کلید امضای SigV4 از کلید محرمانه با چند HMAC به دست می‌آید؟
 - سهمیه‌ی حجم با اندازه‌ی واقعی شیء مقایسه می‌شود یا با مقدار گردشده؟
-- محدودیت نرخ در هر RGW جداگانه است یا در کل خوشه؟
+- محدودیت نرخ در هر RGW جداگانه است یا در کل کلاستر؟
 - چرا پس از حذف یک bucket بزرگ، فضای pool تا چند ساعت آزاد نمی‌شود؟
 - lifecycle کدام bucket را چه زمانی پردازش می‌کند؟
 
@@ -280,7 +280,7 @@ aws --endpoint-url https://s3.example.test s3api put-bucket-lifecycle-configurat
 1. یک درخواست GET را با یک اسکریپت پایتون (فقط hashlib و hmac) امضا کنید و با `curl` بفرستید. سپس یک سرآیند را عوض کنید و `SignatureDoesNotMatch` را ببینید.
 2. برای یک کاربر سقف 60 read op در دقیقه بگذارید و با یک حلقه‌ی curl زمان اولین 503 و مقدار Retry-After را بیابید.
 3. یک bucket با ۱۰۰ شیء ۱۰ MiB را حذف کنید و تعداد ورودی‌های `gc list --include-all` را پیش و پس از `gc process --include-all` بشمارید.
-4. با `rgw_lc_debug_interval = 10` روی یک خوشه‌ی آزمایشی، یک قاعده‌ی Expiration یک‌روزه را ظرف چند ثانیه ببینید.
+4. با `rgw_lc_debug_interval = 10` روی یک کلاستر آزمایشی، یک قاعده‌ی Expiration یک‌روزه را ظرف چند ثانیه ببینید.
 
 # پرسش‌های مرور {#sec-41-13}
 

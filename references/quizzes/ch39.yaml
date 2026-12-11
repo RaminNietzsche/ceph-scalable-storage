@@ -4,7 +4,7 @@ questions:
   - id: journal-twice
     ref: sec-39-2-3
     q:
-      fa: "فعال کردن journaling برای هر نوشتن یک ایمیج RBD چه هزینه‌ای دارد؟"
+      fa: "فعال کردن journaling برای هر نوشتن یک image RBD چه هزینه‌ای دارد؟"
       en: "What does enabling journaling cost each write of an RBD image?"
     options:
       - fa: "هیچ؛ journal در پس‌زمینه نوشته می‌شود"
@@ -14,7 +14,7 @@ questions:
         correct: true
       - fa: "فقط حافظه‌ی اضافه روی کلاینت"
         en: "Only extra memory on the client"
-      - fa: "اندازه‌ی ایمیج را نصف می‌کند"
+      - fa: "اندازه‌ی image را نصف می‌کند"
         en: "It halves the image size"
     why:
       fa: "رویداد اول به journal می‌رود و سپس داده نوشته می‌شود. اگر یک peer در دسترس نباشد، journal هم مدام بزرگ می‌شود."
@@ -25,7 +25,7 @@ questions:
       fa: "در حالت journal، rbd-mirror کجا اجرا می‌شود و چه می‌کند؟"
       en: "In journal mode, where does rbd-mirror run and what does it do?"
     options:
-      - fa: "در کلاستر مقصد؛ به‌عنوان یک کلاینت در journal ایمیج مبدأ ثبت می‌شود و رویدادهایش را بازپخش می‌کند"
+      - fa: "در کلاستر مقصد؛ به‌عنوان یک کلاینت در journal image مبدأ ثبت می‌شود و رویدادهایش را بازپخش می‌کند"
         en: "In the destination cluster; it registers as a client of the source image's journal and replays its events"
         correct: true
       - fa: "در کلاستر مبدأ؛ هر نوشتن را به مقصد می‌فرستد"
@@ -35,7 +35,7 @@ questions:
       - fa: "درون هر فرایند QEMU"
         en: "Inside every QEMU process"
     why:
-      fa: "ایمیج مقصد قابلیت `non-primary` دارد و فقط rbd-mirror حق نوشتن روی آن را دارد."
+      fa: "image مقصد قابلیت `non-primary` دارد و فقط rbd-mirror حق نوشتن روی آن را دارد."
       en: "The destination image has the `non-primary` feature and only rbd-mirror may write to it."
   - id: snap-mode
     ref: sec-39-4
@@ -43,11 +43,11 @@ questions:
       fa: "mirroring مبتنی بر snapshot از کجا تصمیم می‌گیرد چه چیزی را کپی کند؟"
       en: "How does snapshot-based mirroring decide what to copy?"
     options:
-      - fa: "journal ایمیج را می‌خواند"
+      - fa: "journal image را می‌خواند"
         en: "It reads the image's journal"
-      - fa: "هر ساعت کل ایمیج را کپی می‌کند"
+      - fa: "هر ساعت کل image را کپی می‌کند"
         en: "It copies the whole image every hour"
-      - fa: "snapshotهای mirror روی ایمیج اصلی ساخته می‌شوند، مثلاً با `rbd mirror snapshot schedule`، و rbd-mirror تفاوت دو snapshot پشت‌سرهم را کپی می‌کند"
+      - fa: "snapshotهای mirror روی image اصلی ساخته می‌شوند، مثلاً با `rbd mirror snapshot schedule`، و rbd-mirror تفاوت دو snapshot پشت‌سرهم را کپی می‌کند"
         en: "Mirror snapshots are created on the primary, for example by `rbd mirror snapshot schedule`, and rbd-mirror copies the difference between two consecutive ones"
         correct: true
       - fa: "کلاینت یک نسخه از هر نوشتن را به مقصد می‌فرستد"
@@ -63,11 +63,11 @@ questions:
     options:
       - fa: "daemon از کار افتاده است؛ rbd-mirror را دوباره راه بیندازید"
         en: "The daemon has crashed; restart rbd-mirror"
-      - fa: "تکثیر تمام شده و ایمیج هم‌گام است"
+      - fa: "تکثیر تمام شده و image هم‌گام است"
         en: "Replication is finished and the image is in sync"
       - fa: "شبکه قطع است؛ منتظر بمانید"
         en: "The network is down; wait for it"
-      - fa: "ایمیج روی مقصد اصلی است، شاید روی هر دو طرف (split-brain)؛ طرف نادرست را demote و سپس resync کنید"
+      - fa: "image روی مقصد اصلی است، شاید روی هر دو طرف (split-brain)؛ طرف نادرست را demote و سپس resync کنید"
         en: "The image is primary on the destination, possibly on both sides (split-brain); demote the wrong side and resync it"
         correct: true
     why:
@@ -76,7 +76,7 @@ questions:
   - id: full-sync
     ref: sec-39-7
     q:
-      fa: "همگام‌سازی کامل تعداد زیادی ایمیج بیش از حد طول می‌کشد. فصل به کدام تنظیم اشاره می‌کند و احتیاطش چیست؟"
+      fa: "همگام‌سازی کامل تعداد زیادی image بیش از حد طول می‌کشد. فصل به کدام تنظیم اشاره می‌کند و احتیاطش چیست؟"
       en: "A full sync of many images is taking too long. Which setting does the chapter point to, and what is the caution?"
     options:
       - fa: "`rbd_cache`؛ ممکن است داده از دست برود"

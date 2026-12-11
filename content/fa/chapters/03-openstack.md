@@ -162,7 +162,7 @@ UUID secret باید روی **همه‌ی** computeها یکسان باشد، و
 
 ## تنظیمات glance-api {#sec-03-5-1}
 
-Glance imageها را به‌شکل image‌های RBD در pool `images` نگه می‌دارد و پس از آپلود، از هر image یک snapshot به نام `snap` می‌سازد تا Cinder و Nova بتوانند از آن clone بگیرند.
+Glance imageها را به‌شکل imageهای RBD در pool `images` نگه می‌دارد و پس از آپلود، از هر image یک snapshot به نام `snap` می‌سازد تا Cinder و Nova بتوانند از آن clone بگیرند.
 
 ```ini
 # /etc/glance/glance-api.conf
@@ -601,7 +601,7 @@ ceph auth get-or-create client.manila mon 'allow r' mgr 'allow rw'
 
 - **شبکه‌ی ذخیره‌سازی جداگانه برای computeها:** ترافیک librbd را از ترافیک tenant جدا کنید. پهنای باند هر compute باید با تعداد VMها و نیازشان متناسب باشد.
 - **librbd cache و readahead:** با `disk_cachemodes=network=writeback` cache فعال می‌شود. برای بارهای ترتیبی، readahead کلاینت (`rbd_readahead_*`) هم اثر دارد.
-- **QoS:** Cinder می‌تواند QoS front-end (اعمال در QEMU) تعریف کند: `openstack volume qos create --consumer front-end --property total_iops_sec=3000 iops3k`. این روش با هر backendی کار می‌کند و از librbd QoS برای ابر چندمستاجری قابل‌کنترل‌تر است.
+- **QoS:** Cinder می‌تواند QoS front-end (اعمال در QEMU) تعریف کند: `openstack volume qos create --consumer front-end --property total_iops_sec=3000 iops3k`. این روش با هر backendی کار می‌کند و از librbd QoS برای ابر چندمستأجری قابل‌کنترل‌تر است.
 - **توزیع pool روی device class:** volumeهای پایگاه داده روی NVMe، آرشیو روی HDD.
 
 ## عملیات {#sec-03-13-2}
@@ -653,7 +653,7 @@ ceph auth get-or-create client.manila mon 'allow r' mgr 'allow rw'
 ## تمرین عملی {#sec-03-15-3}
 
 1. چهار pool و سه کاربر این فصل را بسازید و با `ceph auth get` مجوزها را بررسی کنید. نشان دهید `client.cinder` نمی‌تواند در pool `images` بنویسد (`rbd --id cinder create images/test --size 1G`).
-2. با DevStack یا Kolla-Ansible یک OpenStack تک‌نودی بسازید و Glance، Cinder و Nova را به Ceph وصل کنید.
+2. با DevStack یا Kolla-Ansible یک OpenStack تک‌گره‌ای بسازید و Glance، Cinder و Nova را به Ceph وصل کنید.
 3. یک image را یک‌بار با قالب qcow2 و یک‌بار raw آپلود کنید و زمان ساخت volume بیست‌گیگابایتی از هر کدام را مقایسه کنید.
 4. یک volume type برای NVMe و یکی برای HDD بسازید و با `rbd ls` نشان دهید volumeها در pool درست ساخته می‌شوند.
 5. admin socket کلاینت QEMU را فعال کنید و با `perf dump` تأخیر خواندن و نوشتن یک VM را ببینید.

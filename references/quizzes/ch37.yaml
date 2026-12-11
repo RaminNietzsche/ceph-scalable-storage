@@ -4,17 +4,17 @@ questions:
   - id: header-order
     ref: sec-37-2-1
     q:
-      fa: "header یک ایمیج مقدار `order` = 22 دارد. این چه می‌گوید؟"
+      fa: "header یک image مقدار `order` = 22 دارد. این چه می‌گوید؟"
       en: "The header of an image has `order` = 22. What does that say?"
     options:
-      - fa: "ایمیج ۲۲ snapshot دارد"
+      - fa: "image ۲۲ snapshot دارد"
         en: "The image has 22 snapshots"
       - fa: "اندازه‌ی اشیا 2²² بایت، یعنی ۴ مگابایت است"
         en: "Objects are 2²² bytes, that is 4 MiB"
         correct: true
-      - fa: "ایمیج بیست‌ودومین ایمیج pool است"
+      - fa: "image بیست‌ودومین image pool است"
         en: "The image is the 22nd in its pool"
-      - fa: "ایمیج از قالب ۲۲ استفاده می‌کند"
+      - fa: "image از قالب ۲۲ استفاده می‌کند"
         en: "The image uses format 22"
     why:
       fa: "`order` لگاریتم دودویی اندازه‌ی شیء است. همه‌ی فراداده‌ی header در omap شیء `rbd_header.<id>` است و فقط از راه کلاس `rbd` تغییر می‌کند."
@@ -22,7 +22,7 @@ questions:
   - id: custom-striping
     ref: sec-37-3
     q:
-      fa: "چرا ممکن است برای یک ایمیج striping سفارشی بگذارید، مثلاً `stripe_unit` برابر 64 KiB و `stripe_count` برابر ۴؟"
+      fa: "چرا ممکن است برای یک image striping سفارشی بگذارید، مثلاً `stripe_unit` برابر 64 KiB و `stripe_count` برابر ۴؟"
       en: "Why would you give an image custom striping, such as `stripe_unit` 64 KiB and `stripe_count` 4?"
     options:
       - fa: "تا اشیا کوچک‌تر از ۴ مگابایت شوند"
@@ -32,15 +32,15 @@ questions:
       - fa: "تا نوشتن‌های کوچک ترتیبی به‌صورت چرخشی میان چند شیء پخش شوند و هم‌زمان به چند OSD برسند"
         en: "So that small sequential writes are spread round-robin over several objects and reach several OSDs at once"
         correct: true
-      - fa: "تا ایمیج در یک pool از نوع EC ذخیره شود"
+      - fa: "تا image در یک pool از نوع EC ذخیره شود"
         en: "To store the image in an EC pool"
     why:
-      fa: "به‌طور پیش‌فرض `stripe_unit` با اندازه‌ی شیء برابر و `stripe_count` برابر ۱ است، پس ایمیج فقط تکه‌های پشت‌سرهم ۴ مگابایتی است."
+      fa: "به‌طور پیش‌فرض `stripe_unit` با اندازه‌ی شیء برابر و `stripe_count` برابر ۱ است، پس image فقط تکه‌های پشت‌سرهم ۴ مگابایتی است."
       en: "By default `stripe_unit` equals the object size and `stripe_count` is 1, so the image is just consecutive 4 MiB pieces."
   - id: fastdiff-saving
     ref: sec-37-4-3
     q:
-      fa: "یک ایمیج ۱۰ گیگابایتی ۲۵۶۰ شیء دارد؛ پس از snap1 بیست‌وسه شیء تغییر کرده است. با fast-diff، `rbd export-diff --from-snap snap1` برای یافتنشان به چه نیاز دارد؟"
+      fa: "یک image ۱۰ گیگابایتی ۲۵۶۰ شیء دارد؛ پس از snap1 بیست‌وسه شیء تغییر کرده است. با fast-diff، `rbd export-diff --from-snap snap1` برای یافتنشان به چه نیاز دارد؟"
       en: "A 10 GiB image has 2560 objects; after snap1, 23 objects changed. With fast-diff, what does `rbd export-diff --from-snap snap1` need to find them?"
     options:
       - fa: "فقط دو object map کوچک، بدون پرس‌وجو برای هر شیء"
@@ -48,9 +48,9 @@ questions:
         correct: true
       - fa: "۲۵۶۰ فراخوانی `list_snaps`"
         en: "2560 `list_snaps` calls"
-      - fa: "یک خواندن کامل از ایمیج"
+      - fa: "یک خواندن کامل از image"
         en: "A full read of the image"
-      - fa: "journal ایمیج"
+      - fa: "journal image"
         en: "The image's journal"
     why:
       fa: "اشیایی که از from_snap به بعد EXISTS_CLEAN ماندند نوشتنی نداشته‌اند و کنار گذاشته می‌شوند. بدون fast-diff باید از تک‌تک اشیا پرسید."
@@ -63,9 +63,9 @@ questions:
     options:
       - fa: "exclusive-lock را غیرفعال کنید"
         en: "Disable exclusive-lock"
-      - fa: "ایمیج را flatten کنید"
+      - fa: "image را flatten کنید"
         en: "Flatten the image"
-      - fa: "ایمیج را از نسخه‌ی پشتیبان دوباره بسازید"
+      - fa: "image را از نسخه‌ی پشتیبان دوباره بسازید"
         en: "Recreate the image from a backup"
       - fa: "`rbd object-map rebuild` را اجرا کنید، روی snapshotها هم"
         en: "Run `rbd object-map rebuild`, on the snapshots too"
@@ -76,7 +76,7 @@ questions:
   - id: ec-datapool
     ref: sec-37-6
     q:
-      fa: "ساختن ایمیجی با `--data-pool` روی یک pool از نوع EC شکست می‌خورد. چه چیزی را باید بررسی کنید؟"
+      fa: "ساختن imageی با `--data-pool` روی یک pool از نوع EC شکست می‌خورد. چه چیزی را باید بررسی کنید؟"
       en: "Creating an image with `--data-pool` on an EC pool fails. What should you check?"
     options:
       - fa: "این‌که pool از نوع EC، object map دارد"
@@ -84,7 +84,7 @@ questions:
       - fa: "`allow_ec_overwrites` روی pool از نوع EC، و این‌که `rbd pool init` روی هر دو pool اجرا شده باشد"
         en: "`allow_ec_overwrites` on the EC pool, and that `rbd pool init` was run on both pools"
         correct: true
-      - fa: "این‌که نام ایمیج کوتاه‌تر از ۲۲ نویسه باشد"
+      - fa: "این‌که نام image کوتاه‌تر از ۲۲ نویسه باشد"
         en: "That the image name is shorter than 22 characters"
       - fa: "این‌که pool از نوع EC اندازه‌ی ۳ داشته باشد"
         en: "That the EC pool has size 3"

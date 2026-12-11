@@ -233,7 +233,7 @@ ceph osd dump | grep -E 'allow_crimson|crimson'          # پرچم‌های ن�
 
 # تمرین عملی {#sec-30-10}
 
-1. با vstart (`MDS=0 MON=1 OSD=1 ../src/vstart.sh -n --crimson --crimson-smp 2`) یک خوشه‌ی Crimson بسازید. `dump_metrics reactor_utilization` را پیش و پس از `rados bench` مقایسه کنید.
+1. با vstart (`MDS=0 MON=1 OSD=1 ../src/vstart.sh -n --crimson --crimson-smp 2`) یک کلاستر Crimson بسازید. `dump_metrics reactor_utilization` را پیش و پس از `rados bench` مقایسه کنید.
 2. CyanStore را با AlienStore+BlueStore با یک بار 4K تصادفی مقایسه کنید. تفاوت تأخیر، هزینه‌ی ذخیره‌ساز است و تأخیر CyanStore سربار خود OSD.
 3. با چهار PG در pool و دو reactor، با `dump_store_shards` نگاشت را ببینید و آن را با مثال این فصل مقایسه کنید.
 4. سه سگمنت فرضی با u و سن دلخواه بسازید و امتیاز greedy و cost-benefit و نتیجه‌ی autotune را دستی حساب کنید.

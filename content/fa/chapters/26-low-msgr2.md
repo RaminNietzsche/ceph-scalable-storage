@@ -185,7 +185,7 @@ pseudocode: ارسال یک frame در حالت secure (msgr2.1، خلاصه‌�
 چون epoll در حالت `EPOLLET` (edge-triggered) ثبت می‌شود، handler باید تا `EAGAIN` بخواند یا بنویسد. در غیر این صورت، داده‌ی باقی‌مانده هیچ رویداد جدیدی ایجاد نمی‌کند. ProtocolV2 برای همین وضعیت خواندن را در continuationها (`CONTINUATION(...)`) نگه می‌دارد و با بازگشت `nullptr` منتظر داده‌ی بیشتر می‌ماند.
 :::
 
-**چرا فقط سه thread؟** پردازش پروتکل (رمزنگاری یا crc، تجزیه‌ی frame و throttle) سبک است و کار اصلی در thread pool‌های OSD (`osd_op_num_threads_per_shard`) انجام می‌شود. سه worker معمولاً برای ده‌ها هزار اتصال کافی است، ولی با حالت secure روی OSDهای NVMe پرترافیک، این workerها ممکن است گلوگاه CPU شوند. در این صورت `top -H -p <pid>` threadهایی با نام `msgr-worker-N` را نشان می‌دهد که نزدیک ۱۰۰٪ هستند.
+**چرا فقط سه thread؟** پردازش پروتکل (رمزنگاری یا crc، تجزیه‌ی frame و throttle) سبک است و کار اصلی در thread poolهای OSD (`osd_op_num_threads_per_shard`) انجام می‌شود. سه worker معمولاً برای ده‌ها هزار اتصال کافی است، ولی با حالت secure روی OSDهای NVMe پرترافیک، این workerها ممکن است گلوگاه CPU شوند. در این صورت `top -H -p <pid>` threadهایی با نام `msgr-worker-N` را نشان می‌دهد که نزدیک ۱۰۰٪ هستند.
 
 ```bash {since=squid}
 top -H -p $(pidof -s ceph-osd)            # msgr-worker-0..2
@@ -325,7 +325,7 @@ discard_requeued_up_to(out_seq, seq):
 
 1. با `tcpdump` اولین ۲۶ بایت یک اتصال به پورت 3300 را بگیرید و banner و ویژگی‌ها را با جدول این فصل مقایسه کنید.
 2. یک کدگذار پایتونی برای KEEPALIVE2 بنویسید و crc preamble را با محاسبه‌ی این فصل (0x99F5D5D8) تطبیق دهید.
-3. روی یک خوشه‌ی آزمایشی `ms_client_mode=secure` و `ms_cluster_mode=secure` را تنظیم کنید و با `rados bench` و `top -H`، CPU مصرفی msgr-workerها را مقایسه کنید.
+3. روی یک کلاستر آزمایشی `ms_client_mode=secure` و `ms_cluster_mode=secure` را تنظیم کنید و با `rados bench` و `top -H`، CPU مصرفی msgr-workerها را مقایسه کنید.
 4. در حین `rados bench`، کارت شبکه‌ی یک OSD را برای ۵ ثانیه down کنید و در لاگ (`debug_ms=1`) پیام‌های SESSION_RECONNECT و RECONNECT_OK را پیدا کنید.
 
 # پرسش‌های مرور {#sec-26-14}

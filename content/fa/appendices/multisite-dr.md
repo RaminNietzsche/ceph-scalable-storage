@@ -19,7 +19,7 @@ radosgw-admin sync status
 
 :::
 
-این پیوست راهنمایی عملی برای اجرای Ceph در چند site و بازیابی هنگام از دست رفتن یک site است. فصل ۵ RGW multisite را راه‌اندازی می‌کند، فصل ۴۲ periodها و موتورهای sync را در کد توضیح می‌دهد، فصل ۱۸ به rbd-mirror و stretch mode می‌پردازد و فصل ۶ mirroring اسنپ‌شات CephFS را پوشش می‌دهد؛ این پیوست آن‌ها را در قالب برنامه‌ی یک اپراتور کنار هم می‌گذارد: کدام توپولوژی، چه RPO و RTO‌ای، چگونه تکثیر را پایش کنیم، و runbookهای گام‌به‌گام برای جابه‌جایی، failover و failback، و در پایان یک فهرست بررسی تمرین. امنیت gatewayها و کلیدهای کاربر سیستمی در [پیوست ی: امنیت RGW](#appK) آمده و دستورها در [پیوست ب: برگه‌ی تقلب دستورها](#appB) هم هستند.
+این پیوست راهنمایی عملی برای اجرای Ceph در چند site و بازیابی هنگام از دست رفتن یک site است. فصل ۵ RGW multisite را راه‌اندازی می‌کند، فصل ۴۲ periodها و موتورهای sync را در کد توضیح می‌دهد، فصل ۱۸ به rbd-mirror و stretch mode می‌پردازد و فصل ۶ mirroring snapshot CephFS را پوشش می‌دهد؛ این پیوست آن‌ها را در قالب برنامه‌ی یک اپراتور کنار هم می‌گذارد: کدام توپولوژی، چه RPO و RTO‌ای، چگونه تکثیر را پایش کنیم، و runbookهای گام‌به‌گام برای جابه‌جایی، failover و failback، و در پایان یک فهرست بررسی تمرین. امنیت gatewayها و کلیدهای کاربر سیستمی در [پیوست ی: امنیت RGW](#appK) آمده و دستورها در [پیوست ب: برگه‌ی تقلب دستورها](#appB) هم هستند.
 
 ![روند multisite برای جابه‌جایی برنامه‌ریزی‌شده و failover برنامه‌ریزی‌نشده: توقف نوشتن و صبر تا caught up، یا تأیید خرابی و توقف RGWهای قدیمی؛ ارتقای zone ثانویه و commit کردن period روی آن؛ تغییر DNS یا GSLB و endpointها؛ هنگام بازگشت site قدیمی، pull کردن realm و period پیش از هر نوشتن، جبران عقب‌ماندگی با sync status یا data sync init و تصمیم درباره‌ی بازگرداندن master؛ و در پایان ثبت زمان‌ها و RPO و RTO واقعی](figures/app/f04_multisite_failover.png){#fig-app-multisite-failover}
 
@@ -219,7 +219,7 @@ rbd mirror image resync vmpool/db01
 
 # mirroring در CephFS
 
-mirroring اسنپ‌شات CephFS (فصل ۶، [mirroring اسنپ‌شات میان کلاسترها](#sec-06-8-1)) snapshotهای دایرکتوری‌های انتخابی را با daemon به نام cephfs-mirror به کلاستری دیگر کپی می‌کند. برای هر peer یک‌طرفه است و برای نسخه‌های DR ساخته شده، نه برای یک فایل‌سیستم active-active:
+mirroring snapshot CephFS (فصل ۶، [mirroring snapshot میان کلاسترها](#sec-06-8-1)) snapshotهای دایرکتوری‌های انتخابی را با daemon به نام cephfs-mirror به کلاستری دیگر کپی می‌کند. برای هر peer یک‌طرفه است و برای نسخه‌های DR ساخته شده، نه برای یک فایل‌سیستم active-active:
 
 ```bash
 ceph mgr module enable mirroring
@@ -286,6 +286,6 @@ stretch mode (فصل ۱۸، [stretch mode: یک کلاستر در دو site](#se
 - sync policy در multisite: https://docs.ceph.com/en/latest/radosgw/multisite-sync-policy/
 - archive zone: https://docs.ceph.com/en/latest/radosgw/archive-sync-module/
 - mirroring در RBD: https://docs.ceph.com/en/latest/rbd/rbd-mirroring/
-- mirroring اسنپ‌شات CephFS: https://docs.ceph.com/en/latest/cephfs/cephfs-mirroring/
+- mirroring snapshot CephFS: https://docs.ceph.com/en/latest/cephfs/cephfs-mirroring/
 - stretch mode: https://docs.ceph.com/en/latest/rados/operations/stretch-mode/
 - شمارنده‌های sync (`src/rgw/driver/rados/rgw_sync_counters.cc`): https://github.com/ceph/ceph/blob/main/src/rgw/driver/rados/rgw_sync_counters.cc

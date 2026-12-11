@@ -173,7 +173,7 @@ splay_offset  = entry_tid % splay_width
 object_number = splay_offset + active_set * splay_width
 ```
 
-با پیش‌فرض‌ها (`rbd_journal_order=24` یعنی 16MiB و `rbd_journal_splay_width=4`)، entry با tid=10 در set فعال 3 به شیء شماره‌ی 2+3×4=14 می‌رود. پخش کردن entryها در چهار شیء، append‌ها را بین چهار PG (و معمولاً چهار OSD primary) پخش می‌کند تا یک شیء داغ گلوگاه نشود. هر set حداکثر 4×16MiB=64MiB داده دارد.
+با پیش‌فرض‌ها (`rbd_journal_order=24` یعنی 16MiB و `rbd_journal_splay_width=4`)، entry با tid=10 در set فعال 3 به شیء شماره‌ی 2+3×4=14 می‌رود. پخش کردن entryها در چهار شیء، appendها را بین چهار PG (و معمولاً چهار OSD primary) پخش می‌کند تا یک شیء داغ گلوگاه نشود. هر set حداکثر 4×16MiB=64MiB داده دارد.
 
 ### بایت‌های یک entry
 

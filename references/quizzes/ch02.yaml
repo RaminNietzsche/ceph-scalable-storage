@@ -89,5 +89,5 @@ questions:
         en: "It copies every object the clone still reads from its parent into the clone, so it no longer depends on the parent"
         correct: true
     why:
-      fa: "clone تا وقتی والد هست به آن وابسته است. برای حذف golden image یا بردن clone به pool دیگر باید آن را flatten کرد. زنجیره‌ی clone‌های عمیق هم خواندن را کند می‌کند و flatten آن را کوتاه می‌کند."
+      fa: "clone تا وقتی والد هست به آن وابسته است. برای حذف golden image یا بردن clone به pool دیگر باید آن را flatten کرد. زنجیره‌ی cloneهای عمیق هم خواندن را کند می‌کند و flatten آن را کوتاه می‌کند."
       en: "A clone depends on its parent for as long as the parent exists. To delete the golden image or move the clone to another pool you flatten it. Deep clone chains also slow reads, and flattening shortens them."

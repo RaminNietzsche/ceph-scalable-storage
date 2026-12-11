@@ -200,7 +200,7 @@ backend rgw_write
 **backend خواندن را بدون پذیرفتن خواندن کهنه به zone دیگری نفرستید.** در multisite داده میان zoneها ناهم‌گام جابه‌جا می‌شود: `radosgw-admin sync status` روی zone ثانویه shardهایی را که «behind» هستند و «oldest incremental change not applied» را نشان می‌دهد (فصل ۵ و مستندات multisite). کلاینتی که از راه zone اصلی می‌نویسد و بلافاصله از راه zone ثانویه می‌خواند، ممکن است `404 NoSuchKey` یا نسخه‌ی قبلی شیء را بگیرد. برای کلاینت‌هایی که خواندن پس از نوشتن لازم دارند یک مسیر در همان zone نگه دارید، و zone دیگر را فقط جایی برای خواندن به کار ببرید که برنامه تأخیر را تحمل می‌کند. zone ثانویه‌ای که با `--read-only` ساخته شده باشد نوشتن را رد می‌کند؛ پس یک PUT که اشتباه هدایت شده باشد به‌جای نوشته شدن در آنجا شکست می‌خورد.
 :::
 
-# کاربران، کلیدها و مستاجرها {#sec-04-4}
+# کاربران، کلیدها و مستأجرها {#sec-04-4}
 
 ## ساختن کاربر radosgw {#sec-04-4-1}
 
@@ -253,7 +253,7 @@ radosgw-admin key create --subuser=alice:swift --key-type=swift --gen-secret
 
 ## tenant و account {#sec-04-4-4}
 
-![دو سازوکار چندمستاجری: tenant برای جداسازی فضای نام bucketها و account (از Squid) برای مدیریت سلف‌سرویس کاربران و سیاست‌ها به سبک IAM](figures/ch04/f03_tenancy.png){#fig-04-f03_tenancy}
+![دو سازوکار چندمستأجری: tenant برای جداسازی فضای نام bucketها و account (از Squid) برای مدیریت سلف‌سرویس کاربران و سیاست‌ها به سبک IAM](figures/ch04/f03_tenancy.png){#fig-04-f03_tenancy}
 
 در RGW نام bucketها به‌طور پیش‌فرض در کل کلاستر یکتاست. **tenant** یک فضای نام جداگانه می‌سازد تا دو مشتری بتوانند bucket هم‌نام داشته باشند:
 
@@ -273,7 +273,7 @@ radosgw-admin quota enable --quota-scope=account --account-id=<account-id>
 ```
 
 ::: {.note}
-یادداشت‌های انتشار Tentacle اعلام می‌کنند که قابلیت‌های IAM مبتنی بر tenant (مانند CreateRole و PutUserPolicy در سطح tenant و STS Lite) به نفع account منسوخ شده‌اند و زودتر از نسخه‌ی V حذف نخواهند شد. خود tenant برای جداسازی فضای نام باقی می‌ماند. برای طراحی تازه‌ی چندمستاجری، از account شروع کنید.
+یادداشت‌های انتشار Tentacle اعلام می‌کنند که قابلیت‌های IAM مبتنی بر tenant (مانند CreateRole و PutUserPolicy در سطح tenant و STS Lite) به نفع account منسوخ شده‌اند و زودتر از نسخه‌ی V حذف نخواهند شد. خود tenant برای جداسازی فضای نام باقی می‌ماند. برای طراحی تازه‌ی چندمستأجری، از account شروع کنید.
 :::
 
 # دسترسی با API سازگار با S3 {#sec-04-5}
@@ -811,7 +811,7 @@ curl -s --aws-sigv4 "$SIG" --user "$AUTH" -X PUT --data-binary @quota.json \
 
 - RGW سرور HTTP بدون حالت است که S3 و Swift را روی RADOS پیاده می‌کند؛ با cephadm و سرویس ingress به‌سادگی مقیاس افقی می‌گیرد.
 - هر شیء S3 یک head object، تعدادی tail و یک ورودی در index bucket دارد؛ index باید روی SSD و تکثیری باشد.
-- کاربر، subuser، tenant و account سطوح مختلف هویت و چندمستاجری‌اند؛ برای طراحی تازه account را در نظر بگیرید.
+- کاربر، subuser، tenant و account سطوح مختلف هویت و چندمستأجری‌اند؛ برای طراحی تازه account را در نظر بگیرید.
 - virtual-host نیازمند DNS wildcard، `rgw_dns_name` و گواهی wildcard است.
 - Keystone و S3A اتصال RGW به OpenStack و اکوسیستم داده را ممکن می‌کنند.
 - versioning، object lock، lifecycle، storage class، سیاست‌ها، SSE و اعلان رویداد RGW را به یک سرویس S3 کامل تبدیل کرده‌اند.

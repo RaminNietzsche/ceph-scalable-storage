@@ -87,7 +87,7 @@ vagrant destroy -f          # پاک کردن کامل آزمایشگاه
 ```
 
 ::: {.tip}
-اگر Umbrella را آزمایش می‌کنید، دقت کنید image‌های آن به CPU با سطح **x86-64-v3** نیاز دارند. در libvirt، مدل CPU را `host-passthrough` بگذارید؛ مدل‌های CPU عمومی و قدیمی ممکن است این سطح را اعلام نکنند و کانتینرها اجرا نشوند. Umbrella همچنین مبتنی بر el10 است و cephadm به پایتون ۳.۹ یا جدیدتر روی میزبان نیاز دارد. از Tentacle 20.2.5، فرمان `cephadm gather-facts | jq -r .cpu_isa_level` روی هر میزبان سطحی را که cephadm تشخیص داده (مثلاً `x86-64-v2`) چاپ می‌کند؛ همان مقداری که `ceph orch upgrade check` پیش از ارتقا مقایسه می‌کند.
+اگر Umbrella را آزمایش می‌کنید، دقت کنید imageهای آن به CPU با سطح **x86-64-v3** نیاز دارند. در libvirt، مدل CPU را `host-passthrough` بگذارید؛ مدل‌های CPU عمومی و قدیمی ممکن است این سطح را اعلام نکنند و کانتینرها اجرا نشوند. Umbrella همچنین مبتنی بر el10 است و cephadm به پایتون ۳.۹ یا جدیدتر روی میزبان نیاز دارد. از Tentacle 20.2.5، فرمان `cephadm gather-facts | jq -r .cpu_isa_level` روی هر میزبان سطحی را که cephadm تشخیص داده (مثلاً `x86-64-v2`) چاپ می‌کند؛ همان مقداری که `ceph orch upgrade check` پیش از ارتقا مقایسه می‌کند.
 :::
 
 ## کلاستر تک‌گره {#sec-11-2-4}
@@ -311,7 +311,7 @@ cephadm adopt --style legacy --name mon.ceph-node1
 
 ## محیط ایزوله (بدون اینترنت) {#sec-11-6-2}
 
-بسیاری از کلاسترهای ذخیره‌سازی به اینترنت دسترسی ندارند. cephadm برای این حالت از یک **registry محلی** پشتیبانی می‌کند: همه‌ی image‌ها (Ceph، Prometheus، Grafana، Alertmanager، node-exporter و ...) را در registry داخلی قرار می‌دهید و cephadm را به آن ارجاع می‌دهید.
+بسیاری از کلاسترهای ذخیره‌سازی به اینترنت دسترسی ندارند. cephadm برای این حالت از یک **registry محلی** پشتیبانی می‌کند: همه‌ی imageها (Ceph، Prometheus، Grafana، Alertmanager، node-exporter و ...) را در registry داخلی قرار می‌دهید و cephadm را به آن ارجاع می‌دهید.
 
 ```bash
 # روی ماشینی با دسترسی اینترنت: image را بکشید و به registry داخلی بفرستید
@@ -327,7 +327,7 @@ ceph config set mgr mgr/cephadm/container_image_grafana registry.internal:5000/c
 ```
 
 ::: {.warn}
-فایل `registry.json` نام کاربری و رمز registry را دارد؛ مجوز آن را `600` بگذارید و پس از bootstrap حذفش کنید (cephadm اعتبارنامه را درون کلاستر نگه می‌دارد). برچسب دقیق image‌های پایش را از مستندات نسخه‌ی خودتان یا از خروجی `ceph config get mgr mgr/cephadm/container_image_prometheus` روی یک کلاستر آزمایشی هم‌نسخه بردارید، نه از حدس.
+فایل `registry.json` نام کاربری و رمز registry را دارد؛ مجوز آن را `600` بگذارید و پس از bootstrap حذفش کنید (cephadm اعتبارنامه را درون کلاستر نگه می‌دارد). برچسب دقیق imageهای پایش را از مستندات نسخه‌ی خودتان یا از خروجی `ceph config get mgr mgr/cephadm/container_image_prometheus` روی یک کلاستر آزمایشی هم‌نسخه بردارید، نه از حدس.
 :::
 
 ## پس از bootstrap {#sec-11-6-3}
@@ -345,7 +345,7 @@ ceph orch ls --export > /srv/ceph-gitops/specs/cluster.yaml
 نخستین خروجی `ceph orch ls --export` را بلافاصله در Git ثبت کنید. این «خط مبنا» است و همه‌ی تغییرات بعدی باید از آن طریق بازبینی شوند.
 :::
 
-# از درون کد: حلقه‌ی serve در cephadm و spec اوسدی {#sec-11-7}
+# از درون کد: حلقه‌ی serve در cephadm و spec OSD {#sec-11-7}
 
 ## orchestrator اعلانی {#sec-11-7-1}
 
@@ -365,9 +365,9 @@ cephadm یک ماژول mgr است (`src/pybind/mgr/cephadm/`). قلب آن کل
 به همین دلیل یک دیسک تازه نصب‌شده ممکن است تا ۳۰ دقیقه در `ceph orch device ls` دیده نشود. برای تازه‌سازی فوری از `ceph orch device ls --refresh` استفاده کنید.
 :::
 
-## spec اوسدی و DriveSelection {#sec-11-7-2}
+## spec OSD و DriveSelection {#sec-11-7-2}
 
-spec اوسدی کلاس `DriveGroupSpec` در `src/python-common/ceph/deployment/drive_group.py` است که از `ServiceSpec` ارث می‌برد. فیلترهای دستگاه (`DeviceSelection`: rotational، size، model، vendor، paths، limit، all) برای سه نقش data، db و wal تعریف می‌شوند و `DriveSelection` در `drive_selection/selector.py` آن‌ها را روی inventory هر میزبان اعمال می‌کند. ویژگی‌هایی مانند `encrypted`، `tpm2`، `osds_per_device`، `block_wal_size` و `osd_id_claims` در `_supported_features` همین کلاس فهرست شده‌اند.
+spec OSD کلاس `DriveGroupSpec` در `src/python-common/ceph/deployment/drive_group.py` است که از `ServiceSpec` ارث می‌برد. فیلترهای دستگاه (`DeviceSelection`: rotational، size، model، vendor، paths، limit، all) برای سه نقش data، db و wal تعریف می‌شوند و `DriveSelection` در `drive_selection/selector.py` آن‌ها را روی inventory هر میزبان اعمال می‌کند. ویژگی‌هایی مانند `encrypted`، `tpm2`، `osds_per_device`، `block_wal_size` و `osd_id_claims` در `_supported_features` همین کلاس فهرست شده‌اند.
 
 ```yaml
 # osd-hybrid.yaml — مثال این کتاب: HDD برای داده، NVMe مشترک برای DB
@@ -397,7 +397,7 @@ pseudocode: اعمال spec اوسدی (خلاصه‌ی این کتاب از ser
 ```
 
 ::: {.warn}
-spec اوسدی «پایدار» است: پس از apply، هر دیسک خالی منطبق با فیلتر که بعداً به میزبان اضافه شود، **خودکار** OSD می‌شود. اگر این را نمی‌خواهید، `unmanaged: true` بگذارید. همیشه ابتدا `--dry-run` اجرا کنید.
+spec OSD «پایدار» است: پس از apply، هر دیسک خالی منطبق با فیلتر که بعداً به میزبان اضافه شود، **خودکار** OSD می‌شود. اگر این را نمی‌خواهید، `unmanaged: true` بگذارید. همیشه ابتدا `--dry-run` اجرا کنید.
 :::
 
 ::: {.debug}
@@ -631,7 +631,7 @@ drift همیشه بد نیست: تعویض دیسک یا autotune حافظه م�
 - **ceph-deploy**: مخزن در GitHub آرشیو شده است.
 - **ceph-ansible**: طبق README خود پروژه فعلاً نگهداری می‌شود، اما مهاجرت به cephadm توصیه شده است؛ playbook `cephadm-adopt.yml` برای همین کار وجود دارد.
 - **cephadm-ansible**: playbookهای کمکی برای آماده‌سازی میزبان‌ها.
-- **Umbrella**: image‌های el10، نیاز به CPU x86-64-v3 و پایتون ۳.۹ یا جدیدتر برای cephadm.
+- **Umbrella**: imageهای el10، نیاز به CPU x86-64-v3 و پایتون ۳.۹ یا جدیدتر برای cephadm.
 - **Rook**: نسخه‌ی v1.21.2 در زمان نگارش؛ مثال رسمی CephCluster از image Tentacle استفاده می‌کند.
 
 # تمرین عملی {#sec-11-12}

@@ -34,7 +34,7 @@ lang: fa
 | `CEPHADM_*` (مثلاً HOST_CHECK_FAILED) | `ceph orch host ls`، `ceph cephadm check-host <host>` | SSH، زمان، پکیج‌ها و podman/docker روی میزبان | ۱۱ |
 | `OSDMAP_FLAGS` / `OSD_FLAGS` | `ceph health detail`، `ceph osd dump \| grep flags` | برداشتن پرچم‌هایی که از کار نگهداری مانده‌اند: `ceph osd unset <flag>`، یا برای OSD، میزبان یا کلاس `ceph osd unset-group <flags> <who>` | ۷، ۱۹ |
 | `POOL_APP_NOT_ENABLED` | `ceph osd pool ls detail` | برچسب زدن pool: برای RBD `rbd pool init <pool>`، یا `ceph osd pool application enable <pool> <app>` | ۲، ۸ |
-| `PG_NOT_SCRUBBED` / `PG_NOT_DEEP_SCRUBBED` | `ceph health detail`، `ceph osd dump \| grep flags`، `ceph config get osd osd_deep_scrub_interval` | فقط PGهای clean اسکراب می‌شوند: ابتدا PGهای degraded یا misplaced و پرچم‌های `noscrub`/`nodeep_scrub` را رفع کنید؛ سپس `ceph pg deep-scrub <pgid>` | ۱۹، ۳۲ |
+| `PG_NOT_SCRUBBED` / `PG_NOT_DEEP_SCRUBBED` | `ceph health detail`، `ceph osd dump \| grep flags`، `ceph config get osd osd_deep_scrub_interval` | فقط PGهای clean scrub می‌شوند: ابتدا PGهای degraded یا misplaced و پرچم‌های `noscrub`/`nodeep_scrub` را رفع کنید؛ سپس `ceph pg deep-scrub <pgid>` | ۱۹، ۳۲ |
 | `POOL_TOO_FEW_PGS` / `POOL_TOO_MANY_PGS` | `ceph osd pool autoscale-status` | فقط در حالت `warn` ظاهر می‌شود: `ceph osd pool set <pool> pg_autoscale_mode on`، یا تنظیم دستی `pg_num` | ۱۹ |
 | `POOL_NEAR_FULL` / `POOL_FULL` | `ceph df detail`، `ceph osd pool get-quota <pool>` | افزایش یا حذف سهمیه (`ceph osd pool set-quota <pool> max_bytes <bytes>`؛ مقدار ۰ آن را حذف می‌کند)، یا افزودن ظرفیت | ۷، ۱۹ |
 | `PG_BACKFILL_FULL` / `PG_RECOVERY_FULL` | `ceph pg ls backfill_toofull`، `ceph osd df tree` | OSDهای پر جلوی recovery را گرفته‌اند: مانند `OSD_BACKFILLFULL` / `OSD_FULL` در بالا رفتار کنید | ۱۹ |

@@ -48,7 +48,7 @@ rbd map rbd/img1 -o ms_mode=prefer-crc,queue_depth=256,alloc_size=65536
 | `striper.c` | نگاشت بازه‌ی فایل یا تصویر به اشیا | `Striper` |
 
 ::: {.note}
-`net/ceph/crush/mapper.c` و `hash.c` در هسته در اصل همان فایل‌های `src/crush/` در Ceph هستند. شرط‌های `#ifdef __KERNEL__` در ابتدای `hash.c` در Ceph (فصل ۲۸) برای همین اشتراک‌اند. نتیجه این است که کلاینت هسته دقیقاً همان PG→OSD را محاسبه می‌کند که librados. ولی پشتیبانی از tunableها و قابلیت‌های جدید CRUSH به نسخه‌ی هسته بستگی دارد. اگر خوشه قابلیتی را لازم کند که هسته نمی‌شناسد، mount یا map با خطای feature mismatch شکست می‌خورد و در `dmesg` پیام `missing required protocol features` دیده می‌شود.
+`net/ceph/crush/mapper.c` و `hash.c` در هسته در اصل همان فایل‌های `src/crush/` در Ceph هستند. شرط‌های `#ifdef __KERNEL__` در ابتدای `hash.c` در Ceph (فصل ۲۸) برای همین اشتراک‌اند. نتیجه این است که کلاینت هسته دقیقاً همان PG→OSD را محاسبه می‌کند که librados. ولی پشتیبانی از tunableها و قابلیت‌های جدید CRUSH به نسخه‌ی هسته بستگی دارد. اگر کلاستر قابلیتی را لازم کند که هسته نمی‌شناسد، mount یا map با خطای feature mismatch شکست می‌خورد و در `dmesg` پیام `missing required protocol features` دیده می‌شود.
 :::
 
 ## osd_client: مسیر یک درخواست {#sec-29-2-1}
@@ -60,7 +60,7 @@ rbd map rbd/img1 -o ms_mode=prefer-crc,queue_depth=256,alloc_size=65536
 5. **linger:** watchهای RBD (برای header و exclusive lock) به‌صورت `ceph_osd_linger_request` نگه داشته و پس از هر تغییر نقشه یا بازاتصال دوباره ثبت می‌شوند.
 
 ::: {.warn}
-رفتار پیش‌فرض کلاینت هسته در برابر pool پر یا خوشه‌ی متوقف، **انتظار نامحدود** است، نه خطا. برنامه‌ای که روی `/dev/rbd0` یا CephFS هسته‌ای می‌نویسد، در وضعیت D (uninterruptible) گیر می‌کند. گزینه‌ی `osd_request_timeout` (در `rbd map -o` یا mount) این را محدود می‌کند، ولی پیامد آن خطای I/O برای فایل‌سیستم بالایی است. پیش از تنظیم آن، اثرش را بسنجید.
+رفتار پیش‌فرض کلاینت هسته در برابر pool پر یا کلاستر متوقف، **انتظار نامحدود** است، نه خطا. برنامه‌ای که روی `/dev/rbd0` یا CephFS هسته‌ای می‌نویسد، در وضعیت D (uninterruptible) گیر می‌کند. گزینه‌ی `osd_request_timeout` (در `rbd map -o` یا mount) این را محدود می‌کند، ولی پیامد آن خطای I/O برای فایل‌سیستم بالایی است. پیش از تنظیم آن، اثرش را بسنجید.
 :::
 
 # krbd: از blk-mq تا شیء {#sec-29-3}
@@ -371,7 +371,7 @@ revoking = implemented & ~issued                # در __ceph_check_caps و hand
 1. یک تصویر را با `rbd map` وصل و با `fio --direct=1 --rw=randwrite --bs=4k --iodepth=64` تست کنید. هم‌زمان `cat /sys/kernel/debug/ceph/*/osdc` را چند بار بخوانید و تعداد درخواست‌های در جریان را با iodepth مقایسه کنید.
 2. همان تست را با `rbd-nbd` و librbd اجرا و تأخیر را مقایسه کنید.
 3. یک فایل CephFS را از دو کلاینت هسته‌ای باز کنید (یکی نویسنده و دیگری خواننده) و تغییر caps را در `/sys/kernel/debug/ceph/*/caps` ببینید.
-4. روی یک خوشه‌ی آزمایشی، `ceph osd pause` را اجرا کنید، رفتار کلاینت هسته را با و بدون `osd_request_timeout=30` مقایسه کنید و سپس `ceph osd unpause` کنید.
+4. روی یک کلاستر آزمایشی، `ceph osd pause` را اجرا کنید، رفتار کلاینت هسته را با و بدون `osd_request_timeout=30` مقایسه کنید و سپس `ceph osd unpause` کنید.
 
 # پرسش‌های مرور {#sec-29-11}
 

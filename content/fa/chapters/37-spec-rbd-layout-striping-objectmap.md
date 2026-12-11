@@ -103,7 +103,7 @@ object map در شیء `rbd_object_map.<id>` برای head و `rbd_object_map.<i
 | `rbd_group_directory` و `rbd_group_header.<id>` | omap | گروه‌های consistency |
 | `rbd_task` | omap | صف کارهای پس‌زمینه‌ی mgr (‏`rbd task add flatten` و مانند آن) |
 
-**namespace** در RBD همان namespace در RADOS است (فصل ۳۴). همه‌ی اشیای فهرست‌شده در بالا جداگانه در هر namespace ساخته می‌شوند. با cap ‏`profile rbd pool=P namespace=N` می‌توان یک کلاینت را به یک namespace محدود کرد، بی‌آنکه برای هر مستاجر pool جدا ساخت.
+**namespace** در RBD همان namespace در RADOS است (فصل ۳۴). همه‌ی اشیای فهرست‌شده در بالا جداگانه در هر namespace ساخته می‌شوند. با cap ‏`profile rbd pool=P namespace=N` می‌توان یک کلاینت را به یک namespace محدود کرد، بی‌آنکه برای هر مستأجر pool جدا ساخت.
 
 ```bash
 # مثال: خواندن مستقیم header (فقط برای بررسی؛ هرگز با rados تغییرش ندهید)

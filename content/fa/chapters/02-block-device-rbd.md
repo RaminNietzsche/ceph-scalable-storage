@@ -35,7 +35,7 @@ RBD (RADOS Block Device) پرکاربردترین رابط Ceph است. بیشت
 
 ## پیش‌نیاز {#sec-02-1-2}
 
-کلاستر آزمایشی فصل ۱ با یک pool به نام `rbd` و ماشین `client-node1`. برای بخش mirroring به یک کلاستر دوم نیاز دارید؛ ساده‌ترین راه، bootstrap یک کلاستر تک‌نودی دیگر با cephadm است (با `--single-host-defaults`).
+کلاستر آزمایشی فصل ۱ با یک pool به نام `rbd` و ماشین `client-node1`. برای بخش mirroring به یک کلاستر دوم نیاز دارید؛ ساده‌ترین راه، bootstrap یک کلاستر تک‌گره‌ای دیگر با cephadm است (با `--single-host-defaults`).
 
 # RBD از درون {#sec-02-2}
 
@@ -104,7 +104,7 @@ ceph auth get client.rbd-lab
 ```
 
 ::: {.tip}
-برای کلاینتی که فقط باید بخواند (مثلاً سرور پشتیبان‌گیری که از snapshotها export می‌گیرد) از `profile rbd-read-only` استفاده کنید. برای جداسازی مستاجرها در یک pool هم می‌توانید از **namespace** استفاده کنید: `rbd namespace create rbd/tenant-a` و سپس `osd 'profile rbd pool=rbd namespace=tenant-a'`.
+برای کلاینتی که فقط باید بخواند (مثلاً سرور پشتیبان‌گیری که از snapshotها export می‌گیرد) از `profile rbd-read-only` استفاده کنید. برای جداسازی مستأجرها در یک pool هم می‌توانید از **namespace** استفاده کنید: `rbd namespace create rbd/tenant-a` و سپس `osd 'profile rbd pool=rbd namespace=tenant-a'`.
 :::
 
 ## انتقال پیکربندی به کلاینت {#sec-02-3-2}
@@ -713,8 +713,8 @@ ceph auth get-key client.cloudstack          # مقدار فیلد RADOS Secret
 
 1. یک کاربر با `profile rbd` محدود به namespace بسازید و نشان دهید نمی‌تواند imageهای namespace دیگر را ببیند.
 2. یک image بسازید، map و فرمت کنید، ۱ گیگابایت داده بنویسید و `rbd du` را ببینید. سپس فایل‌ها را حذف کنید، `fstrim` بزنید و دوباره `rbd du` را مقایسه کنید.
-3. یک image طلایی با snapshot بسازید، ده clone از آن ایجاد کنید و زمان ساخت را اندازه بگیرید. یکی از clone‌ها را flatten کنید و فضای مصرفی را مقایسه کنید.
-4. دو کلاستر تک‌نودی بسازید و mirroring حالت snapshot با زمان‌بندی ۵ دقیقه‌ای برقرار کنید. یک switchover کامل و یک failover اجباری با failback انجام دهید و همه‌ی گام‌ها را به شکل runbook بنویسید.
+3. یک image طلایی با snapshot بسازید، ده clone از آن ایجاد کنید و زمان ساخت را اندازه بگیرید. یکی از cloneها را flatten کنید و فضای مصرفی را مقایسه کنید.
+4. دو کلاستر تک‌گره‌ای بسازید و mirroring حالت snapshot با زمان‌بندی ۵ دقیقه‌ای برقرار کنید. یک switchover کامل و یک failover اجباری با failback انجام دهید و همه‌ی گام‌ها را به شکل runbook بنویسید.
 5. با `rbd bench --io-type write --io-size 4K --io-threads 16 rbd/disk01` و سپس با `--io-size 4M` کارایی را بسنجید و تفاوت IOPS و توان را توضیح دهید.
 
 ## پرسش‌های مرور {#sec-02-11-4}

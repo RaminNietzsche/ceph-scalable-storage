@@ -230,7 +230,7 @@ ceph-bluestore-tool bluefs-export --path ... --out-dir /tmp/bluefs   # فایل�
 
 ## shared blob و clone {#sec-24-6-4}
 
-وقتی `rbd snap` یا `clone_range` یک blob را بین دو onode مشترک می‌کند، پرچم `FLAG_SHARED` روی blob گذاشته می‌شود و یک `sbid` می‌گیرد. شمارش ارجاع extentهای فیزیکی آن (`bluestore_extent_ref_map_t`: offset → {length، refs}) در کلید `X` + sbid ذخیره می‌شود. حذف یکی از clone‌ها فقط refs را کم می‌کند. فضای فیزیکی وقتی آزاد می‌شود که refs به صفر برسد.
+وقتی `rbd snap` یا `clone_range` یک blob را بین دو onode مشترک می‌کند، پرچم `FLAG_SHARED` روی blob گذاشته می‌شود و یک `sbid` می‌گیرد. شمارش ارجاع extentهای فیزیکی آن (`bluestore_extent_ref_map_t`: offset → {length، refs}) در کلید `X` + sbid ذخیره می‌شود. حذف یکی از cloneها فقط refs را کم می‌کند. فضای فیزیکی وقتی آزاد می‌شود که refs به صفر برسد.
 
 # deferred write روی دیسک {#sec-24-7}
 
@@ -462,7 +462,7 @@ end = 60 + 6 + len ؛ crc = u32le(b[end:end+4])
 
 # تکمیلی و به‌روز {#sec-24-12}
 
-- **کپی‌های label** (`bdev_label_positions`) در کد Squid، Tentacle و main وجود دارند. **حالت envelope در BlueFS** فقط در Tentacle و main هست و در Squid نیست. اگر خوشه‌ی مختلط دارید، روی OSDهای قدیمی‌تر روی این ویژگی‌ها حساب نکنید.
+- **کپی‌های label** (`bdev_label_positions`) در کد Squid، Tentacle و main وجود دارند. **حالت envelope در BlueFS** فقط در Tentacle و main هست و در Squid نیست. اگر کلاستر مختلط دارید، روی OSDهای قدیمی‌تر روی این ویژگی‌ها حساب نکنید.
 - `hybrid_btree2` و `bluestore_allocator_lookup_policy` در Squid و بالاتر وجود دارند.
 - شاخه‌ی main همچنین ساختارهای مربوط به نوشتن جدید BlueStore (مثل `segment_size` در onode و FragMetric در `bluestore_common.h`) را دارد که بخشی از کارهای در جریان روی کاهش تکه‌تکه شدن و EC جدید است. جزئیات آن را پیش از انتشار نهایی در یادداشت‌های نسخه دنبال کنید.
 

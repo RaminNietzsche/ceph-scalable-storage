@@ -65,7 +65,7 @@ initiate_scrub (هر tick مربوط به OSD):
 
 ## رزرو منابع {#sec-32-2-2}
 
-پیش از شروع، `PgScrubber` یک خانه از `osd_max_scrubs` (پیش‌فرض 3) روی OSD خودش (`inc_scrubs_local`) و سپس روی هر replica رزرو می‌کند (حالت ReservingReplicas). اگر یک replica رد کند، کل رزرو آزاد و PG با تأخیر `osd_scrub_retry_delay` (30 ثانیه) دوباره صف می‌شود. از Squid به بعد، replicaها درخواست‌های رزرو را صف می‌کنند و فوراً رد نمی‌کنند. `osd_scrub_disable_reservation_queuing=true` رفتار پیش از Squid (پاسخ فوری پذیرش یا رد) را برمی‌گرداند. طبق توضیح گزینه، این گزینه فقط برای خوشه‌های با نسخه‌های مختلف و اشکال‌زدایی است و در نسخه‌ی بعد حذف می‌شود.
+پیش از شروع، `PgScrubber` یک خانه از `osd_max_scrubs` (پیش‌فرض 3) روی OSD خودش (`inc_scrubs_local`) و سپس روی هر replica رزرو می‌کند (حالت ReservingReplicas). اگر یک replica رد کند، کل رزرو آزاد و PG با تأخیر `osd_scrub_retry_delay` (30 ثانیه) دوباره صف می‌شود. از Squid به بعد، replicaها درخواست‌های رزرو را صف می‌کنند و فوراً رد نمی‌کنند. `osd_scrub_disable_reservation_queuing=true` رفتار پیش از Squid (پاسخ فوری پذیرش یا رد) را برمی‌گرداند. طبق توضیح گزینه، این گزینه فقط برای کلاسترهای با نسخه‌های مختلف و اشکال‌زدایی است و در نسخه‌ی بعد حذف می‌شود.
 
 # ماشین حالت scrub {#sec-32-3}
 
