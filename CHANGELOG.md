@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 23: the block-device section now says the PMEM device type is still present in Tentacle and only removed in main, matching the chapter's later note.
 - Chapter 22: `OSD::ms_fast_dispatch` records the sender epochs and does not itself reject older-epoch ops (the PG discards stale ones with `can_discard_request`); `do_op_impl` and `BlueStore_components.h` are marked as main-only.
 - Chapter 20: the CephOSDFlapping example sees six 0-to-1 recoveries (not seven) at second 585, the alert already fires at second 525 because the rule has no `for`, and four flaps, not six, stay below the threshold.
 - Chapter 16: in Tentacle `rgw_lc_max_wp_worker` is 3 threads per lifecycle worker (128 coroutines only in main), so the capacity note now gives about 9 concurrent objects, not 384 (text and figures f06_lc and f10_lcshard); the expiration example lifetime is 30.4 to 30.65 days; the backfill tip notes that `osd_max_backfills` needs `osd_mclock_override_recovery_settings` under mClock.

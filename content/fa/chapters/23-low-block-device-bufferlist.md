@@ -37,7 +37,7 @@ ceph osd metadata 4 | jq '{bluestore_bdev_type, bluestore_bdev_rotational, blues
 
 # KernelDevice: پنجره‌ی BlueStore به دیسک {#sec-23-2}
 
-`src/blk/BlockDevice.h` رابط انتزاعی `BlockDevice` را تعریف می‌کند و `BlockDevice.cc` نوع آن را انتخاب می‌کند. در شاخه‌ی main فقط دو نوع وجود دارد: `aio` (کلاس `KernelDevice` در `src/blk/kernel/`) و `spdk` (کلاس `NVMEDevice` در `src/blk/spdk/`). پیاده‌سازی PMEM که در نسخه‌های قدیمی‌تر وجود داشت، در main دیگر در `block_device_t` نیست.
+`src/blk/BlockDevice.h` رابط انتزاعی `BlockDevice` را تعریف می‌کند و `BlockDevice.cc` نوع آن را انتخاب می‌کند. در شاخه‌ی main فقط دو نوع وجود دارد: `aio` (کلاس `KernelDevice` در `src/blk/kernel/`) و `spdk` (کلاس `NVMEDevice` در `src/blk/spdk/`). پیاده‌سازی PMEM (`src/blk/pmem/`، نوع `pmem` در صورت ساخت با `HAVE_BLUESTORE_PMEM`) هنوز در Tentacle هست، اما در main دیگر در `block_device_t` نیست.
 
 ![مسیر یک نوشتن از BlueStore تا دیسک. در فضای کاربر، BlueStore یک bufferlist هم‌تراز با بلوک می‌سازد و از طریق IOContext فهرستی از aio_t (offset، iovec و write hint) جمع می‌کند. KernelDevice::aio_submit آن‌ها را دسته‌ای به صف aio می‌دهد. در مرز syscall، libaio از io_submit و io_uring از io_uring_prep_writev و io_uring_submit استفاده می‌کند، روی fdی که با O_RDWR و O_DIRECT باز شده است (برای هر write hint یک fd جدا). در هسته، bio به request در blk-mq تبدیل و درایور NVMe یا SCSI داده را با DMA مستقیم از صفحه‌های حافظه‌ی کاربر منتقل می‌کند. تکمیل از طریق io_getevents یا CQE به _aio_thread می‌رسد و او aio_callback را صدا می‌زند](figures/ch23/f01_stack.png){#fig-23-f01_stack}
 

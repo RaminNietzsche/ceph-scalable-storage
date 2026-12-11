@@ -37,7 +37,7 @@ The "lower layers" part starts where the earlier chapters stopped: after BlueSto
 
 # KernelDevice: BlueStore's window onto the disk {#sec-23-2}
 
-`src/blk/BlockDevice.h` defines the abstract `BlockDevice` interface, and `BlockDevice.cc` chooses its type. On the main branch there are only two types: `aio` (the `KernelDevice` class in `src/blk/kernel/`) and `spdk` (the `NVMEDevice` class in `src/blk/spdk/`). The PMEM implementation that existed in older versions is no longer in `block_device_t` on main.
+`src/blk/BlockDevice.h` defines the abstract `BlockDevice` interface, and `BlockDevice.cc` chooses its type. On the main branch there are only two types: `aio` (the `KernelDevice` class in `src/blk/kernel/`) and `spdk` (the `NVMEDevice` class in `src/blk/spdk/`). The PMEM implementation (`src/blk/pmem/`, type `pmem` when built with `HAVE_BLUESTORE_PMEM`) is still in Tentacle, but is no longer in `block_device_t` on main.
 
 ![The path of a write from BlueStore to the disk. In user space, BlueStore builds a block-aligned bufferlist and collects a list of aio_t (offset, iovec and write hint) through an IOContext. KernelDevice::aio_submit hands them in a batch to the aio queue. At the syscall boundary, libaio uses io_submit and io_uring uses io_uring_prep_writev and io_uring_submit, on an fd opened with O_RDWR and O_DIRECT (a separate fd for each write hint). In the kernel, the bio becomes a request in blk-mq, and the NVMe or SCSI driver transfers the data with DMA directly from user memory pages. Completion reaches _aio_thread through io_getevents or a CQE, and it calls aio_callback](figures/ch23/f01_stack.png){#fig-23-f01_stack}
 
