@@ -28,7 +28,7 @@ lang: fa
 | `LARGE_OMAP_OBJECTS` | `ceph health detail`، لاگ cluster برای نام شیء | RGW: resharding یا trim لاگ‌های multisite؛ CephFS: بررسی دایرکتوری بسیار بزرگ | ۴، ۵ |
 | `BLUEFS_SPILLOVER` | `ceph daemon osd.N bluefs stats`، `ceph osd metadata N` | افزایش اندازه‌ی DB یا انتقال آن به دستگاه سریع‌تر؛ compaction | ۱۲ |
 | `MDS_SLOW_REQUEST` / `MDS_CLIENT_LATE_RELEASE` | `ceph tell mds.X dump_ops_in_flight`، `session ls` | یافتن کلاینتی که cap را پس نمی‌دهد؛ evict کنترل‌شده | ۶ |
-| `MDS_TRIM_BEHIND` / `MDS_CACHE_OVERSIZED` | `ceph tell mds.X cache status`، `perf dump mds_log` | افزایش `mds_cache_memory_limit` یا کاهش بار؛ pinning | ۶ |
+| `MDS_TRIM` / `MDS_CACHE_OVERSIZED` | `ceph tell mds.X cache status`، `perf dump mds_log` | افزایش `mds_cache_memory_limit` یا کاهش بار؛ pinning | ۶ |
 | `RECENT_CRASH` | `ceph crash ls-new`، `ceph crash info <id>` | تحلیل backtrace؛ سپس `ceph crash archive <id>` | ۱۷ |
 | `MGR_MODULE_ERROR` | `ceph mgr module ls`، لاگ mgr | غیرفعال و فعال کردن دوباره‌ی ماژول؛ `ceph mgr fail` | ۹ |
 | `CEPHADM_*` (مثلاً HOST_CHECK_FAILED) | `ceph orch host ls`، `ceph cephadm check-host <host>` | SSH، زمان، پکیج‌ها و podman/docker روی میزبان | ۱۱ |

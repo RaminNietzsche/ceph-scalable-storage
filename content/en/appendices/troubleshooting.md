@@ -28,7 +28,7 @@ This appendix is a compact guide to handling the most common unhealthy states. E
 | `LARGE_OMAP_OBJECTS` | `ceph health detail`, the cluster log for the object name | RGW: reshard, or trim the multisite logs; CephFS: look for a very large directory | 4, 5 |
 | `BLUEFS_SPILLOVER` | `ceph daemon osd.N bluefs stats`, `ceph osd metadata N` | Enlarge the DB or move it to a faster device; compaction | 12 |
 | `MDS_SLOW_REQUEST` / `MDS_CLIENT_LATE_RELEASE` | `ceph tell mds.X dump_ops_in_flight`, `session ls` | Find the client that does not release its cap; evict it in a controlled way | 6 |
-| `MDS_TRIM_BEHIND` / `MDS_CACHE_OVERSIZED` | `ceph tell mds.X cache status`, `perf dump mds_log` | Raise `mds_cache_memory_limit` or reduce the load; pinning | 6 |
+| `MDS_TRIM` / `MDS_CACHE_OVERSIZED` | `ceph tell mds.X cache status`, `perf dump mds_log` | Raise `mds_cache_memory_limit` or reduce the load; pinning | 6 |
 | `RECENT_CRASH` | `ceph crash ls-new`, `ceph crash info <id>` | Analyse the backtrace; then `ceph crash archive <id>` | 17 |
 | `MGR_MODULE_ERROR` | `ceph mgr module ls`, the mgr log | Disable and re-enable the module; `ceph mgr fail` | 9 |
 | `CEPHADM_*` (e.g. HOST_CHECK_FAILED) | `ceph orch host ls`, `ceph cephadm check-host <host>` | SSH, time, packages and podman/docker on the host | 11 |
