@@ -64,7 +64,7 @@ With Keystone (chapter 4, [Integrating with OpenStack Keystone](#sec-04-7)) or L
 
 ## Presigned URLs and their limits
 
-A presigned URL carries the signature in its query string, so whoever has the URL can perform that one operation until it expires. RGW checks the limits that AWS documents: for SigV4 the `X-Amz-Expires` value must be between 1 second and 604800 seconds (seven days). A SigV2 presigned URL carries an absolute `Expires` time, and RGW only checks that this time has not passed, so a SigV2 URL can be valid for years. Give URLs the shortest lifetime that works, generate them with SigV4, and remember that a URL stays valid until it expires even if the user no longer needs it; the only way to revoke it early is to remove the key that signed it.
+A presigned URL carries the signature in its query string, so whoever has the URL can perform that one operation until it expires. RGW checks the limits that AWS documents: for SigV4 the `X-Amz-Expires` value must be between 1 second and 604800 seconds (seven days). A SigV2 presigned URL carries an absolute `Expires` time, and RGW only checks that this time has not passed, so a SigV2 URL can be valid for years. Give URLs the shortest lifetime that works, generate them with SigV4, and remember that a URL stays valid until it expires even if the user no longer needs it; to revoke it early, remove the key that signed it, suspend that user, or take the permission away from the signer (for example with an explicit `Deny`), because RGW checks the signer's permissions on every request.
 
 When no application needs presigned URLs, turn them off completely; the option exists from Squid:
 
@@ -275,7 +275,7 @@ radosgw-admin quota set --quota-scope=bucket --uid=app1 --max-objects=10000000 -
 radosgw-admin quota enable --quota-scope=bucket --uid=app1
 ```
 
-The limits are counted in each RGW instance separately, so with four gateways behind a load balancer a client can reach up to four times the configured value; divide accordingly. Set default quotas for new users with `rgw_user_default_quota_max_size` and `rgw_bucket_default_quota_max_objects`, and limit the number of buckets per user with `rgw_user_max_buckets`. A load balancer with connection limits and request timeouts is still needed in front: rate limiting happens after RGW has accepted and parsed the request.
+The limits are counted in each RGW instance separately, so with four gateways behind a load balancer a client can reach up to four times the configured value; divide accordingly. Set default quotas for new users and buckets with `rgw_user_default_quota_max_size` and `rgw_bucket_default_quota_max_objects`, and limit the number of buckets per user with `rgw_user_max_buckets`. A load balancer with connection limits and request timeouts is still needed in front: rate limiting happens after RGW has accepted and parsed the request.
 
 # Hardening checklist
 
