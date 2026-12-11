@@ -185,7 +185,7 @@ According to the `placement.rst` document, if BlueStore's DB is on a faster devi
 
 ## How does lifecycle run? {#sec-16-5-2}
 
-![Running lifecycle in RGW. The list of buckets with rules is kept in rgw_lc_max_objs=32 RADOS objects (the lc shards). Work is done only in the rgw_lifecycle_work_time window (default 00:00 to 06:00 local time). Each shard is taken with a lock lasting rgw_lc_lock_max_time=90 seconds. rgw_lc_max_worker=3 parallel workers, each with 128 coroutines (rgw_lc_max_wp_worker), walk the bucket index and perform expire, transition or abort multipart](figures/ch16/f06_lc.png){#fig-16-f06_lc}
+![Running lifecycle in RGW. The list of buckets with rules is kept in rgw_lc_max_objs=32 RADOS objects (the lc shards). Work is done only in the rgw_lifecycle_work_time window (default 00:00 to 06:00 local time). Each shard is taken with a lock lasting rgw_lc_lock_max_time=90 seconds. rgw_lc_max_worker=3 parallel workers, each with a pool of rgw_lc_max_wp_worker threads (3 threads in Tentacle; 128 coroutines in main), walk the bucket index and perform expire, transition or abort multipart](figures/ch16/f06_lc.png){#fig-16-f06_lc}
 
 ```bash
 radosgw-admin lc list                          # state of each bucket: UNINITIAL / PROCESSING / COMPLETE
@@ -196,7 +196,7 @@ ceph config set client.rgw rgw_lifecycle_work_time "00:00-23:59"   # for testing
 ```
 
 ::: {.warn}
-**Capacity calculation:** with 3 workers and 128 coroutines, up to about 384 objects are processed concurrently at any moment. If 50 terabytes must move from STANDARD to COLD every night and the work window is 6 hours, the cluster must sustain about 50 TB / 21600 s ≈ 2.3 GB/s of reads and the same amount of writes (plus EC or replication overhead) **on top of** the normal load. Otherwise lifecycle falls behind every night and its queue grows. Compute this number before defining transition rules.
+**Capacity calculation:** with 3 workers and 3 pool threads per worker (the Tentacle default), about 9 objects are processed concurrently at any moment; in main, where the pool has grown to 128 coroutines, this rises to about 384. If 50 terabytes must move from STANDARD to COLD every night and the work window is 6 hours, the cluster must sustain about 50 TB / 21600 s ≈ 2.3 GB/s of reads and the same amount of writes (plus EC or replication overhead) **on top of** the normal load. Otherwise lifecycle falls behind every night and its queue grows. Compute this number before defining transition rules.
 :::
 
 ## Tiering inside an OSD {#sec-16-5-3}
@@ -302,12 +302,12 @@ h = 0 ; for c in key: h = (h + (c ≪ 4) + (c ≫ 4)) × 11   (mod 2^32)
 index = h % 7877 % min(rgw_lc_max_objs, 7877)    # default 32 ⇒ lc.0 .. lc.31
 RGWLC::process(worker): for shard in shuffle(0..31):
     lock lc.shard (at most rgw_lc_lock_max_time = 90 s) ; mark the next entry PROCESSING ; unlock
-    bucket_lc_process(bucket) with a pool of rgw_lc_max_wp_worker coroutines
+    bucket_lc_process(bucket) with a pool of rgw_lc_max_wp_worker threads (Tentacle) or coroutines (main)
 ```
 
 **Numerical example.** A bucket's marker in RADOS is created at bucket creation by `RGWRados::create_bucket_id`, and its format is `<zone id>.<instance id>.<counter>`: the zone id (a UUID), the id of that radosgw's RADOS client instance, and an increasing counter. The marker below has the real format, but its UUID and two numbers are **examples** and do not come from a real cluster. For a bucket named `photos`, an empty tenant and the marker `3f6e1c2a-77b1-4e0b-9d2c-1a2b3c4d5e6f.4137.1`, the key (which `get_bucket_lc_key` builds with the ":" separator) is `:photos:3f6e…4137.1`. ceph_str_hash_linux gives 2997460109. 2997460109 mod 7877 = 1668 and 1668 mod 32 = 4, so this bucket's entry is written in the object `lc.4`. The three workers (rgw_lc_max_worker) visit the shards in random order so that they do not all go to lc.0 at the same time. Because the hash is weak and there are only 32 shards, several large buckets may fall into one shard and be processed one after another. `radosgw-admin lc list` shows the state of each bucket.
 
-![The path of a lifecycle rule from registration to execution. The bucket key is mapped to one of 32 lc.N objects with a simple Linux hash. In the work window (default 00:00 to 06:00 in the server's local time), each worker locks the shards in random order and takes the next bucket. It then examines the bucket's objects with a pool of coroutines and applies expiration or transition to each version](figures/ch16/f10_lcshard.png){#fig-16-f10_lcshard}
+![The path of a lifecycle rule from registration to execution. The bucket key is mapped to one of 32 lc.N objects with a simple Linux hash. In the work window (default 00:00 to 06:00 in the server's local time), each worker locks the shards in random order and takes the next bucket. It then examines the bucket's objects with a pool of threads (coroutines in main) and applies expiration or transition to each version](figures/ch16/f10_lcshard.png){#fig-16-f10_lcshard}
 
 ## On what day does an object expire? {#sec-16-6-5}
 
@@ -322,7 +322,7 @@ else: cmp = days × rgw_lc_debug_interval ; base = now     # test mode: each "da
 expired = (base − mtime) ≥ cmp ; expire_time = mtime + cmp
 ```
 
-**Numerical example.** An object was written on day 0 at 14:24 and has an Expiration rule with Days = 30. The run on day 30: base = midnight of day 30, the gap is 29.4 days, less than 30, so it stays. The run on day 31: the gap is 30.4 days, so it is deleted. So the object effectively lives between 30.4 and 31.25 days (depending on when the worker runs in the window). Because base comes from the RGW server's local clock, two RGWs in different time zones may differ by a day. With `rgw_lc_debug_interval = 10`, each rule day is 10 seconds and Days = 30 means 300 seconds, which is useful for testing rules in a lab.
+**Numerical example.** An object was written on day 0 at 14:24 and has an Expiration rule with Days = 30. The run on day 30: base = midnight of day 30, the gap is 29.4 days, less than 30, so it stays. The run on day 31: the gap is 30.4 days, so it is deleted. So the object effectively lives between 30.4 and 30.65 days (depending on where in the 00:00 to 06:00 window of day 31 the worker reaches it). Because base comes from the RGW server's local clock, two RGWs in different time zones may differ by a day. With `rgw_lc_debug_interval = 10`, each rule day is 10 seconds and Days = 30 means 300 seconds, which is useful for testing rules in a lab.
 
 ![Expiry timeline of an object with Days = 30. The object was written in the middle of day 0. obj_has_expired rounds the base time to midnight, so the run on day 30 sees a gap of 29.4 days and keeps the object. The first run that deletes it is in the window of day 31](figures/ch16/f11_lcexpire.png){#fig-16-f11_lcexpire}
 
@@ -378,7 +378,7 @@ rbd create --size 1T --data-pool archive vm-fast/backup01
 ```
 
 ::: {.tip}
-**Moving a pool to another tier** takes only a CRUSH rule change: `ceph osd pool set <pool> crush_rule fast-rule`. Ceph moves the data with backfill; limit its effect on clients with `osd_max_backfills` and the mclock scheduler (chapter 21).
+**Moving a pool to another tier** takes only a CRUSH rule change: `ceph osd pool set <pool> crush_rule fast-rule`. Ceph moves the data with backfill; limit its effect on clients with the mClock scheduler profile; under mClock, changing `osd_max_backfills` only takes effect after `osd_mclock_override_recovery_settings=true` (chapter 21).
 :::
 
 ## 2. Tiering inside the OSD with BlueStore {#sec-16-7-2}

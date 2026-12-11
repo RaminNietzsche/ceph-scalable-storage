@@ -5,7 +5,7 @@ flowchart TB
   end
   subgraph W["اجرا: RGWLC::process در پنجره‌ی rgw_lifecycle_work_time"]
     direction LR
-    w1["هر LCWorker (rgw_lc_max_worker=3)<br/>shardها را به ترتیب تصادفی می‌گردد"] --> w2["قفل شیء lc.N<br/>(rgw_lc_lock_max_time=90 s)"] --> w3["ورودی بعدی: PROCESSING<br/>و ثبت start time"] --> w4["bucket_lc_process<br/>با rgw_lc_max_wp_worker=128 coroutine"]
+    w1["هر LCWorker (rgw_lc_max_worker=3)<br/>shardها را به ترتیب تصادفی می‌گردد"] --> w2["قفل شیء lc.N<br/>(rgw_lc_lock_max_time=90 s)"] --> w3["ورودی بعدی: PROCESSING<br/>و ثبت start time"] --> w4["bucket_lc_process<br/>با rgw_lc_max_wp_worker=3 رشته<br/>(main: ‏128 coroutine)"]
   end
   subgraph O["برای هر نسخه‌ی شیء"]
     direction LR

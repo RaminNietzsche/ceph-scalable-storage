@@ -1041,7 +1041,7 @@ ch16/f06_lc:
   زمان‌بندی: Scheduling
   قفل هر shard<br/>(rgw_lc_lock_max_time=90s): lock per shard<br/>(rgw_lc_lock_max_time=90s)
   پردازش: Processing
-  هر worker:<br/>128 coroutine (wp): each worker:<br/>128 coroutines (wp)
+  'هر worker:<br/>3 رشته‌ی wp<br/>(main: ‏128 coroutine)': 'each worker:<br/>3 wp threads<br/>(main: 128 coroutines)'
   پیمایش bucket index<br/>(ordered یا unordered): walk the bucket index<br/>(ordered or unordered)
   ابزار: Tools
 ch16/f10_lcshard:
@@ -1054,7 +1054,7 @@ ch16/f10_lcshard:
   هر LCWorker (rgw_lc_max_worker=3)<br/>shardها را به ترتیب تصادفی می‌گردد: each LCWorker (rgw_lc_max_worker=3)<br/>visits the shards in random order
   قفل شیء lc.N<br/>(rgw_lc_lock_max_time=90 s): lock object lc.N<br/>(rgw_lc_lock_max_time=90 s)
   'ورودی بعدی: PROCESSING<br/>و ثبت start time': 'next entry: PROCESSING<br/>and record the start time'
-  bucket_lc_process<br/>با rgw_lc_max_wp_worker=128 coroutine: bucket_lc_process<br/>with rgw_lc_max_wp_worker=128 coroutines
+  'bucket_lc_process<br/>با rgw_lc_max_wp_worker=3 رشته<br/>(main: ‏128 coroutine)': 'bucket_lc_process<br/>with rgw_lc_max_wp_worker=3 threads<br/>(main: 128 coroutines)'
   برای هر نسخه‌ی شیء: For each object version
   obj_has_expired(mtime، days): obj_has_expired(mtime, days)
   Expiration ⇒ حذف یا delete marker: Expiration ⇒ delete or a delete marker

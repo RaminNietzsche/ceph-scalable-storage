@@ -5,7 +5,7 @@ flowchart TB
   end
   subgraph R2["Processing"]
     direction LR
-    D["rgw_lc_max_worker=3<br/>LCWorker"] --> E["each worker:<br/>128 coroutines (wp)"] --> F["walk the bucket index<br/>(ordered or unordered)"] --> G["expire / transition /<br/>abort multipart"]
+    D["rgw_lc_max_worker=3<br/>LCWorker"] --> E["each worker:<br/>3 wp threads<br/>(main: 128 coroutines)"] --> F["walk the bucket index<br/>(ordered or unordered)"] --> G["expire / transition /<br/>abort multipart"]
   end
   subgraph R3["Tools"]
     direction LR

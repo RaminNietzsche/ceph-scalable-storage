@@ -5,7 +5,7 @@ flowchart TB
   end
   subgraph R2["پردازش"]
     direction LR
-    D["rgw_lc_max_worker=3<br/>LCWorker"] --> E["هر worker:<br/>128 coroutine (wp)"] --> F["پیمایش bucket index<br/>(ordered یا unordered)"] --> G["expire / transition /<br/>abort multipart"]
+    D["rgw_lc_max_worker=3<br/>LCWorker"] --> E["هر worker:<br/>3 رشته‌ی wp<br/>(main: ‏128 coroutine)"] --> F["پیمایش bucket index<br/>(ordered یا unordered)"] --> G["expire / transition /<br/>abort multipart"]
   end
   subgraph R3["ابزار"]
     direction LR

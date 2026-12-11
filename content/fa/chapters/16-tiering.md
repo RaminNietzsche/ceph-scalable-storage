@@ -185,7 +185,7 @@ ceph osd tier remove cold-storage hot-storage
 
 ## lifecycle چگونه اجرا می‌شود؟ {#sec-16-5-2}
 
-![اجرای lifecycle در RGW. فهرست bucketهای دارای قاعده در rgw_lc_max_objs=32 شیء RADOS (shardهای lc) نگه داشته می‌شود. فقط در پنجره‌ی rgw_lifecycle_work_time (پیش‌فرض 00:00 تا 06:00 به وقت محلی) کار انجام می‌شود. هر shard با قفلی با عمر rgw_lc_lock_max_time=90 ثانیه برداشته می‌شود. rgw_lc_max_worker=3 worker موازی، هرکدام با ۱۲۸ coroutine (rgw_lc_max_wp_worker)، bucket index را پیمایش و expire، transition یا abort multipart را اجرا می‌کنند](figures/ch16/f06_lc.png){#fig-16-f06_lc}
+![اجرای lifecycle در RGW. فهرست bucketهای دارای قاعده در rgw_lc_max_objs=32 شیء RADOS (shardهای lc) نگه داشته می‌شود. فقط در پنجره‌ی rgw_lifecycle_work_time (پیش‌فرض 00:00 تا 06:00 به وقت محلی) کار انجام می‌شود. هر shard با قفلی با عمر rgw_lc_lock_max_time=90 ثانیه برداشته می‌شود. rgw_lc_max_worker=3 worker موازی، هرکدام با استخری از rgw_lc_max_wp_worker رشته (در Tentacle ‏3 رشته؛ در main ‏128 coroutine)، bucket index را پیمایش و expire، transition یا abort multipart را اجرا می‌کنند](figures/ch16/f06_lc.png){#fig-16-f06_lc}
 
 ```bash
 radosgw-admin lc list                          # وضعیت هر bucket: UNINITIAL / PROCESSING / COMPLETE
@@ -196,7 +196,7 @@ ceph config set client.rgw rgw_lifecycle_work_time "00:00-23:59"   # فقط بر
 ```
 
 ::: {.warn}
-**محاسبه‌ی ظرفیت:** با ۳ worker و ۱۲۸ coroutine، در هر لحظه تا حدود ۳۸۴ شیء هم‌زمان پردازش می‌شود. اگر هر شب ۵۰ ترابایت باید از STANDARD به COLD برود و پنجره‌ی کار ۶ ساعت باشد، کلاستر باید حدود 50 TB / 21600 s ≈ 2.3 GB/s خواندن و همان اندازه نوشتن (به‌علاوه‌ی سربار EC یا replication) را **علاوه بر** بار عادی تحمل کند. در غیر این صورت lifecycle هر شب عقب می‌افتد و صف آن رشد می‌کند. پیش از تعریف قواعد transition، این عدد را حساب کنید.
+**محاسبه‌ی ظرفیت:** با ۳ worker و ۳ رشته‌ی استخر در هر worker (پیش‌فرض Tentacle)، در هر لحظه حدود ۹ شیء هم‌زمان پردازش می‌شود؛ در main که استخر به ۱۲۸ coroutine رسیده، این عدد تا حدود ۳۸۴ است. اگر هر شب ۵۰ ترابایت باید از STANDARD به COLD برود و پنجره‌ی کار ۶ ساعت باشد، کلاستر باید حدود 50 TB / 21600 s ≈ 2.3 GB/s خواندن و همان اندازه نوشتن (به‌علاوه‌ی سربار EC یا replication) را **علاوه بر** بار عادی تحمل کند. در غیر این صورت lifecycle هر شب عقب می‌افتد و صف آن رشد می‌کند. پیش از تعریف قواعد transition، این عدد را حساب کنید.
 :::
 
 ## لایه‌بندی داخل یک OSD {#sec-16-5-3}
@@ -302,12 +302,12 @@ h = 0 ; for c in key: h = (h + (c ≪ 4) + (c ≫ 4)) × 11   (mod 2^32)
 index = h % 7877 % min(rgw_lc_max_objs, 7877)    # پیش‌فرض 32 ⇒ lc.0 .. lc.31
 RGWLC::process(worker): for shard in shuffle(0..31):
     lock lc.shard (حداکثر rgw_lc_lock_max_time = 90 s) ; ورودی بعدی را PROCESSING کن ; unlock
-    bucket_lc_process(bucket) با استخر rgw_lc_max_wp_worker coroutine
+    bucket_lc_process(bucket) با استخر rgw_lc_max_wp_worker رشته (Tentacle) یا coroutine ‏(main)
 ```
 
 **مثال عددی.** marker یک bucket در RADOS هنگام ساخت با `RGWRados::create_bucket_id` ساخته می‌شود و قالب آن `<zone id>.<instance id>.<شمارنده>` است: شناسه‌ی zone (یک UUID)، شناسه‌ی نمونه‌ی کلاینت RADOS آن radosgw و یک شمارنده‌ی افزایشی. marker زیر قالب واقعی را دارد، اما UUID و دو عدد آن **مثال** هستند و از کلاستر واقعی نیامده‌اند. برای bucket با نام `photos`، tenant خالی و marker `3f6e1c2a-77b1-4e0b-9d2c-1a2b3c4d5e6f.4137.1`، کلید (که `get_bucket_lc_key` با جداکننده‌ی «:» می‌سازد) `:photos:3f6e…4137.1` است. ceph_str_hash_linux عدد 2997460109 را می‌دهد. 2997460109 mod 7877 = 1668 و 1668 mod 32 = 4، پس ورودی این bucket در شیء `lc.4` نوشته می‌شود. سه کارگر (rgw_lc_max_worker) شاردها را به ترتیب تصادفی می‌گردند تا همه هم‌زمان سراغ lc.0 نروند. چون hash ضعیف است و فقط 32 شارد وجود دارد، چند bucket بزرگ ممکن است در یک شارد بیفتند و پشت هم پردازش شوند. `radosgw-admin lc list` وضعیت هر bucket را نشان می‌دهد.
 
-![مسیر یک قاعده‌ی lifecycle از ثبت تا اجرا. کلید bucket با hash ساده‌ی لینوکسی به یکی از 32 شیء lc.N نگاشت می‌شود. در پنجره‌ی کاری (پیش‌فرض 00:00 تا 06:00 به وقت محلی سرور)، هر کارگر شاردها را به ترتیب تصادفی قفل می‌کند و bucket بعدی را برمی‌دارد. سپس اشیای bucket را با استخری از coroutineها بررسی می‌کند و برای هر نسخه انقضا یا انتقال را اعمال می‌کند](figures/ch16/f10_lcshard.png){#fig-16-f10_lcshard}
+![مسیر یک قاعده‌ی lifecycle از ثبت تا اجرا. کلید bucket با hash ساده‌ی لینوکسی به یکی از 32 شیء lc.N نگاشت می‌شود. در پنجره‌ی کاری (پیش‌فرض 00:00 تا 06:00 به وقت محلی سرور)، هر کارگر شاردها را به ترتیب تصادفی قفل می‌کند و bucket بعدی را برمی‌دارد. سپس اشیای bucket را با استخری از رشته‌ها (در main، coroutineها) بررسی می‌کند و برای هر نسخه انقضا یا انتقال را اعمال می‌کند](figures/ch16/f10_lcshard.png){#fig-16-f10_lcshard}
 
 ## چه روزی یک شیء منقضی می‌شود؟ {#sec-16-6-5}
 
@@ -322,7 +322,7 @@ else: cmp = days × rgw_lc_debug_interval ; base = now     # حالت آزمای
 expired = (base − mtime) ≥ cmp ; expire_time = mtime + cmp
 ```
 
-**مثال عددی.** شیئی در روز 0 ساعت 14:24 نوشته شده و قاعده‌ی Expiration با Days = 30 دارد. اجرای روز 30: base = نیمه‌شب روز 30، فاصله 29.4 روز است و کمتر از 30، پس می‌ماند. اجرای روز 31: فاصله 30.4 روز است، پس حذف می‌شود. پس شیء عملاً بین 30.4 تا 31.25 روز (بسته به زمان اجرای کارگر در پنجره) زنده می‌ماند. چون base از ساعت محلی سرور RGW می‌آید، دو RGW با منطقه‌ی زمانی متفاوت ممکن است یک روز با هم اختلاف داشته باشند. با `rgw_lc_debug_interval = 10` هر روزِ قاعده 10 ثانیه است و Days = 30 یعنی 300 ثانیه، که برای آزمودن قاعده‌ها در آزمایشگاه کاربرد دارد.
+**مثال عددی.** شیئی در روز 0 ساعت 14:24 نوشته شده و قاعده‌ی Expiration با Days = 30 دارد. اجرای روز 30: base = نیمه‌شب روز 30، فاصله 29.4 روز است و کمتر از 30، پس می‌ماند. اجرای روز 31: فاصله 30.4 روز است، پس حذف می‌شود. پس شیء عملاً بین 30.4 تا 30.65 روز زنده می‌ماند (بسته به اینکه کارگر کجای پنجره‌ی 00:00 تا 06:00 روز 31 به آن برسد). چون base از ساعت محلی سرور RGW می‌آید، دو RGW با منطقه‌ی زمانی متفاوت ممکن است یک روز با هم اختلاف داشته باشند. با `rgw_lc_debug_interval = 10` هر روزِ قاعده 10 ثانیه است و Days = 30 یعنی 300 ثانیه، که برای آزمودن قاعده‌ها در آزمایشگاه کاربرد دارد.
 
 ![خط زمانی انقضای شیئی با Days = 30. شیء در میانه‌ی روز 0 نوشته شده است. obj_has_expired زمان مبنا را به نیمه‌شب گرد می‌کند، پس اجرای روز 30 فاصله‌ی 29.4 روز می‌بیند و شیء را نگه می‌دارد. نخستین اجرایی که حذف می‌کند، در پنجره‌ی روز 31 است](figures/ch16/f11_lcexpire.png){#fig-16-f11_lcexpire}
 
@@ -378,7 +378,7 @@ rbd create --size 1T --data-pool archive vm-fast/backup01
 ```
 
 ::: {.tip}
-**انتقال یک pool به لایه‌ی دیگر** فقط با تغییر قاعده‌ی CRUSH ممکن است: `ceph osd pool set <pool> crush_rule fast-rule`. Ceph داده را با backfill جابه‌جا می‌کند؛ با `osd_max_backfills` و برنامه‌ریز mclock (فصل ۲۱) اثرش را روی کلاینت محدود کنید.
+**انتقال یک pool به لایه‌ی دیگر** فقط با تغییر قاعده‌ی CRUSH ممکن است: `ceph osd pool set <pool> crush_rule fast-rule`. Ceph داده را با backfill جابه‌جا می‌کند؛ اثرش را روی کلاینت با پروفایل برنامه‌ریز mClock محدود کنید؛ زیر mClock، تغییر `osd_max_backfills` فقط پس از `osd_mclock_override_recovery_settings=true` اثر دارد (فصل ۲۱).
 :::
 
 ## ۲. لایه‌بندی درون OSD با BlueStore {#sec-16-7-2}
