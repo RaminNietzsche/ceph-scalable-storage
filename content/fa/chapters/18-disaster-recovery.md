@@ -417,7 +417,7 @@ ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-30 --op import --file /
 |---|---|
 | خرابی کامل یک سایت با stretch mode | بررسی degraded stretch mode و quorum با داور |
 | از دست رفتن کلاستر اصلی با rbd-mirror | promote --force در سایت دوم و پذیرش RPO |
-| حذف اشتباه image RBD | بررسی سطل زباله‌ی RBD با `rbd trash ls` و `rbd trash restore` |
+| حذف اشتباه image RBD | بررسی سطل زباله‌ی RBD با `rbd trash ls` و `rbd trash restore`؛ `rbd rm` به‌طور پیش‌فرض image را به سطل زباله نمی‌برد (`rbd_move_to_trash_on_remove=false`)، پس این راه فقط برای `rbd trash mv` یا وقتی آن گزینه روشن است جواب می‌دهد |
 | از دست رفتن همه‌ی MONها | بازیابی از پشتیبان MON (Umbrella) یا بازسازی از OSDها |
 | PG incomplete پس از خرابی چند دیسک | بازگرداندن OSDها؛ در غیر این صورت export/import با ceph-objectstore-tool |
 

@@ -417,7 +417,7 @@ ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-30 --op import --file /
 |---|---|
 | Complete failure of one site with stretch mode | Check degraded stretch mode and the quorum with the tiebreaker |
 | Loss of the main cluster with rbd-mirror | promote --force at the second site and accept the RPO |
-| Accidental deletion of an RBD image | Check the RBD trash with `rbd trash ls` and `rbd trash restore` |
+| Accidental deletion of an RBD image | Check the RBD trash with `rbd trash ls` and `rbd trash restore`; by default `rbd rm` does not move the image to the trash (`rbd_move_to_trash_on_remove=false`), so this only helps after `rbd trash mv` or when that option is on |
 | Loss of all MONs | Restore from a MON backup (Umbrella) or rebuild from the OSDs |
 | Incomplete PG after several disk failures | Bring the OSDs back; otherwise export/import with ceph-objectstore-tool |
 
