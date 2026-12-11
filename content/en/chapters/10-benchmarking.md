@@ -432,7 +432,7 @@ In high_client_ops the client reservation rises to 189 and its weight to 2. On a
 ![The reservation (solid bar) and limit (light bar) of the three service classes in mClock's three built-in profiles, in small ops per second for an HDD with the defaults. Each class's weight is its share of the capacity left after the reservations. A "max" limit means no limit other than the device's capacity. The numbers come from multiplying the profile ratios by 150 megabytes per second and dividing by the cost per IO](figures/ch10/f08_mclockprof.png){#fig-10-f08_mclockprof}
 
 ::: {.warn}
-**Version-dependent.** In v20.2.0 the profile values are defined in `src/osd/scheduler/mClockScheduler.cc`, and the background_best_effort class has reservation 0 and weight 1. In v21.2.0 these values moved to `src/common/mclock_common.h`, and best_effort has reservation 0.05, with weight 4 in high_client_ops and weight 2 in balanced and high_recovery_ops. Before relying on the numbers, read `ceph config show osd.N | grep mclock_scheduler` on your own release.
+**Version-dependent.** In v20.2.0 the profile values are defined in `src/osd/scheduler/mClockScheduler.cc`, and the background_best_effort class has reservation 0 and weight 1. From v20.2.3 the best_effort values in that same Tentacle file match v21.2.0. In v21.2.0 these values moved to `src/common/mclock_common.h`, and best_effort has reservation 0.05, with weight 4 in high_client_ops and weight 2 in balanced and high_recovery_ops. Before relying on the numbers, read `ceph config show osd.N | grep mclock_scheduler` on your own release.
 :::
 
 # Real measurement on a test cluster {#sec-10-11}

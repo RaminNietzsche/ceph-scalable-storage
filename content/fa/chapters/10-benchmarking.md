@@ -432,7 +432,7 @@ cost(op) = max(op_bytes, cost_per_io)      # opهای کوچک دست‌کم ی�
 ![رزرو (ستون پررنگ) و سقف (ستون کم‌رنگ) سه کلاس سرویس در سه پروفایل داخلی mClock، برحسب op کوچک در ثانیه برای HDD با پیش‌فرض‌ها. وزن هر کلاس سهم آن از ظرفیت باقی‌مانده پس از رزروهاست. سقف «max» یعنی محدودیتی جز ظرفیت دستگاه ندارد. اعداد از ضرب نسبت‌های پروفایل در 150 مگابایت بر ثانیه و تقسیم بر هزینه‌ی هر IO به دست آمده‌اند](figures/ch10/f08_mclockprof.png){#fig-10-f08_mclockprof}
 
 ::: {.warn}
-**وابسته به نسخه.** در v20.2.0 مقادیر پروفایل در `src/osd/scheduler/mClockScheduler.cc` تعریف شده‌اند و کلاس background_best_effort رزرو 0 و وزن 1 دارد. در v21.2.0 این مقادیر به `src/common/mclock_common.h` منتقل شده‌اند و best_effort رزرو 0.05 دارد، با وزن 4 در high_client_ops و وزن 2 در balanced و high_recovery_ops. پیش از تکیه بر اعداد، `ceph config show osd.N | grep mclock_scheduler` را روی نسخه‌ی خودتان بخوانید.
+**وابسته به نسخه.** در v20.2.0 مقادیر پروفایل در `src/osd/scheduler/mClockScheduler.cc` تعریف شده‌اند و کلاس background_best_effort رزرو 0 و وزن 1 دارد. از v20.2.3 مقادیر best_effort در همان فایل Tentacle مانند v21.2.0 شده‌اند. در v21.2.0 این مقادیر به `src/common/mclock_common.h` منتقل شده‌اند و best_effort رزرو 0.05 دارد، با وزن 4 در high_client_ops و وزن 2 در balanced و high_recovery_ops. پیش از تکیه بر اعداد، `ceph config show osd.N | grep mclock_scheduler` را روی نسخه‌ی خودتان بخوانید.
 :::
 
 # سنجش واقعی روی یک کلاستر آزمایشی {#sec-10-11}
