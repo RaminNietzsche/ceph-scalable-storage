@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapters 2, 4 and 6 (Persian): smoother wording in the Windows/VMware, CloudStack, read/write split, Nextcloud, video streaming, ceph-dokan and HPC comparison sections.
 - Chapter 6 and appendix C: the MDS health check for a journal that falls behind on trimming is `MDS_TRIM` ("Behind on trimming"); there is no `MDS_TRIM_BEHIND`.
 - Appendix J (Persian): clearer wording in the threat table and in the lesson drawn from past RGW CVEs.
 - Chapters 7, 19 and 28: the `read` and `upmap-read` balancer modes arrived in Squid (Reef brought `pg-upmap-primary` and the offline read balancer in `osdmaptool`); both still need Reef or newer clients.

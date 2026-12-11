@@ -661,7 +661,7 @@ esxcli nvme fabrics discover -a vmhba65 -i 10.0.5.21 -p 8009 -c          # کش�
 esxcli nvme namespace list
 ```
 
-برای مسیر دوم، دو خط اول را برای کارت شبکه‌ی دوم تکرار کنید. راهنمای Broadcom یک آداپتور VMkernel برای هر کارت شبکه‌ی فیزیکی است، بدون LACP یا teaming، چون NVMe/TCP به multipathing خود VMware تکیه دارد. مستندات Ceph آغازگر NVMe/TCP برای Windows را شرح نمی‌دهد؛ برای میزبان‌های Windows از کلاینت بومی RBD در بالا استفاده کنید.
+برای مسیر دوم، دو خط اول را برای کارت شبکه‌ی دوم تکرار کنید. توصیه‌ی Broadcom یک آداپتور VMkernel به ازای هر کارت شبکه‌ی فیزیکی است، بدون LACP یا teaming، چون NVMe/TCP به multipathing خود VMware تکیه دارد. مستندات Ceph آغازگر NVMe/TCP برای Windows را شرح نمی‌دهد؛ برای میزبان‌های Windows از کلاینت بومی RBD در بالا استفاده کنید.
 
 ## CloudStack: RBD به‌عنوان primary storage {#sec-02-10-6}
 
@@ -682,7 +682,7 @@ ceph auth get-key client.cloudstack          # مقدار فیلد RADOS Secret
 - **RADOS Secret:** کلید خروجی فرمان آخر.
 - **Storage Tags:** اختیاری اما سودمند: به pool یک برچسب مانند `rbd` بدهید و یک disk offering با همان برچسب بسازید تا تخصیص‌دهنده‌ی CloudStack آن volumeها را روی Ceph بگذارد و نه روی primary storage دیگری.
 
-روی میزبان‌های KVM، libvirt توزیع از پیش از pool نوع RBD پشتیبانی می‌کند. snapshotها، cloneها و دیگر قابلیت‌های RBD را خود CloudStack به کار می‌گیرد؛ نکته‌های عملیاتی این فصل، مانند یک کاربر با کمترین دسترسی برای هر مصرف‌کننده و پایش pool، بدون تغییر برقرارند.
+روی میزبان‌های KVM، libvirt همراه توزیع از قبل از pool نوع RBD پشتیبانی می‌کند. snapshotها، cloneها و دیگر قابلیت‌های RBD را خود CloudStack به کار می‌گیرد؛ نکته‌های عملیاتی این فصل، مانند یک کاربر با کمترین دسترسی برای هر مصرف‌کننده و پایش pool، بدون تغییر برقرارند.
 
 # جمع‌بندی و مرور {#sec-02-11}
 
