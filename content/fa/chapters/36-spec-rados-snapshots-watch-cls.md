@@ -138,7 +138,7 @@ find_object_context(oid with snap = s):
 
 | پیشوند | قالب کلید | مقدار |
 |---|---|---|
-| `SNA_` | `SNA_<pool>_<snap:016X>_<shard>` + `hobject.to_str()` | نام clone برای این snap |
+| `SNA_` | `SNA_<pool>_<snap:016x>_<shard>` + `hobject.to_str()` | نام clone برای این snap |
 | `OBJ_` | `OBJ_<shard>` + `hobject.to_str()` | مجموعه‌ی snapهای این clone |
 | `PSN_` | `PSN__<pool>_<last:016x>` | بازه‌ی snapهای purge‌شده |
 
@@ -242,7 +242,7 @@ case CALL(class, method, indata):
 | `osd_class_load_list` | `cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set` |
 | `osd_class_default_list` | همان فهرست؛ کلاس‌هایی که بدون cap صریح ‏`class` قابل فراخوانی‌اند |
 
-کلاس‌های دیگری مثل `cas` یا `2pc_queue` و `queue` (که RGW برای gc و اعلان‌ها استفاده می‌کند) با بسته‌ها نصب می‌شوند ولی در این فهرست‌ها نیستند. فهرست واقعی در توزیع شما ممکن است متفاوت باشد؛ با `ceph config get osd osd_class_load_list` بررسی کنید.
+کلاس‌هایی مثل `2pc_queue` و `queue` (که RGW برای gc و اعلان‌ها استفاده می‌کند) هم در همین فهرست‌اند؛ در مقابل، `lua` و `sdk` با بسته‌ها نصب می‌شوند ولی در فهرست پیش‌فرض نیستند. فهرست واقعی در توزیع شما ممکن است متفاوت باشد؛ با `ceph config get osd osd_class_load_list` بررسی کنید.
 
 # مرجع rados {#sec-36-7}
 
@@ -322,7 +322,7 @@ pool 3 'rbd' replicated size 3 min_size 2 crush_rule 0 object_hash rjenkins pg_n
 - **کندی پس از گرفتن snapshot:** نخستین نوشتن روی هر شیء پس از snapshot یک clone می‌سازد و فراداده‌ی بیشتری می‌نویسد. گرفتن snapshot بسیار پرتکرار روی image پرنوشتن باعث تعداد زیادی clone و SnapMapper بزرگ می‌شود.
 - **`rados ls` شیئی را نشان می‌دهد ولی stat آن ENOENT است:** احتمالاً head whiteout است و cloneها هنوز trim نشده‌اند.
 - **watch مرده روی header image RBD:** `rbd status` و `rados listwatchers` را ببینید. اگر کلاینت واقعاً مرده است، پس از `osd_client_watch_timeout` خودبه‌خود حذف می‌شود. برای قطع فوری، `ceph osd blocklist add` آدرس آن کلاینت را مسدود می‌کند.
-- **`EOPNOTSUPP` در فراخوانی کلاس:** کلاس در `osd_class_load_list` نیست یا فایل `.so` آن نصب نشده است.
+- **`EOPNOTSUPP` در فراخوانی کلاس:** فایل `.so` کلاس نصب نشده یا متد خواسته‌شده در آن نیست. اگر کلاس در `osd_class_load_list` نباشد، خطا `EPERM` است (فصل ۱۵).
 
 # تکمیلی و به‌روز {#sec-36-10}
 

@@ -138,7 +138,7 @@ Scanning all objects to find the clones that have a given snap is expensive. The
 
 | Prefix | Key format | Value |
 |---|---|---|
-| `SNA_` | `SNA_<pool>_<snap:016X>_<shard>` + `hobject.to_str()` | the clone's name for this snap |
+| `SNA_` | `SNA_<pool>_<snap:016x>_<shard>` + `hobject.to_str()` | the clone's name for this snap |
 | `OBJ_` | `OBJ_<shard>` + `hobject.to_str()` | the set of snaps of this clone |
 | `PSN_` | `PSN__<pool>_<last:016x>` | a range of purged snaps |
 
@@ -242,7 +242,7 @@ Because the method works on the same `OpContext`, all its changes sit with the r
 | `osd_class_load_list` | `cephfs hello journal lock log numops otp rbd refcount rgw rgw_gc timeindex user version cas cmpomap queue 2pc_queue fifo sem_set` |
 | `osd_class_default_list` | the same list; classes that can be called without an explicit `class` cap |
 
-Other classes such as `cas`, or `2pc_queue` and `queue` (which RGW uses for gc and notifications), are installed with the packages but are not in these lists. The actual list in your distribution may differ; check with `ceph config get osd osd_class_load_list`.
+Classes such as `2pc_queue` and `queue` (which RGW uses for gc and notifications) are in the same list; `lua` and `sdk`, by contrast, are installed with the packages but are not in the default list. The actual list in your distribution may differ; check with `ceph config get osd osd_class_load_list`.
 
 # rados reference {#sec-36-7}
 
@@ -322,7 +322,7 @@ The default `min_size` is zero, which means `size − size/2`; for size=3 that i
 - **Slowness after taking a snapshot:** the first write to each object after a snapshot creates a clone and writes more metadata. Taking snapshots very frequently on a write-heavy image leads to many clones and a large SnapMapper.
 - **`rados ls` shows an object but its stat returns ENOENT:** the head is probably a whiteout and the clones have not been trimmed yet.
 - **A dead watch on an RBD image header:** look at `rbd status` and `rados listwatchers`. If the client is really dead, it is removed automatically after `osd_client_watch_timeout`. To cut it off immediately, `ceph osd blocklist add` blocks that client's address.
-- **`EOPNOTSUPP` on a class call:** the class is not in `osd_class_load_list`, or its `.so` file is not installed.
+- **`EOPNOTSUPP` on a class call:** the class's `.so` file is not installed, or the requested method does not exist in it. A class that is not in `osd_class_load_list` gives `EPERM` instead (chapter 15).
 
 # Supplementary and up to date {#sec-36-10}
 
