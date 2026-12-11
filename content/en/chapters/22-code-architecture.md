@@ -146,9 +146,9 @@ ceph-dencoder list_types | grep -i -E 'osdmap|pg_log'
 | 1 | `Objecter::op_submit` → `_op_submit` (`osdc/Objecter.cc`) | inflight budget (`objecter_inflight_ops`), tid, choosing the session |
 | 2 | `Objecter::_calc_target` | name hash, pg, CRUSH and upmap, acting and primary; detecting the need to resend after a map change |
 | 3 | `Objecter::_send_op` | builds MOSDOp with the map epoch; sends through `ProtocolV2::send_message` |
-| 4 | `OSD::ms_fast_dispatch` (`osd/OSD.cc`) | converts to an OpRequest; rejects ops with an older epoch; `enqueue_op` |
+| 4 | `OSD::ms_fast_dispatch` (`osd/OSD.cc`) | converts to an OpRequest; records the sender epoch (`sent_epoch` and `min_epoch`); `enqueue_op` (a stale op is discarded later in the PG by `can_discard_request`) |
 | 5 | `OSD::ShardedOpWQ::_process` → `OSD::dequeue_op` | takes it from the shard's scheduler; PG lock |
-| 6 | `PrimaryLogPG::do_request` → `do_op` → `do_op_impl` | checks peering/active, caps, object existence, blocklist, degraded state |
+| 6 | `PrimaryLogPG::do_request` → `do_op` → `do_op_impl` (in main; in Tentacle all inside `do_op`) | checks peering/active, caps, object existence, blocklist, degraded state |
 | 7 | `PrimaryLogPG::execute_ctx` → `prepare_transaction` → `do_osd_ops` | executes each OSDOp (write, omap, cls class call) and builds the Transaction and the pg log entry |
 | 8 | `PrimaryLogPG::issue_repop` → `ReplicatedBackend::submit_transaction` → `issue_op` | sends MOSDRepOp to the replicas and the local queue_transactions |
 | 9 | `ReplicatedBackend::do_repop` (on the replica) | applies the same transaction and replies commit |
@@ -175,7 +175,7 @@ pseudocode: do_op on the primary (this book's summary of PrimaryLogPG.cc)
 
 ![The life cycle of a TransContext in BlueStore. queue_transactions builds a TransContext for each transaction, and _txc_add_transaction executes each operation; writes go from _write to _do_write. Depending on alignment and size, either _do_write_small or _do_write_big is chosen, and _do_alloc_write gets space from the Allocator and applies checksums and compression. The data is either written directly with aio (AIO_WAIT then IO_DONE), or, if smaller than prefer_deferred_size (64K on HDD, and zero, meaning never, on SSD), stored in the WAL together with the metadata. Then kv_sync_thread commits several transactions in one RocksDB batch with one fsync, and on_commit is called. On the deferred path, the actual write to the device happens later in the background](figures/ch22/f05_txc.png){#fig-22-f05_txc}
 
-| State (BlueStore_components.h) | Meaning |
+| State (`BlueStore_components.h` in main; `BlueStore.h` in Tentacle) | Meaning |
 |---|---|
 | STATE_PREPARE | building and allocation |
 | STATE_AIO_WAIT / STATE_IO_DONE | waiting for the direct data aio to finish |

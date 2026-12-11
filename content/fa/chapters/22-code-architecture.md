@@ -146,9 +146,9 @@ ceph-dencoder list_types | grep -i -E 'osdmap|pg_log'
 | ۱ | `Objecter::op_submit` → `_op_submit` (`osdc/Objecter.cc`) | بودجه‌ی inflight (`objecter_inflight_ops`)، tid، انتخاب session |
 | ۲ | `Objecter::_calc_target` | hash نام، pg، CRUSH و upmap، acting و primary؛ تشخیص نیاز به ارسال دوباره پس از تغییر نقشه |
 | ۳ | `Objecter::_send_op` | ساخت MOSDOp با epoch نقشه؛ ارسال از طریق `ProtocolV2::send_message` |
-| ۴ | `OSD::ms_fast_dispatch` (`osd/OSD.cc`) | تبدیل به OpRequest؛ رد op با epoch قدیمی‌تر؛ `enqueue_op` |
+| ۴ | `OSD::ms_fast_dispatch` (`osd/OSD.cc`) | تبدیل به OpRequest؛ ثبت epoch فرستنده (`sent_epoch` و `min_epoch`)؛ `enqueue_op` (op کهنه بعداً در PG با `can_discard_request` دور ریخته می‌شود) |
 | ۵ | `OSD::ShardedOpWQ::_process` → `OSD::dequeue_op` | برداشتن از scheduler شارد؛ قفل PG |
-| ۶ | `PrimaryLogPG::do_request` → `do_op` → `do_op_impl` | بررسی peering/active، cap، وجود شیء، blocklist، حالت degraded |
+| ۶ | `PrimaryLogPG::do_request` → `do_op` → `do_op_impl` (در main؛ در Tentacle همه درون `do_op`) | بررسی peering/active، cap، وجود شیء، blocklist، حالت degraded |
 | ۷ | `PrimaryLogPG::execute_ctx` → `prepare_transaction` → `do_osd_ops` | اجرای هر OSDOp (write، omap، call کلاس cls) و ساخت Transaction و ورودی pg log |
 | ۸ | `PrimaryLogPG::issue_repop` → `ReplicatedBackend::submit_transaction` → `issue_op` | ارسال MOSDRepOp به replicaها و queue_transactions محلی |
 | ۹ | `ReplicatedBackend::do_repop` (روی replica) | اعمال همان تراکنش و پاسخ commit |
@@ -175,7 +175,7 @@ pseudocode: do_op در primary (خلاصه‌ی این کتاب از PrimaryLogP
 
 ![چرخه‌ی یک TransContext در BlueStore. queue_transactions برای هر تراکنش یک TransContext می‌سازد و _txc_add_transaction هر عملیات را اجرا می‌کند؛ نوشتن‌ها از _write به _do_write می‌رسند. بسته به هم‌ترازی و اندازه، یکی از _do_write_small یا _do_write_big انتخاب می‌شود و _do_alloc_write فضا را از Allocator می‌گیرد و checksum و فشرده‌سازی را اعمال می‌کند. داده یا مستقیم با aio نوشته می‌شود (AIO_WAIT و سپس IO_DONE)، یا اگر کوچک‌تر از prefer_deferred_size باشد (روی HDD 64K و روی SSD صفر یعنی هرگز)، همراه فراداده در WAL ذخیره می‌شود. سپس kv_sync_thread چند تراکنش را در یک batch RocksDB با یک fsync commit می‌کند و on_commit فراخوانی می‌شود. در مسیر deferred، نوشتن واقعی روی دستگاه بعداً و در پس‌زمینه انجام می‌شود](figures/ch22/f05_txc.png){#fig-22-f05_txc}
 
-| حالت (BlueStore_components.h) | معنا |
+| حالت (`BlueStore_components.h` در main؛ در Tentacle در `BlueStore.h`) | معنا |
 |---|---|
 | STATE_PREPARE | ساخت و تخصیص |
 | STATE_AIO_WAIT / STATE_IO_DONE | انتظار برای پایان aio داده‌ی مستقیم |
