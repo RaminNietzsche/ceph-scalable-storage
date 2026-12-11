@@ -113,7 +113,7 @@ rbd journal '5f3a2b8c1d4e':
 minimum_set: 7
 active_set: 9
   registered clients:
-	[id=, commit_position=[positions=[[object_number=36, tag_tid=3, entry_tid=91421], ...]], state=connected]
+	[id=, commit_position=[positions=[[object_number=36, tag_tid=3, entry_tid=91420], ...]], state=connected]
 	[id=b6e4…remote-uuid, commit_position=[positions=[[object_number=30, tag_tid=3, entry_tid=88310], ...]], state=connected]
 ```
 
