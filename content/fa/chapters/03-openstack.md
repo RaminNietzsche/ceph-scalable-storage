@@ -11,7 +11,7 @@ lang: fa
 - یک کلاستر Ceph می‌تواند همه‌ی نیازهای ذخیره‌سازی OpenStack را پوشش دهد: Glance، Cinder، Cinder Backup، دیسک‌های ephemeral در Nova، Manila و Swift/S3 از راه RGW.
 - هر سرویس pool و کاربر Ceph خودش را دارد؛ `client.cinder` روی pool imageها فقط اجازه‌ی خواندن دارد.
 - copy-on-write از image به volume به imageهایی با قالب raw و `show_image_direct_url = True` نیاز دارد؛ با qcow2 بی‌صدا از دست می‌رود.
-- UUID مربوط به secret در libvirt باید روی همه‌ی compute nodeها یکسان و برابر `rbd_secret_uuid` باشد؛ `images_type = rbd` دیسک‌های ephemeral را هم به Ceph می‌برد و live migration و evacuate را ساده می‌کند.
+- UUID مربوط به secret در libvirt باید روی همه‌ی گره‌های compute یکسان و برابر `rbd_secret_uuid` باشد؛ `images_type = rbd` دیسک‌های ephemeral را هم به Ceph می‌برد و live migration و evacuate را ساده می‌کند.
 
 ```bash
 ceph osd pool ls detail | grep -E "images|volumes|backups|vms"
@@ -44,7 +44,7 @@ OpenStack و Ceph تقریباً هم‌زمان بالغ شدند و خیلی �
 - **یک پشتوانه برای همه:** Glance (imageها)، Cinder (volumeها)، Cinder Backup، Nova (دیسک‌های موقت)، Manila (اشتراک فایل) و حتی API سازگار با Swift و S3 همه از یک کلاستر Ceph سرویس می‌گیرند.
 - **copy-on-write سرتاسری:** وقتی Glance و Cinder/Nova هر دو روی Ceph هستند، ساختن volume یا دیسک VM از یک image فقط یک `rbd clone` است. نیازی به کپی چندگیگابایتی image روی دیسک compute نیست.
 - **مهاجرت زنده بدون ذخیره‌سازی مشترک جداگانه:** چون دیسک VM روی Ceph است، live migration فقط حافظه را جابه‌جا می‌کند.
-- **مقیاس هم‌پای ابر:** هر compute جدید فقط یک کلاینت دیگر است. ظرفیت و کارایی ذخیره‌سازی با افزودن node به Ceph بزرگ می‌شود.
+- **مقیاس هم‌پای ابر:** هر compute جدید فقط یک کلاینت دیگر است. ظرفیت و کارایی ذخیره‌سازی با افزودن گره به Ceph بزرگ می‌شود.
 - **متن‌باز و بدون قفل فروشنده:** هر دو پروژه متن‌بازند و جامعه‌ی مشترک بزرگی دارند.
 
 ![نگاشت سرویس‌های OpenStack به اجزای Ceph: هر سرویس pool یا رابط اختصاصی خودش را دارد](figures/ch03/f01_map.png){#fig-03-f01_map}
