@@ -30,7 +30,7 @@ ceph osd pool set ecdata allow_ec_optimizations true
 - همه‌ی پلاگین‌های اصلی (isa، jerasure و پایه‌ی clay) در $\mathrm{GF}(2^8)$ کار می‌کنند. در این میدان جمع برابر XOR است و ضرب با جدول log/exp یا SIMD انجام می‌شود.
 - پروفایل پیش‌فرض در Tentacle و main `plugin=isa technique=reed_sol_van k=2 m=2` است. در Squid پیش‌فرض `plugin=jerasure` بود.
 - در ISA-L، Vandermonde فقط برای m ≤ 4 (و برای m=4 تنها با k ≤ 21) MDS تضمین‌شده است. در غیر این صورت Ceph خودکار به `cauchy` تغییر می‌دهد.
-- `stripe_unit` پیش‌فرض 4K است و برای poolهای با `allow_ec_optimizations` برابر 16K می‌شود.
+- `stripe_unit` پیش‌فرض در Tentacle برابر 4K است. فقط در main مقدار خودکار برای poolهای با `allow_ec_optimizations` برابر 16K می‌شود؛ در Tentacle، 16K را در پروفایل صریحاً تعیین کنید.
 - EC بهینه در Tentacle (`ECSwitch` بین backend قدیمی و جدید) خواندن جزئی مستقیم و به‌روزرسانی parity با delta را ممکن می‌کند. پس از فعال شدن، غیرفعال‌کردنی نیست.
 
 :::
@@ -94,7 +94,7 @@ D3 = 7A·D0 ⊕ F4·D2 ⊕ A7·P0 ⊕ DD·P1 = 0x78   ✓
 
 | مفهوم | تعریف | پیش‌فرض |
 |---|---|---|
-| `stripe_unit` (chunk size) | بایت‌های داده‌ی یک shard در یک stripe | 0 در `osd_pool_erasure_code_stripe_unit` یعنی 4K، یا 16K اگر pool بهینه باشد و پلاگین پشتیبانی کند |
+| `stripe_unit` (chunk size) | بایت‌های داده‌ی یک shard در یک stripe | 4K در Tentacle (`osd_pool_erasure_code_stripe_unit=4K`)؛ در main پیش‌فرض 0 است، یعنی 4K، یا 16K اگر pool بهینه باشد و پلاگین پشتیبانی کند |
 | `stripe_width` | k × stripe_unit | برای k=4: 16K یا 64K |
 | شیء shard | `ghobject_t` با `shard_id` برابر 0..k+m−1 | روی OSD با کلید onode دارای shard + 0x80 (فصل ۲۴) |
 

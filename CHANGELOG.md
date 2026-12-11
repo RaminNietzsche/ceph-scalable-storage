@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 27: the automatic 16K stripe_unit for pools with allow_ec_optimizations exists only in main; Tentacle defaults osd_pool_erasure_code_stripe_unit to 4K, so 16K must be set in the profile.
 - Chapter 25: the hand-encoded WriteBatch is 31 bytes, not 32; the SST table now gives the about 0.017% false-positive rate of the cache-local Bloom filter computed later in the chapter, instead of 0.01%.
 - Chapter 23: the block-device section now says the PMEM device type is still present in Tentacle and only removed in main, matching the chapter's later note.
 - Chapter 22: `OSD::ms_fast_dispatch` records the sender epochs and does not itself reject older-epoch ops (the PG discards stale ones with `can_discard_request`); `do_op_impl` and `BlueStore_components.h` are marked as main-only.

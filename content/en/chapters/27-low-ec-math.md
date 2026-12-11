@@ -30,7 +30,7 @@ In chapter 13 we saw how a pool with erasure coding is created and what the prof
 - All the main plugins (isa, jerasure and the base of clay) work in $\mathrm{GF}(2^8)$. In this field addition is XOR and multiplication is done with log/exp tables or SIMD.
 - The default profile in Tentacle and main is `plugin=isa technique=reed_sol_van k=2 m=2`. In Squid the default was `plugin=jerasure`.
 - In ISA-L, Vandermonde is guaranteed MDS only for m ≤ 4 (and for m=4 only with k ≤ 21). Otherwise Ceph switches to `cauchy` automatically.
-- The default `stripe_unit` is 4K, and it becomes 16K for pools with `allow_ec_optimizations`.
+- The default `stripe_unit` in Tentacle is 4K. Only in main does the automatic value become 16K for pools with `allow_ec_optimizations`; in Tentacle, set 16K explicitly in the profile.
 - Optimized EC in Tentacle (`ECSwitch` between the old and the new backend) makes direct partial reads and parity updates with a delta possible. Once enabled, it cannot be disabled.
 
 :::
@@ -94,7 +94,7 @@ All the numbers in these two sections were computed and checked with an independ
 
 | Concept | Definition | Default |
 |---|---|---|
-| `stripe_unit` (chunk size) | the data bytes of one shard in one stripe | 0 in `osd_pool_erasure_code_stripe_unit`, meaning 4K, or 16K if the pool is optimized and the plugin supports it |
+| `stripe_unit` (chunk size) | the data bytes of one shard in one stripe | 4K in Tentacle (`osd_pool_erasure_code_stripe_unit=4K`); in main the default is 0, meaning 4K, or 16K if the pool is optimized and the plugin supports it |
 | `stripe_width` | k × stripe_unit | for k=4: 16K or 64K |
 | shard object | `ghobject_t` with `shard_id` of 0..k+m−1 | on the OSD with an onode key containing shard + 0x80 (chapter 24) |
 
