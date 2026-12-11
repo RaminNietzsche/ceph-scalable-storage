@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 8: the mixed SSD/HDD rule does not keep N+1 OSDs; `emit` stops at the pool size, so the PG gets the SSD and N-1 HDDs and the SSD can share a host with one of them.
 - Chapter 30: the `dump_store_shards` command and store-shard balancing are marked as main-branch features that Tentacle does not have.
 - Appendix C: the OSD flag is `nodeep-scrub`, not `nodeep_scrub`.
 - Chapters 2, 4 and 6 (Persian): smoother wording in the Windows/VMware, CloudStack, read/write split, Nextcloud, video streaming, ceph-dokan and HPC comparison sections.
