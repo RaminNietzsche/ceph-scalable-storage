@@ -682,7 +682,7 @@ The numbers in this section come from real CRUSH mappings, not random placement.
 
 ## PG count and "copysets" {#sec-01-11-1}
 
-::: {.algo #alg-01-1 title="Probability of losing a PG when three OSDs fail at the same time" src="Exact computation on the CRUSH mapping with osdmaptool; default mon_target_pg_per_osd = 200 from src/common/options/mgr.yaml.in" complexity="O(pg_num) for mapping and counting"}
+::: {.algo #alg-01-1 title="Probability of losing a PG when three OSDs fail at the same time" src="Exact computation on the CRUSH mapping with osdmaptool; default mon_target_pg_per_osd = 200 in main and Umbrella, 100 in Tentacle, from src/common/options/mgr.yaml.in" complexity="O(pg_num) for mapping and counting"}
 :::
 
 ```text

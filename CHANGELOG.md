@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 1: «گره» instead of «node» in the Persian text; the heading for declustered rebuild says «توزیع‌شده»; the PG-loss algorithm notes that the mon_target_pg_per_osd default is 100 in Tentacle and 200 in main and Umbrella.
 - Persian text: «فراداده» everywhere instead of the mixed «متادیتا», and «گره» instead of «node» in chapter 5.
 - Chapter 18: the RBD trash only helps after `rbd trash mv` or with `rbd_move_to_trash_on_remove` on; plain `rbd rm` deletes the image at once.
 - Chapter 17: about 2.3% of deep-scrub delays are clipped at each limit (about 4.6% in total), matching the ±2σ clamp in ScrubJob::adjust_deep_schedule; a stray comma in the Persian text.
