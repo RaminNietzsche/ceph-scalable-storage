@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 17: about 2.3% of deep-scrub delays are clipped at each limit (about 4.6% in total), matching the ±2σ clamp in ScrubJob::adjust_deep_schedule; a stray comma in the Persian text.
 - Chapters 1 and 7 (Persian): verb agreement with «راهنماهای قدیمی‌تر» and a doubled «تا» in the capacity example.
 - Reading paths and quizzes (Persian): daemon, ایندکس and جای‌گذاری written as in the chapters.
 - Cheat sheet (Persian): the same terms as the chapters (شیء, daemon, گره, bucket, balancer, crash, تأخیر, Kubernetes) instead of آبجکت, دیمن, نود, باکت, ترازگر and کرش; spelling of ارائه.

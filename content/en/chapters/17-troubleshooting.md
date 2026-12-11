@@ -296,7 +296,7 @@ guaranteed_offset: shallow = min × (2 + ratio) , deep = deep + 3·sdv + 10 s
 **Numerical example (defaults: min 1 day, randomize 0.5, deep 7 days, cv 0.2).**
 
 - **Shallow scrub:** the next one is uniformly distributed between 1 and 1.5 days after the last scrub.
-- **Deep scrub:** sdv = 1.4 days, and the sample is clipped to the range 4.2 to 9.8 days. In a simulation of 100000 samples, about 68% fell between 5.6 and 8.4 days (0.8 to 1.2 times), and about 2.3% landed exactly on the two limits.
+- **Deep scrub:** sdv = 1.4 days, and the sample is clipped to the range 4.2 to 9.8 days. In a simulation of 100000 samples, about 68% fell between 5.6 and 8.4 days (0.8 to 1.2 times), and about 2.3% landed exactly on each limit (about 4.6% in total).
 
 The long_desc of the `osd_deep_scrub_interval_cv` option says 95% are within [0.8, 1.2]. But with cv = 0.2 this range is only one standard deviation. 95% lie within ±2σ, that is [0.6, 1.4]. This inconsistency is in the option's help text, not in the behaviour. For a cluster with 4096 PGs, this spread means about 585 deep scrubs per day on average (4096/7), without all of them starting on the same day.
 
