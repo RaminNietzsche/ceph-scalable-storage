@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapters 1 and 7 (Persian): verb agreement with «راهنماهای قدیمی‌تر» and a doubled «تا» in the capacity example.
 - Reading paths and quizzes (Persian): daemon, ایندکس and جای‌گذاری written as in the chapters.
 - Cheat sheet (Persian): the same terms as the chapters (شیء, daemon, گره, bucket, balancer, crash, تأخیر, Kubernetes) instead of آبجکت, دیمن, نود, باکت, ترازگر and کرش; spelling of ارائه.
 - Persian edition: a CRUSH, lifecycle or alert rule is always «قاعده» (as in the glossary), instead of a mix of «قانون» and «قاعده»; «قانون Little» is unchanged.
