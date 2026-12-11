@@ -215,7 +215,7 @@ rbd mirror image demote vmpool/db01
 rbd mirror image resync vmpool/db01
 ```
 
-When A is in sync again, move back with a planned switchover. Never promote on both sites while both are reachable by clients: two primaries with writes on both is split brain at the block level, and one side's writes are discarded by the resync. `rbd_mirroring_replay_delay` can delay the replay on the secondary site, which gives a window to stop a mistake from reaching it.
+When A is in sync again, move back with a planned switchover. Never promote on both sites while both are reachable by clients: two primaries with writes on both is split brain at the block level, and one side's writes are discarded by the resync. In journal mode, `rbd_mirroring_replay_delay` can delay the replay on the secondary site, which gives a window to stop a mistake from reaching it; snapshot mode ignores it (chapter 18).
 
 # CephFS mirroring
 
