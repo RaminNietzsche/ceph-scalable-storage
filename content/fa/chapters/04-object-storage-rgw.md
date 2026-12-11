@@ -758,7 +758,7 @@ radosgw-admin bucket check --bucket=photos --check-objects --fix
 
 ## API مدیریتی REST (Admin Ops) {#sec-04-12-3}
 
-`radosgw-admin` مستقیم با RADOS حرف می‌زند؛ پس روی ماشینی که اجرا می‌شود به کلید cephx و پیکربندی کلاستر نیاز دارد. RGW بیشتر همین عملیات کاربر، باکت، سهمیه و مصرف را از راه HTTP هم ارائه می‌کند، زیر مسیری که `rgw_admin_entry` تعیین می‌کند (پیش‌فرض `admin`) و با امضایی دقیقاً مثل یک درخواست S3. وقتی یک پورتال سلف‌سرویس، یک سامانه‌ی صورت‌حساب یا یک کار خودکار باید کاربران و سهمیه‌ها را بدون کلید cephx و بدون دسترسی به شبکه‌ی کلاستر مدیریت کند، از این API استفاده کنید. CLI را برای کارهای تعمیری (بررسی index، reshard، gc، multisite) و ساختن نخستین کاربر مدیر نگه دارید. `rgw_admin_entry` را روی `admin` باقی بگذارید، چون تکثیر multisite به همین مقدار وابسته است.
+`radosgw-admin` مستقیم با RADOS حرف می‌زند؛ پس روی ماشینی که اجرا می‌شود به کلید cephx و پیکربندی کلاستر نیاز دارد. RGW بیشتر همین عملیات کاربر، bucket، سهمیه و مصرف را از راه HTTP هم ارائه می‌کند، زیر مسیری که `rgw_admin_entry` تعیین می‌کند (پیش‌فرض `admin`) و با امضایی دقیقاً مثل یک درخواست S3. وقتی یک پورتال سلف‌سرویس، یک سامانه‌ی صورت‌حساب یا یک کار خودکار باید کاربران و سهمیه‌ها را بدون کلید cephx و بدون دسترسی به شبکه‌ی کلاستر مدیریت کند، از این API استفاده کنید. CLI را برای کارهای تعمیری (بررسی index، reshard، gc، multisite) و ساختن نخستین کاربر مدیر نگه دارید. `rgw_admin_entry` را روی `admin` باقی بگذارید، چون تکثیر multisite به همین مقدار وابسته است.
 
 دسترسی با caps کاربر کنترل می‌شود، نه با bucket policy. مستندات cap لازم برای هر عملیات را نام برده است: `info=read`، `usage=read` یا `write`، `users=read` یا `write` (یا گزینه‌ی محدودتر `user-info-without-keys=read`)، `buckets=read` یا `write` و `accounts=read` یا `write`. به کاربر خودکارسازی فقط همان چیزی را بدهید که لازم دارد:
 
@@ -778,7 +778,7 @@ AUTH="$PORTAL_ACCESS_KEY:$PORTAL_SECRET_KEY"
 # اطلاعات کاربر (users=read)
 curl -s --aws-sigv4 "$SIG" --user "$AUTH" "$EP/admin/user?format=json&uid=alice" | jq .
 
-# باکت‌های یک کاربر همراه با آمار (buckets=read)
+# bucketهای یک کاربر همراه با آمار (buckets=read)
 curl -s --aws-sigv4 "$SIG" --user "$AUTH" "$EP/admin/bucket?format=json&uid=alice&stats=true" | jq '.[].bucket'
 
 # تنظیم سهمیه‌ی کاربر (users=write): بخوانید، تغییر دهید، برگردانید

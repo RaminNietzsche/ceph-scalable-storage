@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Cheat sheet (Persian): the same terms as the chapters (شیء, daemon, گره, bucket, balancer, crash, تأخیر, Kubernetes) instead of آبجکت, دیمن, نود, باکت, ترازگر and کرش; spelling of ارائه.
 - Persian edition: a CRUSH, lifecycle or alert rule is always «قاعده» (as in the glossary), instead of a mix of «قانون» and «قاعده»; «قانون Little» is unchanged.
 - Chapter 41 and glossary: in Tentacle the RGW rate limiter checks the user (or anonymous) and bucket levels; the account level exists only in the main branch. Glossary: Reed-Solomon is an MDS (maximum distance separable) code, not related to the CephFS MDS; one Persian term for erasure coding.
 - Persian edition: an RBD image is written «image» everywhere, as in the rest of the book, instead of «تصویر/تصاویر» (about 80 places, glossary included).

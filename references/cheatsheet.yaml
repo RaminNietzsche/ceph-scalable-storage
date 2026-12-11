@@ -26,7 +26,7 @@ categories:
         en: Cluster raw capacity and per-pool space usage overview
         ref: sec-01-9-2
       - cmd: ceph df detail
-        fa: جزئیات دقیق فضای مصرفی و تعداد آبجکت‌های هر pool
+        fa: جزئیات دقیق فضای مصرفی و تعداد اشیای هر pool
         en: Detailed capacity, stored bytes and object counts per pool
         ref: sec-07-7
       - cmd: ceph fsid
@@ -34,19 +34,19 @@ categories:
         en: Print cluster FSID to confirm target cluster identity
         ref: sec-01-7-3
       - cmd: ceph versions
-        fa: نمایش نسخه‌ی نصب‌شده‌ی تمام دیمن‌ها به تفکیک نوع
+        fa: نمایش نسخه‌ی نصب‌شده‌ی تمام daemonها به تفکیک نوع
         en: Show running Ceph versions grouped by daemon type
         ref: sec-07-6
       - cmd: ceph crash ls
-        fa: فهرست کرش‌های ثبت‌شده‌ی دیمن‌ها در کلاستر
+        fa: فهرست crashهای ثبت‌شده‌ی daemonها در کلاستر
         en: List recorded daemon crash reports across the cluster
         ref: sec-17-2
       - cmd: ceph crash info <crash-id>
-        fa: نمایش جزئیات و backtrace یک گزارش کرش مشخص
+        fa: نمایش جزئیات و backtrace یک گزارش crash مشخص
         en: Inspect details and backtrace of a specific crash report
         ref: sec-17-2
       - cmd: ceph crash archive-all
-        fa: بایگانی‌کردن همه‌ی گزارش‌های کرش برای رفع هشدار سلامت
+        fa: بایگانی‌کردن همه‌ی گزارش‌های crash برای رفع هشدار سلامت
         en: Archive all new crash reports to clear health warnings
         ref: sec-17-2
 
@@ -55,7 +55,7 @@ categories:
     en: MON & MGR
     commands:
       - cmd: ceph quorum_status
-        fa: وضعیت کامل quorum، رهبر فعلی و نودهای عضو MON
+        fa: وضعیت کامل quorum، رهبر فعلی و گره‌های عضو MON
         en: Full MON quorum status, leader and connectivity scores
         ref: sec-17-3
       - cmd: ceph mon stat
@@ -84,7 +84,7 @@ categories:
         en: List enabled and available MGR modules
         ref: sec-09-4
       - cmd: ceph mgr module enable <module>
-        fa: فعال‌سازی یک ماژول مدیریتی روی دیمن MGR
+        fa: فعال‌سازی یک ماژول مدیریتی روی daemon MGR
         en: Enable a manager module on the active MGR
         ref: sec-09-4
       - cmd: ceph mgr module disable <module>
@@ -100,11 +100,11 @@ categories:
         en: Dump all centralized config options stored on MONs
         ref: sec-01-7-6
       - cmd: ceph config get <who> <option>
-        fa: خواندن مقدار مؤثر یک تنظیم برای دیمن یا رده‌ی مشخص
+        fa: خواندن مقدار مؤثر یک تنظیم برای daemon یا رده‌ی مشخص
         en: Read effective configuration value for a daemon or type
         ref: sec-19-9
       - cmd: ceph config set <who> <option> <value>
-        fa: اعمال سراسری یک تنظیم جدید روی دیمن یا گروه دیمن‌ها
+        fa: اعمال سراسری یک تنظیم جدید روی daemon یا گروه daemonها
         en: Set a centralized config option for a daemon or scope
         ref: sec-19-9
 
@@ -219,7 +219,7 @@ categories:
         en: Create a replicated CRUSH rule scoped to a device class
         ref: sec-08-10
       - cmd: ceph osd crush reweight <name> <weight>
-        fa: تغییر دستی وزن CRUSH یک OSD یا باکت (باعث جابه‌جایی داده می‌شود)
+        fa: تغییر دستی وزن CRUSH یک OSD یا bucket (باعث جابه‌جایی داده می‌شود)
         en: Change CRUSH weight of a bucket or OSD (triggers backfill)
         ref: sec-08-7
         danger: true
@@ -241,7 +241,7 @@ categories:
         ref: sec-17-5
 
   - id: balancer
-    fa: ترازگر (Balancer) و upmap
+    fa: balancer و upmap
     en: Balancer & upmap
     commands:
       - cmd: ceph balancer status
@@ -249,15 +249,15 @@ categories:
         en: Show balancer status, active mode and optimization plans
         ref: sec-07-7
       - cmd: ceph balancer mode upmap
-        fa: تنظیم روش کار ترازگر روی upmap برای توزیع دقیق PGها
+        fa: تنظیم روش کار balancer روی upmap برای توزیع دقیق PGها
         en: Configure the balancer to use upmap overrides
         ref: sec-19-6
       - cmd: ceph balancer on
-        fa: روشن‌کردن اجرای خودکار ماژول ترازگر در پس‌زمینه
+        fa: روشن‌کردن اجرای خودکار ماژول balancer در پس‌زمینه
         en: Enable automatic background balancing
         ref: sec-07-7
       - cmd: ceph balancer off
-        fa: متوقف‌کردن اجرای خودکار ترازگر پیش از تغییرات دستی
+        fa: متوقف‌کردن اجرای خودکار balancer پیش از تغییرات دستی
         en: Disable automatic balancing before manual adjustments
         ref: sec-19-6
       - cmd: ceph balancer eval
@@ -265,7 +265,7 @@ categories:
         en: Evaluate current PG distribution imbalance score
         ref: sec-19-8
       - cmd: ceph balancer eval-verbose
-        fa: گزارش جزئیات توزیع PG هر OSD در ارزیابی ترازگر
+        fa: گزارش جزئیات توزیع PG هر OSD در ارزیابی balancer
         en: Print per-OSD PG distribution scores and variance
         ref: sec-19-8
       - cmd: ceph balancer optimize <plan>
@@ -298,11 +298,11 @@ categories:
     en: BlueStore & devices
     commands:
       - cmd: ceph device ls
-        fa: فهرست تمام دیسک‌های فیزیکی شناسایی‌شده و دیمن‌های متصل
+        fa: فهرست تمام دیسک‌های فیزیکی شناسایی‌شده و daemonهای متصل
         en: List all physical storage devices and mapped daemons
         ref: sec-12-4
       - cmd: ceph device info <devid>
-        fa: اطلاعات سخت‌افزاری، مدل، شماره سریال و دیمن میزبان دیسک
+        fa: اطلاعات سخت‌افزاری، مدل، شماره سریال و daemon میزبان دیسک
         en: Display hardware metadata and daemon mapping for a device
         ref: sec-12-4
       - cmd: ceph device monitoring on
@@ -365,7 +365,7 @@ categories:
         en: List RBD images in a pool with sizes and formats
         ref: sec-02-4-1
       - cmd: rbd info <pool>/<image>
-        fa: نمایش ویژگی‌ها، اندازه‌ی آبجکت و پیشوند داده‌ی یک image
+        fa: نمایش ویژگی‌ها، اندازه‌ی شیء و پیشوند داده‌ی یک image
         en: Inspect image size, features, object prefix and parent
         ref: sec-02-4-1
       - cmd: rbd resize <pool>/<image> --size 40G
@@ -405,16 +405,16 @@ categories:
         en: Move an image to the RBD trash bin instead of immediate purge
         ref: sec-02-5-5
       - cmd: rbd rm <pool>/<image>
-        fa: حذف فوری و کامل تمام آبجکت‌های یک image از RADOS
+        fa: حذف فوری و کامل تمام اشیای یک image از RADOS
         en: Permanently delete an RBD image and its data objects
         ref: sec-02-5-5
         danger: true
       - cmd: rbd mirror pool status <pool> --verbose
-        fa: بررسی وضعیت همگام‌سازی و تاخیر تکرار بین سایت‌های rbd-mirror
+        fa: بررسی وضعیت همگام‌سازی و تأخیر تکرار بین سایت‌های rbd-mirror
         en: Show detailed rbd-mirror replication health and lag per image
         ref: sec-02-6-3
       - cmd: ceph orch apply nvmeof --pool <pool> --group <grp> --placement "<hosts>"
-        fa: استقرار درگاه NVMe-oF روی cephadm برای ارایه‌ی دیسک‌های RBD
+        fa: استقرار درگاه NVMe-oF روی cephadm برای ارائه‌ی دیسک‌های RBD
         en: Deploy NVMe-oF gateway service backed by an RBD pool
         ref: sec-02-10
         since: tentacle
@@ -446,7 +446,7 @@ categories:
         en: List configured CephFS file systems and their pools
         ref: sec-06-2
       - cmd: ceph fs status <fs>
-        fa: وضعیت دیمن‌های MDS فعال، standby و میزان مصرف poolها
+        fa: وضعیت daemonهای MDS فعال، standby و میزان مصرف poolها
         en: Show active/standby MDS ranks and pool usage for a FS
         ref: sec-06-2
       - cmd: ceph fs set <fs> max_mds 2
@@ -458,7 +458,7 @@ categories:
         en: Create client cephx credentials scoped to a CephFS path
         ref: sec-06-3
       - cmd: ceph fs subvolumegroup create <fs> <group>
-        fa: ساخت گروه subvolume (مثلاً برای جداسازی کلاستر کوبرنتیز)
+        fa: ساخت گروه subvolume (مثلاً برای جداسازی کلاستر Kubernetes)
         en: Create a subvolume group for CSI or tenant isolation
         ref: sec-06-7
       - cmd: ceph fs subvolume create <fs> <subvol> --size 10737418240
@@ -474,7 +474,7 @@ categories:
         en: Take a snapshot of a specific CephFS subvolume
         ref: sec-06-7
       - cmd: ceph fs fail <fs>
-        fa: ازکاراندازی فوری فایل‌سیستم و توقف دیمن‌های MDS آن
+        fa: ازکاراندازی فوری فایل‌سیستم و توقف daemonهای MDS آن
         en: Take a CephFS file system offline and stop its MDS ranks
         ref: sec-06-9
         danger: true
@@ -506,23 +506,23 @@ categories:
         ref: sec-04-13
         since: squid
       - cmd: radosgw-admin bucket list
-        fa: فهرست نام تمامی باکت‌های ثبت‌شده در کلاستر RGW
+        fa: فهرست نام تمامی bucketهای ثبت‌شده در کلاستر RGW
         en: List all bucket names across the RGW zone
         ref: sec-04-12
       - cmd: radosgw-admin bucket stats --bucket=<bucket>
-        fa: آمار حجم، تعداد آبجکت، شاردهای ایندکس و مالک باکت
+        fa: آمار حجم، تعداد اشیا، شاردهای ایندکس و مالک bucket
         en: Show object count, size, index shards and owner of a bucket
         ref: sec-04-12
       - cmd: radosgw-admin bucket reshard --bucket=<bucket> --num-shards=16
-        fa: تغییر دستی تعداد شاردهای ایندکس یک باکت بزرگ
+        fa: تغییر دستی تعداد شاردهای ایندکس یک bucket بزرگ
         en: Manually reshard a bucket index to a target shard count
         ref: sec-04-10
       - cmd: radosgw-admin gc list --include-all
-        fa: نمایش آبجکت‌های حذف‌شده که در صف پاک‌سازی garbage collection هستند
+        fa: نمایش اشیای حذف‌شده که در صف پاک‌سازی garbage collection هستند
         en: List pending RGW objects queued for garbage collection
         ref: sec-04-12
       - cmd: radosgw-admin gc process --include-all
-        fa: اجرای فوری پاک‌سازی آبجکت‌های سررسیدشده در صف GC
+        fa: اجرای فوری پاک‌سازی اشیای سررسیدشده در صف GC
         en: Run garbage collection now to reclaim deleted object space
         ref: sec-04-12
       - cmd: radosgw-admin dedup estimate
@@ -551,11 +551,11 @@ categories:
         en: Check overall multisite metadata and data sync lag
         ref: sec-05-6
       - cmd: radosgw-admin bucket sync status --bucket=<bucket>
-        fa: بررسی پیشرفت همگام‌سازی شاردهای یک باکت خاص در multisite
+        fa: بررسی پیشرفت همگام‌سازی شاردهای یک bucket خاص در multisite
         en: Inspect per-shard multisite sync progress for one bucket
         ref: sec-05-6
       - cmd: radosgw-admin metadata sync status
-        fa: بررسی وضعیت همگام‌سازی فراداده (کاربران و باکت‌ها) از zone اصلی
+        fa: بررسی وضعیت همگام‌سازی فراداده (کاربران و bucket‌ها) از zone اصلی
         en: Check metadata sync status from the master zone
         ref: sec-05-6
 
@@ -677,7 +677,7 @@ categories:
         en: Register a new host under cephadm orchestration
         ref: sec-01-7-4
       - cmd: ceph orch host drain <host>
-        fa: تخلیه‌ی تدریجی دیمن‌ها و OSDهای یک میزبان پیش از حذف
+        fa: تخلیه‌ی تدریجی daemonها و OSDهای یک میزبان پیش از حذف
         en: Gracefully drain all daemons and OSDs from a host
         ref: sec-19-4
         danger: true
@@ -687,11 +687,11 @@ categories:
         ref: sec-19-4
         danger: true
       - cmd: ceph orch ls
-        fa: نمایش وضعیت سرویس‌های اعلامی (تعداد دیمن درخواستی و فعال)
+        fa: نمایش وضعیت سرویس‌های اعلامی (تعداد daemon درخواستی و فعال)
         en: List declarative services with running vs desired counts
         ref: sec-07-2
       - cmd: ceph orch ps
-        fa: فهرست تمام دیمن‌های در حال اجرا با نسخه‌ی کانتینر و میزبان
+        fa: فهرست تمام daemonهای در حال اجرا با نسخه‌ی کانتینر و میزبان
         en: List all running Ceph daemons, hosts, versions and status
         ref: sec-07-2
       - cmd: ceph orch apply -i <spec.yaml>
@@ -708,7 +708,7 @@ categories:
         ref: sec-09-6
         since: tentacle
       - cmd: ceph orch daemon restart <daemon>
-        fa: راه‌اندازی مجدد ایمن یک دیمن خاص از طریق orchestrator
+        fa: راه‌اندازی مجدد ایمن یک daemon خاص از طریق orchestrator
         en: Restart a specific daemon managed by cephadm
         ref: sec-07-2
       - cmd: ceph orch pause
@@ -721,7 +721,7 @@ categories:
     en: Upgrade
     commands:
       - cmd: ceph orch upgrade check --image <image>
-        fa: بررسی آمادگی کلاستر و دریافت فهرست دیمن‌های قابل ارتقا
+        fa: بررسی آمادگی کلاستر و دریافت فهرست daemonهای قابل ارتقا
         en: Dry-run upgrade check showing target versions per daemon
         ref: sec-19-2
       - cmd: ceph orch upgrade start --image <image>
@@ -734,7 +734,7 @@ categories:
         ref: sec-07-6
         since: umbrella
       - cmd: ceph orch upgrade status
-        fa: پیگیری پیشرفت لحظه‌ای فرآیند ارتقا و دیمن در حال به‌روزرسانی
+        fa: پیگیری پیشرفت لحظه‌ای فرآیند ارتقا و daemon در حال به‌روزرسانی
         en: Monitor live rolling upgrade progress and active daemon
         ref: sec-19-2
       - cmd: ceph orch upgrade pause
@@ -760,7 +760,7 @@ categories:
         ref: appJ
 
   - id: debug
-    fa: عیب‌یابی و دیباگ
+    fa: عیب‌یابی و اشکال‌زدایی
     en: Troubleshooting & debug
     commands:
       - cmd: ceph tell osd.<id> dump_ops_in_flight
@@ -794,7 +794,7 @@ categories:
         en: Force immediate deep-scrub checksum verification on a PG
         ref: sec-17-10
       - cmd: ceph pg <pgid> mark_unfound_lost delete
-        fa: حذف اجباری آبجکت‌های unfound برای آزادشدن PG (باعث از دست رفتن داده می‌شود)
+        fa: حذف اجباری اشیای unfound برای آزادشدن PG (باعث از دست رفتن داده می‌شود)
         en: Force PG recovery by deleting unfound objects (data loss)
         ref: sec-17-11
         danger: true
@@ -825,7 +825,7 @@ categories:
     en: Performance & benchmark
     commands:
       - cmd: ceph osd perf
-        fa: نمایش لحظه‌ای تاخیر commit و apply همه‌ی OSDها (میلی‌ثانیه)
+        fa: نمایش لحظه‌ای تأخیر commit و apply همه‌ی OSDها (میلی‌ثانیه)
         en: Report live commit and apply latency per OSD in ms
         ref: sec-10-6
       - cmd: ceph tell osd.<id> bench
@@ -833,15 +833,15 @@ categories:
         en: Run built-in sequential write benchmark on a single OSD
         ref: sec-10-4
       - cmd: rados -p <pool> bench 60 write --no-cleanup
-        fa: آزمون سرعت نوشتن در سطح RADOS همراه با نگه‌داری آبجکت‌ها برای تست خواندن
+        fa: آزمون سرعت نوشتن در سطح RADOS همراه با نگه‌داری اشیا برای تست خواندن
         en: Benchmark RADOS write throughput and retain objects for read tests
         ref: sec-10-4
       - cmd: rados -p <pool> bench 60 seq
-        fa: آزمون سرعت خواندن متوالی روی آبجکت‌های ساخته‌شده در RADOS
+        fa: آزمون سرعت خواندن متوالی روی اشیای ساخته‌شده در RADOS
         en: Benchmark sequential RADOS read throughput on existing objects
         ref: sec-10-4
       - cmd: rados -p <pool> cleanup
-        fa: پاک‌کردن آبجکت‌های آزمایشی به‌جامانده از بنچمارک rados bench
+        fa: پاک‌کردن اشیای آزمایشی به‌جامانده از بنچمارک rados bench
         en: Remove leftover benchmark objects from a test pool
         ref: sec-10-4
       - cmd: rbd bench --io-type write <pool>/<image>
@@ -849,7 +849,7 @@ categories:
         en: Benchmark librbd write IOPS and bandwidth on an RBD image
         ref: sec-10-5
       - cmd: ceph daemon osd.<id> perf dump
-        fa: خروجی تمام شمارنده‌ها و هیستوگرام‌های کارایی داخلی یک دیمن
+        fa: خروجی تمام شمارنده‌ها و هیستوگرام‌های کارایی داخلی یک daemon
         en: Dump all internal perf counters and latency histograms
         ref: sec-20-3
       - cmd: ceph config set osd osd_mclock_profile high_recovery_ops
