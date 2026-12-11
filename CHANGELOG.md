@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 25: the hand-encoded WriteBatch is 31 bytes, not 32; the SST table now gives the about 0.017% false-positive rate of the cache-local Bloom filter computed later in the chapter, instead of 0.01%.
 - Chapter 23: the block-device section now says the PMEM device type is still present in Tentacle and only removed in main, matching the chapter's later note.
 - Chapter 22: `OSD::ms_fast_dispatch` records the sender epochs and does not itself reject older-epoch ops (the PG discards stale ones with `can_discard_request`); `do_op_impl` and `BlueStore_components.h` are marked as main-only.
 - Chapter 20: the CephOSDFlapping example sees six 0-to-1 recoveries (not seven) at second 585, the alert already fires at second 525 because the rule has no `for`, and four flaps, not six, stay below the threshold.

@@ -79,7 +79,7 @@ This design explains why removing or lowering `min_write_buffer_number_to_merge`
 | Part | Content | Ceph option |
 |---|---|---|
 | data block | sorted keys with the shared prefix removed; a restart point every 16 keys | `rocksdb_block_size=4_K` |
-| filter | a whole-file or partitioned bloom filter | `rocksdb_bloom_bits_per_key=20` (false positive rate about 0.01%) |
+| filter | a whole-file or partitioned bloom filter | `rocksdb_bloom_bits_per_key=20` (false positive rate about 0.017% with RocksDB's cache-local Bloom; see the section "The cache-line-local Bloom filter") |
 | index | the last key of each block → (offset, size) | `rocksdb_metadata_block_size=4_K` |
 | cache | data, index and filter blocks in the block cache | `rocksdb_cache_size=512_M` (varies with autotune), `rocksdb_cache_type=binned_lru`, `rocksdb_cache_index_and_filter_blocks=true` |
 | footer | BlockHandles, format_version, magic | — |
@@ -163,7 +163,7 @@ To see what a BlueStore transaction looks like on the WAL, we hand-encode a hypo
 | `08 07` | SingleDelete-in-CF type + CF ID 7 |
 | `03 4c 34 32` | key length 3 + "L42" |
 
-These 32 bytes are then written as the payload of a WAL record, with a 7-byte header (crc + length + type `kFullType`), into the current 32K block. If the payload crosses the end of the block, it is split into First/Middle/Last records. If fewer than 7 bytes remain to the end of the block, those few bytes are filled with zeros.
+These 31 bytes are then written as the payload of a WAL record, with a 7-byte header (crc + length + type `kFullType`), into the current 32K block. If the payload crosses the end of the block, it is split into First/Middle/Last records. If fewer than 7 bytes remain to the end of the block, those few bytes are filled with zeros.
 
 ::: {.deep}
 **Real BlueStore keys:** for prefixes that have their own CF, the prefix's first character is not repeated in the RocksDB key, because the CF itself identifies the prefix. In the default CF, the key is combined as `prefix + 0x00 + key` (`combine_strings`). That is why, when you look directly at the default CF with `ldb`, you see keys like `S\0nid_max`.

@@ -79,7 +79,7 @@ memtable به‌طور پیش‌فرض یک skiplist است. با پیش‌فر�
 | بخش | محتوا | گزینه‌ی Ceph |
 |---|---|---|
 | data block | کلیدهای مرتب با پیشوند مشترک حذف‌شده؛ هر ۱۶ کلید یک restart point | `rocksdb_block_size=4_K` |
-| filter | bloom filter کل فایل یا پارتیشن‌بندی‌شده | `rocksdb_bloom_bits_per_key=20` (نرخ مثبت کاذب حدود ۰٫۰۱٪) |
+| filter | bloom filter کل فایل یا پارتیشن‌بندی‌شده | `rocksdb_bloom_bits_per_key=20` (نرخ مثبت کاذب حدود ۰٫۰۱۷٪ با Bloom محلی RocksDB؛ بخش «فیلتر Bloom محلی در cache line» را ببینید) |
 | index | آخرین کلید هر بلوک → (offset، size) | `rocksdb_metadata_block_size=4_K` |
 | کش | بلوک‌های داده، index و filter در block cache | `rocksdb_cache_size=512_M` (با autotune متغیر)، `rocksdb_cache_type=binned_lru`، `rocksdb_cache_index_and_filter_blocks=true` |
 | footer | BlockHandleها، format_version، magic | — |
@@ -163,7 +163,7 @@ ceph config set osd bluestore_rocksdb_options_annex "max_background_jobs=6"   # 
 | `08 07` | نوع SingleDelete در CF + شناسه‌ی CF ۷ |
 | `03 4c 34 32` | طول کلید ۳ + «L42» |
 
-این ۳۲ بایت سپس به‌عنوان payload یک رکورد WAL، با سرآیند ۷ بایتی (crc + طول + نوع `kFullType`)، در بلوک ۳۲K جاری نوشته می‌شود. اگر payload از انتهای بلوک بگذرد، به رکوردهای First/Middle/Last تقسیم می‌شود. اگر کمتر از ۷ بایت تا انتهای بلوک مانده باشد، آن چند بایت با صفر پر می‌شوند.
+این ۳۱ بایت سپس به‌عنوان payload یک رکورد WAL، با سرآیند ۷ بایتی (crc + طول + نوع `kFullType`)، در بلوک ۳۲K جاری نوشته می‌شود. اگر payload از انتهای بلوک بگذرد، به رکوردهای First/Middle/Last تقسیم می‌شود. اگر کمتر از ۷ بایت تا انتهای بلوک مانده باشد، آن چند بایت با صفر پر می‌شوند.
 
 ::: {.deep}
 **کلیدهای واقعی BlueStore:** برای پیشوندهایی که CF جدا دارند، نخستین نویسه‌ی پیشوند در کلید RocksDB تکرار نمی‌شود، چون خود CF پیشوند را مشخص می‌کند. در CF پیش‌فرض، کلید به شکل `prefix + 0x00 + key` ترکیب می‌شود (`combine_strings`). به همین دلیل وقتی با `ldb` مستقیم روی CF پیش‌فرض نگاه می‌کنید، کلیدهایی مثل `S\0nid_max` می‌بینید.
