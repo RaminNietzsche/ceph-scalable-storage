@@ -36,6 +36,7 @@ restructures the book.
 
 ### Fixed
 
+- Chapter 29: two cross-references pointed to Chapter 22; require-min-compat-client is covered in Chapter 28 and ceph pg query in Chapter 17.
 - Chapter 28: the worked mapping table now names the example object (rbd_data.10ab2c3d4e5f.0000000000000000), so its rjenkins hash can be reproduced.
 - Chapter 27: the automatic 16K stripe_unit for pools with allow_ec_optimizations exists only in main; Tentacle defaults osd_pool_erasure_code_stripe_unit to 4K, so 16K must be set in the profile.
 - Chapter 25: the hand-encoded WriteBatch is 31 bytes, not 32; the SST table now gives the about 0.017% false-positive rate of the cache-local Bloom filter computed later in the chapter, instead of 0.01%.

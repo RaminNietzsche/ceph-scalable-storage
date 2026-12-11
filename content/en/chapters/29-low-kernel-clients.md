@@ -196,7 +196,7 @@ We computed this table with an independent implementation of the same formula. F
 | RBD v1 (obsolete) | `"%s.%012llx"` | `rb.0.1234.000000000002` |
 | CephFS | `"%llx.%08llx"` (inode, object number) | `10000000000.00000002` |
 
-The object name is the input to the next stage. As chapter 28 showed with the name `rbd_data.10ab2c3d4e5f.0000000000000000`, the hash of the name leads to the PG, and CRUSH leads to the OSD. The kernel reimplements this same chain with its own C code (a same-version copy of `crush/` and `ceph_hash.c`). If the result differed from the user-space side by even one bit, the kernel client would go to the wrong OSD. That is why CRUSH features (tunables, straw2, MSR) are usable only after the kernel supports them (chapter 22, `require-min-compat-client`).
+The object name is the input to the next stage. As chapter 28 showed with the name `rbd_data.10ab2c3d4e5f.0000000000000000`, the hash of the name leads to the PG, and CRUSH leads to the OSD. The kernel reimplements this same chain with its own C code (a same-version copy of `crush/` and `ceph_hash.c`). If the result differed from the user-space side by even one bit, the kernel client would go to the wrong OSD. That is why CRUSH features (tunables, straw2, MSR) are usable only after the kernel supports them (chapter 28, `require-min-compat-client`).
 
 ## calc_target: choosing the OSD {#sec-29-7-2}
 
@@ -211,7 +211,7 @@ The steps in `net/ceph/osd_client.c` and `net/ceph/osdmap.c` are:
 5. `link_request` attaches the request to the session of that OSD (`struct ceph_osd`). If the target OSD is down, the request is linked to `homeless_osd` and no message is sent until the next map arrives.
 
 ::: {.deep}
-**Why do requests get "stuck"?** In `/sys/kernel/debug/ceph/<fsid>.client<id>/osdc`, the first column is the target OSD number. A request with no OSD number there (homeless), or one that has stayed on one OSD for a long time, means either the client has not received the new map (compare the `osdmap` file with the epoch in `ceph osd dump`) or the target PG is not active. In the second case the problem is on the cluster side and you should examine `ceph pg <pgid> query` (chapter 22), not the client.
+**Why do requests get "stuck"?** In `/sys/kernel/debug/ceph/<fsid>.client<id>/osdc`, the first column is the target OSD number. A request with no OSD number there (homeless), or one that has stayed on one OSD for a long time, means either the client has not received the new map (compare the `osdmap` file with the epoch in `ceph osd dump`) or the target PG is not active. In the second case the problem is on the cluster side and you should examine `ceph pg <pgid> query` (chapter 17), not the client.
 :::
 
 ## watch and exclusive lock in krbd {#sec-29-7-3}
