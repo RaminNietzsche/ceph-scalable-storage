@@ -792,6 +792,8 @@ curl -s --aws-sigv4 "$SIG" --user "$AUTH" -X PUT --data-binary @quota.json \
 
 The quota body is the same JSON that the read returns (`enabled`, `check_on_raw`, `max_size`, `max_size_kb`, `max_objects`), so read, change and write back instead of building it by hand. Errors come back as `AccessDenied` (403) for a missing cap, and `NoSuchUser`, `NoSuchBucket` or `NoSuchKey` (404). For larger programs, the documentation lists client libraries such as `go-ceph` (Go) and `rgwadmin` (Python).
 
+Mind how you encode query values. Until a recent fix on the main branch (upcoming, for the release after Umbrella), RGW url-decoded the query parameters of Admin Ops requests twice: an encoded `+` came out as a space, and `%25XX` came out as the byte `0xXX`, so `uid=tes%2574id` resolved to the user `testid`. After the fix the value is decoded once, as any client library expects. If you must manage users or keys whose names or secrets contain `+` or `%` on an older release, read the object back after you write it.
+
 ::: {.warn}
 A user with `users=write` can create keys for any user, including itself, so treat its keys like an admin password: keep them in a secret store, give the portal its own user, and send the API only over TLS. The usage operations return data only when `rgw_enable_usage_log` is enabled.
 :::
