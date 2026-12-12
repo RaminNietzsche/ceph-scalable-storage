@@ -327,6 +327,7 @@ pool 3 'rbd' replicated size 3 min_size 2 crush_rule 0 object_hash rjenkins pg_n
 # تکمیلی و به‌روز {#sec-36-10}
 
 - از Octopus به بعد، OSDMap فهرست کامل `removed_snaps` را نگه نمی‌دارد و به‌جای آن `removed_snaps_queue` و `purged_snaps` (و کلیدهای `PSN_` در SnapMapper) به کار می‌روند. clusterهای قدیمی‌تر رفتار دیگری داشتند.
+- هر OSD به‌صورت دوره‌ای SnapMapper را با `purged_snaps` مقایسه می‌کند (`OSD::scrub_purged_snaps`، تقریباً هر `osd_scrub_min_interval` یک بار، یا در صورت نیاز با فرمان daemon به نام `scrub_purged_snaps`) و snapهایی را که باید trim می‌شدند دوباره در صف می‌گذارد. تا امروز این مقایسه برای هر کلید mapping، `purged_snaps` را از ابتدا دوباره می‌پیمود و روی OSD با snapshotهای بسیار زیاد می‌توانست روزها یک هسته را مشغول نگه دارد؛ اصلاح، که همین حالا روی شاخه‌ی `tentacle` است (پس به احتمال زیاد در 20.2.6)، بازه‌های purged را یک بار می‌خواند، ادغام می‌کند و برای هر کلید جست‌وجوی دودویی می‌زند. همچنین جایی را که شناسه‌ی poolها به‌صورت رشته با ترتیب عددی فرق دارد (مثلاً pool 20 پیش از pool 3) و strayها از قلم می‌افتادند درست می‌کند.
 - در شاخه‌ی main، کپی cloneها در مهاجرت pool (`pool_migration`) استثنای خودش را در به‌روزرسانی `clone_overlap` دارد.
 - Crimson snapshot و snaptrim را با همان SnapSet و SnapMapper پیاده کرده است (`crimson/osd/osd_operations/snaptrim_event.cc`).
 

@@ -238,6 +238,8 @@ complete(list of (n, etag)):
 | `radosgw-admin {realm,zonegroup,zone,period} ...` / `sync status` | multisite (فصل ۴۲) |
 | `rgw-orphan-list` (زیرفرمان‌های `radosgw-admin orphans` منسوخ‌اند) | یافتن اشیای یتیم در pool داده |
 
+یادداشت درباره‌ی `rgw-orphan-list`: این ابزار فهرستش را با `radosgw-admin bucket radoslist` می‌سازد. تا امروز `radoslist` کلید OLH (سر منطقی شیء) یک شیء نسخه‌دار را از نام escapeشده‌ی index می‌ساخت؛ پس برای کلیدی که با `_` شروع می‌شد escape دو بار اعمال می‌شد و OLH واقعی هرگز فهرست نمی‌شد. اصلاح، که همین حالا روی شاخه‌ی `tentacle` است (پس به احتمال زیاد در 20.2.6)، به‌جای آن کلید index را parse می‌کند. در نسخه‌های قدیمی‌تر، پیش از حذف آنچه فهرست یتیم‌ها پیشنهاد می‌دهد، کلیدهای نسخه‌دار که با `_` شروع می‌شوند را دستی بررسی کنید.
+
 ```bash
 # مثال: manifest یک شیء 10 MiB در STANDARD
 radosgw-admin object stat --bucket photos --object big.bin | jq '.manifest | {obj_size, head_size, max_head_size, rules}'

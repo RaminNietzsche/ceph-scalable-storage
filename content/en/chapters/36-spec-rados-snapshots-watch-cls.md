@@ -327,6 +327,7 @@ The default `min_size` is zero, which means `size − size/2`; for size=3 that i
 # Supplementary and up to date {#sec-36-10}
 
 - Since Octopus, the OSDMap no longer keeps the full `removed_snaps` list; instead `removed_snaps_queue` and `purged_snaps` (and the `PSN_` keys in the SnapMapper) are used. Older clusters behaved differently.
+- Each OSD periodically audits its SnapMapper against `purged_snaps` (`OSD::scrub_purged_snaps`, about once per `osd_scrub_min_interval`, or on demand with the `scrub_purged_snaps` daemon command) and re-queues the snaps that should have been trimmed. Until now that audit re-scanned `purged_snaps` from its start for every mapping key, which on an OSD with very many snapshots could keep a core busy for days; the fix, already on the `tentacle` branch (so most likely in 20.2.6), reads the purged ranges once, merges them and binary-searches them per key. It also fixes missed strays when the pool ids sort differently as strings than as numbers (for example pool 20 before pool 3).
 - In the main branch, copying clones during pool migration (`pool_migration`) has its own exception in updating `clone_overlap`.
 - Crimson implements snapshots and snaptrim with the same SnapSet and SnapMapper (`crimson/osd/osd_operations/snaptrim_event.cc`).
 
