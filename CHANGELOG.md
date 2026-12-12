@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Appendix I (upgrade): upcoming packaging fix for Debian and Ubuntu, `ceph-common` now `Breaks`/`Replaces` `radosgw` up to 21.2.0 on the Umbrella branch (and `<< 22.0.0~` on main), so `dpkg` no longer stops on `/usr/bin/ceph-diff-sorted` when upgrading from radosgw 21.2.0.
 - Chapters 40 and 36: two Tentacle bug fixes already on the `tentacle` branch (most likely 20.2.6): `radosgw-admin bucket radoslist` (used by `rgw-orphan-list`) now stats the OLH of versioned keys that start with `_`, and the OSD's `purged_snaps` audit no longer rescans `purged_snaps` for every SnapMapper key.
 - Appendix J (security, TLS): upcoming Tentacle backport (likely 20.2.6), the beast frontend option `ssl_reload=<seconds>` reloads the certificate and key without a restart (default 0 = off; a failed reload keeps the old context); it is a frontend option, not a separate config option.
 - Chapters 6 and 3: upcoming on the Umbrella branch (21.2.1), `ceph nfs export apply` with no top-level `access_type` now defaults to `none` instead of `RO` (existing exports keep `RO`; how to fix one with `ceph nfs export info` and apply; Manila shares are fixed by the next access-rule change).

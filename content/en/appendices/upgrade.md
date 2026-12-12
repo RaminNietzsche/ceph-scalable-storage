@@ -264,6 +264,8 @@ ceph osd unset noout
 
 Restart the monitors one host at a time and check quorum after each, then the managers, then the OSDs one host (or one failure domain) at a time, waiting for `active+clean` before the next host. For CephFS, reduce each file system to one active MDS, stop the standbys, upgrade the last active one, then start the standbys and restore `max_mds`. RGW comes last. Only when `ceph versions` shows every OSD on the new release, run `require-osd-release`. On package-based clusters the cephx key rotation of step 2 is also manual for the daemon keys; follow the upstream cephx upgrade procedure, which also updates the `osd_key` label of each OSD.
 
+On Debian and Ubuntu, a later upgrade from Umbrella 21.2.0 has a packaging trap (upcoming fix, on the Umbrella branch and on main). In 21.2.0 the `radosgw` package still ships `ceph-diff-sorted` and three man pages that later builds ship in `ceph-common`. The `Breaks` and `Replaces` bounds of `ceph-common` stopped at `radosgw (<< 21.0.0)`, which does not cover 21.2.0, so if `dpkg` unpacks `ceph-common` first it stops with "trying to overwrite '/usr/bin/ceph-diff-sorted', which is also in package radosgw". The fix raises the bounds: on the Umbrella branch to `radosgw (<< 21.2.0+)`, on main to `<< 22.0.0~`. If you meet this error, you are installing packages from before the fix; take the fixed 21.2.x packages when they are published instead of forcing the overwrite.
+
 # Monitoring during the upgrade
 
 ```bash
