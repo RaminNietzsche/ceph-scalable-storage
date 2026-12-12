@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Chapters 4 and 41 and Appendix J: LIST and DELETE rate limits (`--max-list-ops`, `--max-delete-ops`, `rgw_ratelimit_interval`) are in Umbrella 21.2.0, not only on main (corrected in chapter 41); upcoming on main, the dashboard and its REST API expose them for users and buckets and change only the fields sent.
 - Chapters 8, 36 and 18: upcoming on the main branch (release V, `vampire`): `ceph osd pool migrate` needs clients with connection feature bit 54 (`OSD_STRETCH_ZONES`, now also named `POOL_MIGRATION`); `ceph osd set-require-min-compat-client vampire` sets the new `require_pool_migration` flag and turns older clients away; a peer with the bit gets the full pool encoding (version 35).
 - Chapter 20: a Traces bullet for the cephadm Jaeger services (Tentacle and Umbrella run jaeger-collector, jaeger-query and jaeger-agent on the 1.29 images); upcoming on main, cephadm moves to Jaeger v2.17 with one `jaeger` service, the OTLP gRPC port 4317 as default (`otlp_port`), `container_image_jaeger`, no `without_query`, and a migration of the old specs.
 - Appendix I (upgrade): upcoming packaging fix for Debian and Ubuntu, `ceph-common` now `Breaks`/`Replaces` `radosgw` up to 21.2.0 on the Umbrella branch (and `<< 22.0.0~` on main), so `dpkg` no longer stops on `/usr/bin/ceph-diff-sorted` when upgrading from radosgw 21.2.0.

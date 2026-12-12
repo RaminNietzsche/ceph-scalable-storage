@@ -242,6 +242,8 @@ radosgw-admin ratelimit enable --ratelimit-scope=user --uid=alice
 
 Rate limiting was added in Quincy, and in Umbrella the rate-limit response also carries a `Retry-After` header, which well-behaved clients use to back off.
 
+Umbrella (21.2.0) also added separate limits for bucket listing and for DELETE requests, `--max-list-ops` and `--max-delete-ops` of `radosgw-admin ratelimit set` (default `0`, unlimited), and a configurable accumulation interval, `rgw_ratelimit_interval`. (Upcoming, on the main branch: the dashboard's REST API for user and bucket rate limits and its user and bucket forms and detail views gain the same two limits, `max_list_ops` and `max_delete_ops`. The `PUT` calls now change only the fields you send, so a field you leave out keeps its value, and `0` disables that limit.)
+
 ## Subusers and Swift keys {#sec-04-4-3}
 
 The Swift API uses the concept of a subuser: an identity under a user with a specific access level and a Swift-specific key.

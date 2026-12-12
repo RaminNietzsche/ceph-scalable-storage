@@ -156,7 +156,7 @@ pseudocode
 tokens kept ×1000 (fixed point) ; interval = rgw_ratelimit_interval (60 s)
 on request, levels checked in order: user (or anonymous), bucket; main adds an account level first (each with its own bucket of tokens):
     elapsed = now - ts ; refill = limit × elapsed / interval  (capped at limit)
-    op type ∈ {read, write, list, delete}            # list/delete classes: main branch
+    op type ∈ {read, write, list, delete}            # list/delete classes: Umbrella and later
     if ops tokens < 1 or bytes tokens < 0:
         delay = ceil(needed × interval / limit) seconds → 503 SlowDown, Retry-After: delay
     else take 1 op token
@@ -271,7 +271,7 @@ aws --endpoint-url https://s3.example.test s3api put-bucket-lifecycle-configurat
 
 # تکمیلی و به‌روز {#sec-41-11}
 
-- دسته‌های list و delete در محدودیت نرخ و سرآیند `Retry-After` در شاخه‌ی main دیده می‌شوند؛ در نسخه‌های قدیمی‌تر فقط read و write وجود داشت.
+- دسته‌های list و delete در محدودیت نرخ و سرآیند `Retry-After` در Umbrella (21.2.0) آمدند؛ Tentacle و نسخه‌های قدیمی‌تر فقط read و write وجود داشت. (در راه، روی شاخه‌ی main: داشبورد هم می‌تواند این دو حد تازه را بگذارد.)
 - صف gc بر پایه‌ی cls ‏`rgw_gc` (صف دو مرحله‌ای روی یک شیء) است؛ نسخه‌های قدیمی از omap استفاده می‌کردند و مسیر مهاجرت در `RGWGC::list` هنوز هر دو را می‌خواند.
 - `rgw_lc_max_rules` ‏(1000) سقف قواعد یک bucket است.
 

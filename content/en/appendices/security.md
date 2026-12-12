@@ -279,6 +279,8 @@ radosgw-admin quota enable --quota-scope=bucket --uid=app1
 
 The limits are counted in each RGW instance separately, so with four gateways behind a load balancer a client can reach up to four times the configured value; divide accordingly. Set default quotas for new users and buckets with `rgw_user_default_quota_max_size` and `rgw_bucket_default_quota_max_objects`, and limit the number of buckets per user with `rgw_user_max_buckets`. A load balancer with connection limits and request timeouts is still needed in front: rate limiting happens after RGW has accepted and parsed the request.
 
+Since Umbrella (21.2.0) the limits also come in two more kinds, bucket listing (`--max-list-ops`) and DELETE requests (`--max-delete-ops`), which suits a client that scans buckets or deletes in bulk (chapter 4, [Quotas and rate limits](#sec-04-4-2)). Upcoming on the main branch: the dashboard and its REST API can set and show these two limits for users and buckets as well.
+
 # Hardening checklist
 
 | Area | Check | Option or command |

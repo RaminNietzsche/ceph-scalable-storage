@@ -156,7 +156,7 @@ pseudocode
 tokens kept ×1000 (fixed point) ; interval = rgw_ratelimit_interval (60 s)
 on request, levels checked in order: user (or anonymous), bucket; main adds an account level first (each with its own bucket of tokens):
     elapsed = now - ts ; refill = limit × elapsed / interval  (capped at limit)
-    op type ∈ {read, write, list, delete}            # list/delete classes: main branch
+    op type ∈ {read, write, list, delete}            # list/delete classes: Umbrella and later
     if ops tokens < 1 or bytes tokens < 0:
         delay = ceil(needed × interval / limit) seconds → 503 SlowDown, Retry-After: delay
     else take 1 op token
@@ -271,7 +271,7 @@ aws --endpoint-url https://s3.example.test s3api put-bucket-lifecycle-configurat
 
 # Supplementary and up to date {#sec-41-11}
 
-- The list and delete classes in rate limiting and the `Retry-After` header are found in the main branch; older versions had only read and write.
+- The list and delete classes in rate limiting and the `Retry-After` header arrived in Umbrella (21.2.0); Tentacle and older versions had only read and write. (Upcoming on the main branch: the dashboard can set the two new limits too.)
 - The gc queue is based on cls `rgw_gc` (a two-stage queue on one object); old versions used omap, and the migration path in `RGWGC::list` still reads both.
 - `rgw_lc_max_rules` (1000) is the cap on a bucket's rules.
 
