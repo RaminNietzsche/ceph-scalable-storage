@@ -431,6 +431,11 @@ Prometheus و Alertmanager را مستقیماً در معرض شبکه‌ی ک�
 - **log daemonها** در cephadm به journald می‌روند: `cephadm logs --name osd.3` یا `journalctl -u ceph-<fsid>@osd.3`؛ برای نوشتن در فایل `ceph config set global log_to_file true`.
 - **crashها** با ماژول crash جمع می‌شوند و در هشدار RECENT_CRASH ظاهر می‌شوند؛ `ceph crash ls`، `ceph crash info <id>`، `ceph crash archive-all`.
 - **telemetry** (اختیاری و با رضایت): ارسال آمار ناشناس به پروژه؛ پیش‌نمایش با `ceph telemetry preview` (فصل ۹).
+- **traceها** (اختیاری): cephadm می‌تواند Jaeger را مستقر کند و، اگر گره‌های Elasticsearch ندهید، یک Elasticsearch هم برای ذخیره‌ی spanها: `ceph orch apply jaeger --placement=<hosts>`. Tentacle و Umbrella سه سرویس Jaeger را از imageهای 1.29 اجرا می‌کنند: `jaeger-collector` (پورت 14250)، `jaeger-query` (رابط کاربری، 16686) و `jaeger-agent` (6799). خود daemonهای Ceph هم هنوز به build با پشتیبانی tracing و `jaeger_tracing_enable` نیاز دارند (فصل ۲۲).
+
+::: {.note}
+**در راه (شاخه‌ی main، نسخه‌ی پس از Umbrella):** cephadm به Jaeger v2 می‌رود. آن سه سرویس در یک سرویس و نوع daemon به نام `jaeger` ادغام می‌شوند که یک image دارد (`quay.io/jaegertracing/jaeger`، نسخه‌ی 2.17.0، با `container_image_jaeger` تنظیم می‌شود) و پورت پیش‌فرض دریافت، به‌جای 14250، پورت OTLP gRPC یعنی 4317 است؛ رابط کاربری query همان 16686 می‌ماند. spec سرویس فیلد `otlp_port` می‌گیرد تا پورت دریافت را عوض کنید (پورت رابط کاربری و Elasticsearch هنوز قابل تنظیم نیستند) و `without_query` حذف شده است. هنگام ارتقا، یک migration در cephadm (۱۱ به ۱۲) specهای قدیمی `jaeger-collector`، `jaeger-query` و `jaeger-agent` را با یک spec به نام `jaeger` جایگزین می‌کند که گره‌های Elasticsearch، شبکه‌ها، placement و config را حفظ می‌کند، و daemonهای قدیمی را متوقف می‌کند؛ اگر شکست بخورد، هشدار `CEPHADM_MIGRATION_FAILURE` ظاهر می‌شود. پیش از ارتقا هر قانون firewall یا کلاینتی را که به پورت 14250 یا 6799 اشاره می‌کند بررسی کنید.
+:::
 
 ::: {.tip}
 برای جمع‌آوری متمرکز log، journald میزبان‌ها را با ابزار انتخابی سازمان (مثلاً یک عامل جمع‌آوری log) به سامانه‌ی مرکزی بفرستید و برچسب fsid و نام daemon را حفظ کنید تا بتوانید log را با متریک‌ها و هشدارها هم‌زمان کنید.

@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Chapter 20: a Traces bullet for the cephadm Jaeger services (Tentacle and Umbrella run jaeger-collector, jaeger-query and jaeger-agent on the 1.29 images); upcoming on main, cephadm moves to Jaeger v2.17 with one `jaeger` service, the OTLP gRPC port 4317 as default (`otlp_port`), `container_image_jaeger`, no `without_query`, and a migration of the old specs.
 - Appendix I (upgrade): upcoming packaging fix for Debian and Ubuntu, `ceph-common` now `Breaks`/`Replaces` `radosgw` up to 21.2.0 on the Umbrella branch (and `<< 22.0.0~` on main), so `dpkg` no longer stops on `/usr/bin/ceph-diff-sorted` when upgrading from radosgw 21.2.0.
 - Chapters 40 and 36: two Tentacle bug fixes already on the `tentacle` branch (most likely 20.2.6): `radosgw-admin bucket radoslist` (used by `rgw-orphan-list`) now stats the OLH of versioned keys that start with `_`, and the OSD's `purged_snaps` audit no longer rescans `purged_snaps` for every SnapMapper key.
 - Appendix J (security, TLS): upcoming Tentacle backport (likely 20.2.6), the beast frontend option `ssl_reload=<seconds>` reloads the certificate and key without a restart (default 0 = off; a failed reload keeps the old context); it is a frontend option, not a separate config option.

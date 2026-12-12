@@ -431,6 +431,11 @@ Do not expose Prometheus and Alertmanager directly to the users' network: the mo
 - **Daemon logs** in cephadm go to journald: `cephadm logs --name osd.3` or `journalctl -u ceph-<fsid>@osd.3`; to write to a file, `ceph config set global log_to_file true`.
 - **Crashes** are collected by the crash module and appear in the RECENT_CRASH warning; `ceph crash ls`, `ceph crash info <id>`, `ceph crash archive-all`.
 - **telemetry** (optional and opt-in): sends anonymous statistics to the project; preview with `ceph telemetry preview` (chapter 9).
+- **Traces** (optional): cephadm can deploy Jaeger and, unless you give it Elasticsearch nodes, an Elasticsearch to store the spans: `ceph orch apply jaeger --placement=<hosts>`. Tentacle and Umbrella run three Jaeger services from the 1.29 images, `jaeger-collector` (port 14250), `jaeger-query` (the UI, 16686) and `jaeger-agent` (6799). The Ceph daemons themselves still need a build with tracing support and `jaeger_tracing_enable` (chapter 22).
+
+::: {.note}
+**Upcoming (main branch, the release after Umbrella):** cephadm moves to Jaeger v2. The three services collapse into one `jaeger` service and daemon type that uses a single image (`quay.io/jaegertracing/jaeger`, version 2.17.0, set with `container_image_jaeger`), and the default receiver port is the OTLP gRPC port 4317 instead of 14250; the query UI stays on 16686. The service spec gets an `otlp_port` field to change the receiver port (the UI and Elasticsearch ports are not configurable yet), and `without_query` is gone. On upgrade, a cephadm migration (11 to 12) replaces the old `jaeger-collector`, `jaeger-query` and `jaeger-agent` specs with one `jaeger` spec carrying over the Elasticsearch nodes, networks, placement and config, and stops the old daemons; if that fails, the `CEPHADM_MIGRATION_FAILURE` warning appears. Check any firewall rule or client that points at port 14250 or 6799 before you upgrade.
+:::
 
 ::: {.tip}
 For centralized log collection, send the hosts' journald to the central system with your organization's tool of choice (for example a log collection agent) and keep the fsid and daemon name labels, so you can line up logs with metrics and alerts.
