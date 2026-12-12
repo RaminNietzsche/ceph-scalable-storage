@@ -184,6 +184,8 @@ aws $EP sts assume-role-with-web-identity --role-arn arn:aws:iam:::role/Reports 
 
 Limit the trust policy to the `aud` (client id) and, if possible, to the `sub` or a group claim; a trust policy that accepts any token from the provider lets every user of the identity provider assume the role.
 
+(Upcoming, on the main branch: when a token carries a `kid` header, RGW first tries only the keys of the provider's key set (JWKS) with that `kid`, instead of trying every key in turn. This avoids pointless failed verifications, and their log lines, when a provider publishes several signing keys, for example during key rotation. If none of the matching keys verifies the signature, the token is rejected. A token without `kid`, or one whose `kid` matches no eligible key, is still tried against all eligible keys as before.)
+
 # Encryption
 
 ## In transit: TLS
