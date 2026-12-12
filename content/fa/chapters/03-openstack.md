@@ -582,7 +582,7 @@ attach کار می‌کند اما live migration شکست می‌خورد: secr
 Manila سرویس اشتراک فایل OpenStack است و دو درایور برای CephFS دارد:
 
 - **CephFS بومی (native):** مهمان‌ها با کلاینت CephFS (kernel یا FUSE) مستقیم به کلاستر وصل می‌شوند. سریع‌ترین مسیر، اما شبکه‌ی Ceph باید به VMها در دسترس باشد و مهمان‌ها باید قابل‌اعتماد باشند.
-- **CephFS از طریق NFS:** Manila از طریق ماژول NFS در Ceph (NFS-Ganesha مستقرشده با cephadm) اشتراک‌ها را صادر می‌کند. مهمان فقط NFS می‌بیند و جداسازی شبکه حفظ می‌شود. در نسخه‌های جدید Manila با ماژول `nfs` در MGR کار می‌کند.
+- **CephFS از طریق NFS:** Manila از طریق ماژول NFS در Ceph (NFS-Ganesha مستقرشده با cephadm) اشتراک‌ها را صادر می‌کند. مهمان فقط NFS می‌بیند و جداسازی شبکه حفظ می‌شود. در نسخه‌های جدید Manila با ماژول `nfs` در MGR کار می‌کند. (در راه، در Umbrella نسخه‌ی 21.2.1: exportهایی که بدون `access_type` سطح بالا apply شوند دیگر برای همه‌ی کلاینت‌ها خواندنی نیستند؛ بخش NFS در فصل ۶ را ببینید.)
 
 ```bash
 ceph fs volume create manila-fs
