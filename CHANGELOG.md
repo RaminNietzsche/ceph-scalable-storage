@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Appendix J (security, TLS): upcoming Tentacle backport (likely 20.2.6), the beast frontend option `ssl_reload=<seconds>` reloads the certificate and key without a restart (default 0 = off; a failed reload keeps the old context); it is a frontend option, not a separate config option.
 - Chapters 6 and 3: upcoming on the Umbrella branch (21.2.1), `ceph nfs export apply` with no top-level `access_type` now defaults to `none` instead of `RO` (existing exports keep `RO`; how to fix one with `ceph nfs export info` and apply; Manila shares are fixed by the next access-rule change).
 - Versions appendix: status as of December 2026; Squid is past its estimated end date but still listed as active, latest point releases 19.2.7 and 20.2.5.
 - Chapters 19 and 38: upcoming changes on the main branch, marked as such: `ceph osd pool set threshold` prints a deprecation warning (use `mgr/pg_autoscaler/threshold`), and the `rwl` persistent write-log cache mode is removed (drain it before upgrading).

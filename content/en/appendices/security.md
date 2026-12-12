@@ -194,6 +194,8 @@ Terminate TLS either at RGW's beast frontend or at a load balancer such as the c
 ceph config set client.rgw rgw_frontends "beast ssl_port=443 ssl_certificate=config://rgw/cert/rgw.pem ssl_options=no_sslv2:no_sslv3:no_tlsv1:no_tlsv1_1"
 ```
 
+So far beast reads its certificate and key only when the gateway starts, so a renewed certificate needs a restart or redeploy of the gateway. (Upcoming, a Tentacle backport that is on the `tentacle` branch and most likely lands in 20.2.6: beast gets a frontend option `ssl_reload=<seconds>`. It is not a separate `rgw_*` config option; you add it to the `rgw_frontends` string, for example `beast ssl_port=443 ssl_certificate=... ssl_reload=3600`. Every that many seconds the gateway builds a new TLS context from the configured certificate, key and options, and new connections use it. The default is `0`, which keeps today's behaviour with no reload. If a reload fails, for example because the new key does not match, the gateway logs the error and keeps serving with the previous context. Until your release has it, restart or redeploy the gateways after renewing a certificate.)
+
 If TLS ends at the load balancer, the link from the load balancer to RGW is plain HTTP; keep it on a private network, and only then set `rgw_trust_forwarded_https = true`. Because `rgw_crypt_require_ssl` is true by default, RGW refuses requests with encryption key headers that do not arrive over TLS (or over a trusted forwarded HTTPS connection).
 
 ## At rest: SSE-S3, SSE-KMS and SSE-C

@@ -194,6 +194,8 @@ TLS را یا روی frontend به نام beast در RGW پایان دهید ی�
 ceph config set client.rgw rgw_frontends "beast ssl_port=443 ssl_certificate=config://rgw/cert/rgw.pem ssl_options=no_sslv2:no_sslv3:no_tlsv1:no_tlsv1_1"
 ```
 
+تا امروز beast گواهی و کلید را فقط هنگام شروع gateway می‌خواند، پس گواهی تمدیدشده به restart یا استقرار دوباره‌ی gateway نیاز دارد. (در راه، backport برای Tentacle که روی شاخه‌ی `tentacle` است و به احتمال زیاد در 20.2.6 می‌آید: beast یک گزینه‌ی frontend به نام `ssl_reload=<ثانیه>` می‌گیرد. این یک گزینه‌ی جداگانه‌ی config با پیشوند `rgw_*` نیست؛ آن را به رشته‌ی `rgw_frontends` اضافه می‌کنید، مثلاً `beast ssl_port=443 ssl_certificate=... ssl_reload=3600`. در هر چند ثانیه‌ای که بگویید، gateway از گواهی، کلید و گزینه‌های تنظیم‌شده یک بافت TLS تازه می‌سازد و اتصال‌های جدید از آن استفاده می‌کنند. پیش‌فرض `0` است، یعنی رفتار امروز و بدون بارگذاری دوباره. اگر بارگذاری شکست بخورد، مثلاً چون کلید تازه با گواهی نمی‌خواند، gateway خطا را log می‌کند و با بافت قبلی به کار ادامه می‌دهد. تا وقتی نسخه‌ی شما این را ندارد، پس از تمدید گواهی gatewayها را restart یا دوباره مستقر کنید.)
+
 اگر TLS روی load balancer پایان یابد، پیوند load balancer تا RGW یک HTTP ساده است؛ آن را روی شبکه‌ی خصوصی نگه دارید و فقط در این حالت `rgw_trust_forwarded_https = true` را تنظیم کنید. چون `rgw_crypt_require_ssl` به‌طور پیش‌فرض true است، RGW درخواست‌هایی را که سرآیند کلید رمزنگاری دارند ولی از راه TLS (یا یک اتصال HTTPS فرستاده‌شده‌ی مورد اعتماد) نرسیده‌اند رد می‌کند.
 
 ## در حالت سکون: SSE-S3، SSE-KMS و SSE-C
