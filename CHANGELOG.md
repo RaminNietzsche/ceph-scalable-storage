@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Chapter 6: upcoming on the main branch, the MDS updates a file's backtrace when the kernel client's `setlayout` request changes its data pool (previously only the `ceph.file.layout.pool` xattr did).
 - Chapter 4 (Admin Ops API): upcoming on the main branch, RGW no longer url-decodes admin query parameters twice (an encoded `+` stays a plus, `%25XX` stays literal).
 - Appendix J (STS and OIDC): upcoming on the main branch, RGW picks the JWKS keys that match the token's `kid` before verifying the signature and falls back to all keys only when the token has no `kid` or no key matches.
 - Chapters 4 and 41 and Appendix J: LIST and DELETE rate limits (`--max-list-ops`, `--max-delete-ops`, `rgw_ratelimit_interval`) are in Umbrella 21.2.0, not only on main (corrected in chapter 41); upcoming on main, the dashboard and its REST API expose them for users and buckets and change only the fields sent.

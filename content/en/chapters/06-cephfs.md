@@ -483,6 +483,10 @@ getfattr -n ceph.dir.layout /mnt/fs01/archive
 A directory's layout affects only files created **after** it is set. Existing files stay in the previous pool; to move them you must copy them (not `mv`, because a rename within one file system does not move the data).
 :::
 
+::: {.note}
+Upcoming (main branch, the release after Umbrella): changing a file's data pool through the kernel client's layout ioctl (`CEPH_IOC_SET_LAYOUT`, which reaches the MDS as a `setlayout` request) did not write the file's backtrace to the new pool, and the copy in the old pool kept naming the old pool. Setting `ceph.file.layout.pool` as an extended attribute already did this correctly. The MDS now updates the backtrace whenever the data pool changes, so the new pool gets one and the old pools learn the new pool id.
+:::
+
 # Mirroring and replacing HDFS {#sec-06-8}
 
 ## Snapshot mirroring between clusters {#sec-06-8-1}
