@@ -173,6 +173,16 @@ ceph osd get-require-min-compat-client
 Changing the tunable profile on a cluster full of data moves a large part of the data. Do it in off-peak hours, with a suitable mClock profile, and after making sure all clients are compatible (especially old kernel RBD and CephFS clients). Clusters built with recent releases have optimal tunables from the start, and this section matters mostly for old upgraded clusters.
 :::
 
+::: {.note}
+**Upcoming (main branch, the release after Umbrella, release name `vampire`): pool migration has its own client gate.** The new `ceph osd pool migrate` moves a pool to a new layout, and every client has to be able to follow the redirect from the old pool id to the new one. Those clients advertise connection feature bit 54. That bit is the same one as `OSD_STRETCH_ZONES` (pools over zones) and now has a second name, `POOL_MIGRATION`, because both ship in the same releases, backports included; a distribution that backports pool migration to an earlier release therefore does not need a release name of its own to prove it. The operator's side is a flag in the OSDMap, `require_pool_migration`, which `ceph osd set-require-min-compat-client` sets when you give it the first release whose clients can all follow a migration (`vampire` on main). The command is refused until `require_osd_release` is that release, and while a connected client, MDS or Manager lacks the feature, unless you add `--yes-i-really-mean-it`. Once the flag is set, the monitors and OSDs refuse clients and MDSes without the feature at connect time, and the minimum compatible client cannot be lowered below that release again. `ceph osd pool migrate` itself is refused until the flag is set, and while any connected client, MDS or Manager lacks the bit; the error names them. Clients that are already connected when you set the flag keep their sessions, so check `ceph features` first. Programs built on an earlier `librados` or `librbd` (`ceph-fuse`, `rbd`, QEMU) must be restarted on the new libraries; for a virtual machine that means restarting or live-migrating the QEMU process, not rebooting the guest. Linux kernel clients cannot follow a migration until the kernel gains the feature.
+
+```bash {since=main}
+ceph features
+ceph osd set-require-min-compat-client vampire
+```
+
+:::
+
 ## The non-optimal warning {#sec-08-4-2}
 
 If the cluster's tunables lag behind the optimal profile of the current release, the `OLD_CRUSH_TUNABLES` warning is shown. You can fix it by updating the tunables or, if you have old clients you cannot upgrade, silence it temporarily with `mon_warn_on_legacy_crush_tunables=false`. A similar warning, `OLD_CRUSH_STRAW_CALC_VERSION`, appears when the map still uses the old, buggy version of the weight calculation in straw buckets.

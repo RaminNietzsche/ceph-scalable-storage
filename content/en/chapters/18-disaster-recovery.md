@@ -435,7 +435,7 @@ ceph-objectstore-tool --data-path /var/lib/ceph/osd/ceph-30 --op import --file /
 
 - Snapshot-based mirroring has been available since Octopus and has become a suitable replacement for the journal for most uses.
 - Umbrella added built-in backups of the monitor store (chapter 8).
-- The documentation of the development branch describes the new stretch model with `num_zones`; until it is officially released in a version, use the enable_stretch_mode procedure.
+- The documentation of the development branch describes the new stretch model with `num_zones`; until it is officially released in a version, use the enable_stretch_mode procedure. (The same main-branch work gave connection feature bit 54, `OSD_STRETCH_ZONES`, a second name, `POOL_MIGRATION`, and a client gate for pool migration; see chapter 8.)
 - `ceph-deploy`, which old rebuilding procedures used, has been archived; all procedures today are done with cephadm.
 
 # Hands-on exercise {#sec-18-12}
