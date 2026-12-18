@@ -2037,7 +2037,7 @@ nf = f"""<!doctype html>
 </main></body></html>
 """
 open(os.path.join(OUT, '404.html'), 'w', encoding='utf-8').write(seo.fingerprint(nf, ASSETS))
-seo.sitemap(os.path.join(OUT, 'sitemap.xml'), U, EMITTED, str(META['date']))
+seo.sitemap(os.path.join(OUT, 'sitemap.xml'), U, EMITTED, str(META['date']), ROOT)
 seo.robots(os.path.join(OUT, 'robots.txt'), U)
 # LLM-facing catalogue, full-text dumps and per-page Markdown alternates (llmstxt.org)
 from booklib import llmstxt  # noqa: E402

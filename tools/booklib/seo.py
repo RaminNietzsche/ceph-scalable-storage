@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import glob
 import os
 import re
 import subprocess
@@ -99,6 +100,11 @@ def highwire(citation):
     add('citation_language', citation.get('language'))
     add('citation_publisher', citation.get('publisher'))
     return out
+
+
+# The book is written in Persian first, so the Persian edition is the fallback for readers whose
+# language matches neither edition. Only the root language chooser (index.html) is its own x-default.
+X_DEFAULT = 'fa'
 
 
 def lastmod_date(date):
@@ -284,7 +290,7 @@ def head(u, lang, other, slug, title, desc, og_type, og_alt, book, jsonld, icon_
         out.append(f'<link rel="canonical" href="{u.abs(me)}">')
     out += [f'<link rel="alternate" hreflang="{lang}" href="{rel(me)}">',
             f'<link rel="alternate" hreflang="{other}" href="{rel(them)}">',
-            f'<link rel="alternate" hreflang="x-default" href="{rel("index.html")}">',
+            f'<link rel="alternate" hreflang="x-default" href="{rel(f"{X_DEFAULT}/{slug}.html")}">',
             f'<link rel="alternate" type="text/markdown" href="{u.abs(f"{lang}/{slug}.md") if u.base else f"{slug}.md"}">',
             f'<link rel="describedby" href="{u.root("llms.txt") if u.base else "../llms.txt"}">',
             f'<meta name="theme-color" content="{THEME}">',
@@ -353,17 +359,102 @@ def crumbs_ld(u, lang, trail, extra=None):
 
 
 # ------------------------------------------------------------------ site-level files
-def sitemap(path, u, slugs, date):
+def git_file_dates(root):
+    """{repo-relative path: YYYY-MM-DD of its latest commit}. Empty when git or the history is unavailable.
+
+    In a shallow clone every file dates from the tip commit, so the CI jobs that build the site
+    check out the full history (fetch-depth: 0)."""
+    dates = {}
+    try:
+        out = subprocess.run(['git', '-C', root, 'log', '--format=%x00%cs', '--name-only', '--no-renames'],
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return dates
+    day = None
+    for line in out.splitlines():
+        if line.startswith('\x00'):
+            day = line[1:].strip()
+        elif line.strip() and day and line not in dates:
+            dates[line] = day
+    return dates
+
+
+def page_sources(root, slug, lang):
+    """Repo-relative files whose content makes up <lang>/<slug>.html (best effort)."""
+    c = f'content/{lang}'
+    chapters = sorted(glob.glob(os.path.join(root, c, 'chapters', '[0-9][0-9]-*.md')))
+    chapters = [os.path.relpath(p, root) for p in chapters]
+    one = {
+        'preface': [f'{c}/front/preface.md'],
+        'glossary': ['glossary/glossary.yaml'],
+        'cheatsheet': ['references/cheatsheet.yaml'],
+        'answers': sorted(os.path.relpath(p, root) for p in glob.glob(os.path.join(root, c, 'answers', '*.md'))),
+        'bibliography': ['references/references.json'],
+        'changes': ['CHANGELOG.md', 'references/ceph-release-changes.yaml'],
+        'paths': ['references/reading-paths.yaml'],
+        'privacy': ['templates/site/privacy.yaml'],
+        'drill': ['templates/site/drill.yaml'],
+        'scoreboard': ['templates/site/drill.yaml'],
+        'badges': ['references/badges.yaml'],
+        'progress': ['references/badges.yaml', 'templates/site/game.yaml'],
+        'review': ['references/badges.yaml', 'templates/site/game.yaml'],
+        'certificate': ['references/badges.yaml', 'templates/site/game.yaml'],
+        'book-index': chapters + ['glossary/glossary.yaml'],
+        'algorithms': chapters,
+        'figures': chapters,
+        'contents': chapters,
+        'index': [f'{c}/metadata.yaml', f'{c}/ui.yaml', f'{c}/front/preface.md'],
+        'lab': ['templates/site/sims'],
+    }.get(slug)
+    if one is not None:
+        return one
+    for cand in (f'{c}/chapters/{slug}.md', f'{c}/appendices/{slug}.md'):
+        if os.path.exists(os.path.join(root, cand)):
+            srcs = [cand]
+            m = re.match(r'(\d\d)-', slug)
+            if m and os.path.exists(os.path.join(root, 'references', 'quizzes', f'ch{m.group(1)}.yaml')):
+                srcs.append(f'references/quizzes/ch{m.group(1)}.yaml')
+            if slug == 'cli-reference':
+                srcs.append('references/cli-reference.yaml')
+            return srcs
+    if slug in ('part-3', 'part-4'):
+        lo = 23 if slug == 'part-3' else 34
+        hi = 33 if slug == 'part-3' else 99
+        return [p for p in chapters if lo <= int(os.path.basename(p)[:2]) <= hi] or [f'{c}/ui.yaml']
+    if slug.startswith('lab-'):
+        name = slug[4:]
+        own = f'templates/site/sims/lab-{name}.js'
+        if os.path.exists(os.path.join(root, own)):
+            return [own, 'templates/site/sims/labs.yaml', f'templates/site/sims/strings-{lang}.yaml']
+        return ['templates/site/sims/sims.js', f'templates/site/sims/strings-{lang}.yaml', f'{c}/data/tools.yaml']
+    return chapters
+
+
+def page_lastmod(root, slug, lang, dates, fallback):
+    """Latest commit date among the sources of <lang>/<slug>.html, or the fallback date."""
+    found = []
+    for src in page_sources(root, slug, lang):
+        if src in dates:
+            found.append(dates[src])
+        else:   # a directory: the newest file below it
+            found += [d for p, d in dates.items() if p.startswith(src.rstrip('/') + '/')]
+    return max(found) if found else fallback
+
+
+def sitemap(path, u, slugs, date, root=None):
     """slugs exist in both editions under the same file names."""
     ns = ('<?xml version="1.0" encoding="UTF-8"?>\n'
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n')
     out = [ns]
+    fallback = lastmod_date(date)
+    dates = git_file_dates(root) if root else {}
     for slug in slugs:
         for lang in ('fa', 'en'):
-            out.append(f'<url><loc>{esc(u.root(f"{lang}/{slug}.html"))}</loc><lastmod>{lastmod_date(date)}</lastmod>')
+            lastmod = page_lastmod(root, slug, lang, dates, fallback) if dates else fallback
+            out.append(f'<url><loc>{esc(u.root(f"{lang}/{slug}.html"))}</loc><lastmod>{lastmod}</lastmod>')
             for l2 in ('fa', 'en'):
                 out.append(f'<xhtml:link rel="alternate" hreflang="{l2}" href="{esc(u.root(f"{l2}/{slug}.html"))}"/>')
-            out.append(f'<xhtml:link rel="alternate" hreflang="x-default" href="{esc(u.root("index.html"))}"/></url>\n')
+            out.append(f'<xhtml:link rel="alternate" hreflang="x-default" href="{esc(u.root(f"{X_DEFAULT}/{slug}.html"))}"/></url>\n')
     out.append('</urlset>\n')
     open(path, 'w', encoding='utf-8').write(''.join(out))
 

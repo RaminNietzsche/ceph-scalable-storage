@@ -178,6 +178,17 @@ for lang, f in pages:
     alts = {l.get('hreflang'): l.get('href') for l in d.links if l.get('rel') == 'alternate' and l.get('hreflang')}
     check({'fa', 'en', 'x-default'} <= set(alts), 'hreflang', rel, f'hreflang alternates {sorted(alts)}')
     check(all(exists_ref(f, h) for h in alts.values()), 'hreflang-target', rel, 'an hreflang target does not exist')
+    # x-default: the root language chooser for index.html, the Persian page of the same pair everywhere else
+    want_xd = 'index.html' if lang == 'root' else 'fa/' + os.path.basename(rel)
+    if 'x-default' in alts:
+        href = alts['x-default'].split('#')[0]
+        if BASE and href.startswith(BASE + '/'):
+            got_xd = href[len(BASE) + 1:]
+        elif '://' in href:
+            got_xd = href
+        else:
+            got_xd = os.path.relpath(os.path.normpath(os.path.join(os.path.dirname(f), href)), SITE).replace(os.sep, '/')
+        check(got_xd == want_xd, 'hreflang-x-default', rel, f'x-default points to {got_xd}, want {want_xd}')
     canon = [l.get('href') for l in d.links if l.get('rel') == 'canonical']
     if BASE:
         exp = f'{BASE}/{rel}'.replace(os.sep, '/')
@@ -290,6 +301,16 @@ try:
     check(expect <= locs, 'sitemap', 'sitemap.xml', f'{len(expect - locs)} pages missing, e.g. {sorted(expect - locs)[:3]}')
     check(all({x.get('hreflang') for x in u.findall('x:link', ns)} >= {'fa', 'en', 'x-default'} for u in urls), 'sitemap-hreflang', 'sitemap.xml', 'url without hreflang alternates')
     check(all(re.fullmatch(r'\d{4}-\d{2}-\d{2}', (u.find('s:lastmod', ns).text or '') if u.find('s:lastmod', ns) is not None else '') for u in urls), 'sitemap-lastmod', 'sitemap.xml', 'lastmod is missing or is not a full YYYY-MM-DD date')
+    bad_xd = []
+    for u in urls:
+        loc = u.find('s:loc', ns).text or ''
+        page = loc[len(BASE) + 1:] if BASE and loc.startswith(BASE) else loc
+        m = re.fullmatch(r'(fa|en)/([^/]+\.html)', page)
+        xd = [x.get('href') for x in u.findall('x:link', ns) if x.get('hreflang') == 'x-default']
+        want = (BASE + '/' if BASE else '') + 'fa/' + m.group(2) if m else None
+        if want is None or xd != [want]:
+            bad_xd.append(page)
+    check(not bad_xd, 'sitemap-x-default', 'sitemap.xml', f'{len(bad_xd)} URLs whose x-default is not the Persian page of the pair, e.g. {bad_xd[:3]}')
     if BASE:
         check(all(l.startswith(BASE + '/') for l in locs), 'sitemap-abs', 'sitemap.xml', 'relative <loc> although SITE_URL is set')
 except (OSError, ET.ParseError) as e:
