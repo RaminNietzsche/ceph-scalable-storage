@@ -9,6 +9,7 @@ restructures the book.
 
 ### Changed
 
+- Chapter 40: expand the upcoming Tentacle 20.2.6 note on `radosgw-admin bucket radoslist` (`--rgw-obj-fs` prints `tenant/name` and lists objects of open multipart uploads; skips head stat on delete markers, also in Umbrella).
 - Chapter 4 and Appendix J (RGW security): `BlockedEncryptionTypes` and `rgw_s3_block_sse_c_by_default` (Umbrella 21.2.1, upcoming Tentacle 20.2.6 and main); upcoming on `tentacle` (likely 20.2.6) and `main`, `CopyObject` honours bucket default encryption and accepts self-copies that change encryption; upcoming on `main`, same-account bucket policy statements allowing the account principal and STS `AssumeRole` / `AssumeRoleWithWebIdentity` consult identity policy.
 - Chapters 3, 4 and 6, Appendix I, Versions appendix and `references/ceph-release-changes.yaml`: Umbrella 21.2.1 (released 2026-12-16) is now marked as released rather than upcoming for the NFS export `access_type` default (`none`), S3 Select deprecation (`rgw_disable_s3select = true`), and the Debian/Ubuntu `ceph-common`/`radosgw` upgrade fix.
 - Chapter 6: upcoming on the main branch, the MDS updates a file's backtrace when the kernel client's `setlayout` request changes its data pool (previously only the `ceph.file.layout.pool` xattr did).

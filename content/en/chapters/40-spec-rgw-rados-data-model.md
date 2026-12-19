@@ -238,7 +238,7 @@ The `2~` prefix in the upload_id shows that the part keys are stored sorted with
 | `radosgw-admin {realm,zonegroup,zone,period} ...` / `sync status` | multisite (chapter 42) |
 | `rgw-orphan-list` (the `radosgw-admin orphans` sub-commands are deprecated) | finding orphaned objects in the data pool |
 
-Note on `rgw-orphan-list`: it builds its list with `radosgw-admin bucket radoslist`. Until now `radoslist` built the OLH (object logical head) key of a versioned object from the escaped index name, so for a key starting with `_` the escaping was applied twice and the real OLH was never listed. The fix, already on the `tentacle` branch (so most likely in 20.2.6), parses the index key instead. On older releases, check by hand versioned keys that start with `_` before deleting what the orphan list proposes.
+Note on `rgw-orphan-list`: it builds its list with `radosgw-admin bucket radoslist`. Until now `radoslist` built the OLH (object logical head) key of a versioned object from the escaped index name, so for a key starting with `_` the escaping was applied twice and the real OLH was never listed. The fix, already on the `tentacle` branch (so most likely in 20.2.6), parses the index key instead. On older releases, check by hand versioned keys that start with `_` before deleting what the orphan list proposes. Also on the `tentacle` branch (likely 20.2.6), `radoslist` with `--rgw-obj-fs` prints `tenant/name` for tenanted buckets and lists the objects of open multipart uploads, and skips the head stat on delete markers (the delete-marker skip is also in Umbrella).
 
 ```bash
 # example: the manifest of a 10 MiB object in STANDARD
