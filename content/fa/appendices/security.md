@@ -98,6 +98,8 @@ RGW درخواست را به ترتیب مدل سیاست AWS ارزیابی م�
 3. برای درخواستی میان دو حساب (از Squid)، هم سیاست هویت فراخواننده و هم سیاست bucket مالک باید اجازه دهند.
 4. اگر هیچ سیاستی تصمیم نگیرد، RGW به ACLهای bucket و شیء برمی‌گردد.
 
+(در راه، روی شاخه‌ی `main`: در ارزیابی هم‌حساب، عبارت سیاست bucket که principal خود حساب را مجاز می‌کند دیگر به‌تنهایی برای کاربران و نقش‌های همان حساب کافی نیست و به یک `Allow` متناظر در سیاست هویت هم نیاز دارد تا با رفتار AWS هم‌خوان شود؛ عبارت‌هایی که نام یک کاربر یا نقش مشخص را می‌برند تغییر نکرده‌اند.)
+
 ![ارزیابی سیاست در RGW: یک Deny صریح در هر سیاستی درخواست را رد می‌کند؛ در غیر این صورت Allow از سیاست هویت یا bucket (و برای STS از سیاست نشست) اجازه می‌دهد؛ درخواست میان دو حساب به Allow از هر دو سو نیاز دارد؛ بدون تصمیم، RGW به ACLها برمی‌گردد و اگر اجازه‌ای نباشد درخواست رد می‌شود](figures/app/f03_rgw_policy_eval.png){#fig-app-rgw-policy-eval}
 
 ## سیاست‌های bucket
@@ -169,7 +171,7 @@ radosgw-admin role-policy put --role-name=Reports --policy-name=read-reports --p
 aws $EP sts assume-role --role-arn arn:aws:iam:::role/Reports --role-session-name nightly --duration-seconds 900
 ```
 
-سپس کلاینت درخواست‌هایش را با کلیدهای موقت و توکن نشست امضا می‌کند. کلید موقتِ افشاشده فقط تا پایان نشست به کار می‌آید؛ به همین دلیل STS بهترین جایگزین کلیدهای بلندمدت در jobها و pipelineهاست.
+سپس کلاینت درخواست‌هایش را با کلیدهای موقت و توکن نشست امضا می‌کند. کلید موقتِ افشاشده فقط تا پایان نشست به کار می‌آید؛ به همین دلیل STS بهترین جایگزین کلیدهای بلندمدت در jobها و pipelineهاست. (در راه، روی شاخه‌ی `main`: فراخوانی‌های `AssumeRole` و `AssumeRoleWithWebIdentity` علاوه بر سیاست اعتماد نقش، سیاست هویت را هم مطابق قواعد هم‌حساب و میان‌حساب AWS بررسی می‌کنند؛ پس کاربران یک حساب برای پذیرش نقش در حساب دیگر به `Allow` در سیاست هویت نیاز دارند.)
 
 ## AssumeRoleWithWebIdentity و OIDC
 
@@ -227,6 +229,8 @@ ceph config set client.rgw rgw_crypt_vault_prefix /v1/transit
 aws $EP s3api put-bucket-encryption --bucket reports \
   --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 ```
+
+از Umbrella 21.2.1 (و در راه روی شاخه‌ی `tentacle` برای 20.2.6 و روی `main`) می‌توان در همین پیکربندی `BlockedEncryptionTypes` گذاشت تا بارگذاری تازه‌ی `SSE-C` روی bucket با `403 AccessDenied` رد شود (اشیای SSE-C موجود همچنان خواندنی می‌مانند)؛ گزینه‌ی `rgw_s3_block_sse_c_by_default` همین محدودیت را برای bucketهای تازه فعال می‌کند. همچنین روی شاخه‌ی `tentacle` (در راه برای 20.2.6) و روی `main`، درخواست CopyObject پیش‌فرض رمزنگاری bucket مقصد را اعمال می‌کند و کپی شیء روی خودش را برای تغییر نوع، کلید یا الگوریتم رمزنگاری (مانند تبدیل درجا از `aes-256-cbc` به `aes-256-gcm`) می‌پذیرد.
 
 ## درون کلاستر: حالت secure در msgr2
 

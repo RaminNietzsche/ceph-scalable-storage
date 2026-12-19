@@ -98,6 +98,8 @@ RGW evaluates a request in the order of the AWS policy model; the logic is in `e
 3. For a cross-account request between accounts (from Squid), both the identity policy of the caller and the bucket policy of the owner must allow it.
 4. If no policy decides, RGW falls back to the ACLs of the bucket and the object.
 
+(Upcoming on the `main` branch: in same-account evaluation, a bucket policy statement that allows the account principal now also requires a matching `Allow` from identity policy for users and roles in that account, matching AWS behaviour; statements naming a specific user or role principal are unchanged.)
+
 ![Policy evaluation in RGW: an explicit Deny in any policy denies the request; otherwise an Allow from an identity or bucket policy (and the session policy for STS) allows it; a cross-account request needs an Allow from both sides; without a decision RGW falls back to the ACLs, and without a grant the request is denied](figures/app/f03_rgw_policy_eval.png){#fig-app-rgw-policy-eval}
 
 ## Bucket policies
@@ -169,7 +171,7 @@ radosgw-admin role-policy put --role-name=Reports --policy-name=read-reports --p
 aws $EP sts assume-role --role-arn arn:aws:iam:::role/Reports --role-session-name nightly --duration-seconds 900
 ```
 
-The client then signs its requests with the temporary keys and the session token. A leaked temporary key is useful only until the session ends, which is why STS is the best replacement for long-lived keys in jobs and pipelines.
+The client then signs its requests with the temporary keys and the session token. A leaked temporary key is useful only until the session ends, which is why STS is the best replacement for long-lived keys in jobs and pipelines. (Upcoming on the `main` branch: `AssumeRole` and `AssumeRoleWithWebIdentity` now consult identity policy under the AWS same-account and cross-account rules rather than checking only the role's trust policy, so account users need an identity-policy `Allow` to assume roles in another account.)
 
 ## AssumeRoleWithWebIdentity and OIDC
 
@@ -227,6 +229,8 @@ Make encryption the bucket default so that clients cannot forget it, and deny un
 aws $EP s3api put-bucket-encryption --bucket reports \
   --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 ```
+
+Since Umbrella 21.2.1 (and upcoming on the `tentacle` branch for 20.2.6 and on `main`), the same configuration accepts `BlockedEncryptionTypes` to reject new `SSE-C` uploads on the bucket with `403 AccessDenied` while leaving existing SSE-C objects readable, and `rgw_s3_block_sse_c_by_default` enables that block on newly created buckets. Upcoming on the `tentacle` branch (likely 20.2.6) and on `main`, `CopyObject` also applies the destination bucket's default encryption and allows self-copies that change the encryption type, key or algorithm (for example re-encrypting in place from `aes-256-cbc` to `aes-256-gcm`).
 
 ## Inside the cluster: msgr2 secure mode
 
