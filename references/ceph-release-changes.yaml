@@ -296,3 +296,15 @@ changes:
     status: confirmed
     en: "CRUSH-bucket-aware OSD upgrades in cephadm (`--crush_bucket_type`, `--crush_bucket_name`), gated per bucket by `ceph osd ok-to-upgrade`."
     fa: "ارتقای OSD با آگاهی از bucketهای CRUSH در cephadm (`--crush_bucket_type` و `--crush_bucket_name`) که برای هر bucket با `ceph osd ok-to-upgrade` کنترل می‌شود."
+  - rel: umbrella
+    area: NFS
+    ch: [3, 6]
+    status: confirmed
+    en: "Point release 21.2.1 changes the default top-level `access_type` in `ceph nfs export apply` from `RO` to `none` (existing exports keep `RO` until re-applied)."
+    fa: "نسخه‌ی نقطه‌ای ۲۱.۲.۱ پیش‌فرض `access_type` سطح بالا در `ceph nfs export apply` را از `RO` به `none` تغییر می‌دهد (exportهای موجود تا پیش از apply دوباره، همان `RO` را نگه می‌دارند)."
+  - rel: umbrella
+    area: RGW
+    ch: [4]
+    status: confirmed
+    en: "Point release 21.2.1 deprecates and disables S3 Select by default (`rgw_disable_s3select = true`), adds `BlockedEncryptionTypes` (`rgw_s3_block_sse_c_by_default`), adds the `rgw` cephx cap profile and `radosgw-admin bucket suspend` / `unsuspend`, and fixes the Debian `ceph-common`/`radosgw` upgrade conflict."
+    fa: "نسخه‌ی نقطه‌ای ۲۱.۲.۱ قابلیت S3 Select را منسوخ و به صورت پیش‌فرض غیرفعال می‌کند (`rgw_disable_s3select = true`)، `BlockedEncryptionTypes` (`rgw_s3_block_sse_c_by_default`)، نمایه‌ی دسترسی `rgw` در cephx و فرمان‌های `radosgw-admin bucket suspend` و `unsuspend` را می‌افزاید و تداخل بسته‌بندی `ceph-common` و `radosgw` در Debian را رفع می‌کند."

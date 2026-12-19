@@ -582,7 +582,7 @@ The capacity reported in Cinder does not match `ceph df`: Cinder calculates capa
 Manila is OpenStack's file share service and has two drivers for CephFS:
 
 - **Native CephFS:** guests connect directly to the cluster with a CephFS client (kernel or FUSE). The fastest path, but the Ceph network must be reachable from the VMs and the guests must be trusted.
-- **CephFS through NFS:** Manila exports shares through Ceph's NFS module (NFS-Ganesha deployed with cephadm). The guest sees only NFS and network isolation is preserved. In recent releases Manila works with the `nfs` module in the MGR. (Upcoming in Umbrella 21.2.1: exports applied without a top-level `access_type` stop being readable by every client; see the NFS section of chapter 6.)
+- **CephFS through NFS:** Manila exports shares through Ceph's NFS module (NFS-Ganesha deployed with cephadm). The guest sees only NFS and network isolation is preserved. In recent releases Manila works with the `nfs` module in the MGR. (Since Umbrella 21.2.1: exports applied without a top-level `access_type` are no longer readable by every client; see the NFS section of chapter 6.)
 
 ```bash
 ceph fs volume create manila-fs

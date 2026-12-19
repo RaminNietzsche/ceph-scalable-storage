@@ -191,7 +191,7 @@ backend rgw_write
 
 Points that the method alone does not tell you:
 
-- **POST is not always a write.** In S3, POST starts and completes multipart uploads and deletes many objects at once, but it also carries a few read requests such as S3 Select (S3 Select is deprecated: on the Umbrella branch for 21.2.1 and on main, `rgw_disable_s3select` now defaults to `true`; not yet in a released version). Sending all POST to the writers is safe because both groups see the same data; it only means those reads use the writers' capacity.
+- **POST is not always a write.** In S3, POST starts and completes multipart uploads and deletes many objects at once, but it also carries a few read requests such as S3 Select (S3 Select is deprecated: since Umbrella 21.2.1 and on main, `rgw_disable_s3select` defaults to `true`). Sending all POST to the writers is safe because both groups see the same data; it only means those reads use the writers' capacity.
 - **Multipart uploads stay together.** The parts are PUT requests and the start and completion are POST, so the whole upload goes to the write group.
 - **Signatures are not affected.** A SigV4 signature covers the Host header and the path. HAProxy in HTTP mode does not change them in this configuration, and `rgw_dns_name` or the zonegroup host names must still match the name clients use ("DNS and virtual-host access" below).
 - **Health checks.** `HEAD /` is what the cephadm ingress template uses for RGW (`option httpchk HEAD / HTTP/1.0`); here it is written with `http-check send`, the form the 3.2 manual describes.

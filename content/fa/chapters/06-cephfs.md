@@ -221,7 +221,7 @@ sudo mount -t nfs -o nfsvers=4.1,proto=tcp 192.168.10.50:/shared /mnt/shared
 :::
 
 ::: {.warn}
-**در راه (شاخه‌ی Umbrella، نسخه‌ی 21.2.1): پیش‌فرض دسترسی export عوض می‌شود.** وقتی `ceph nfs export apply` یک مشخصات JSON بدون `access_type` در سطح بالا بگیرد، نوع دسترسی سطح export به‌جای `RO` برابر `none` می‌شود. تا امروز چنین exportی، مثلاً exportی که درایور NFS در OpenStack Manila می‌سازد، علاوه بر کلاینت‌های فهرست‌شده در بخش `clients`، برای هر کلاینتی که به سرور می‌رسید خواندنی بود؛ پس از این تغییر فقط کلاینت‌های فهرست‌شده دسترسی می‌گیرند. اگر ابزارتان به `RO` ضمنی تکیه داشت، `access_type` را صریح بنویسید. exportهای موجود با ارتقا تغییر نمی‌کنند و همان `RO` ذخیره‌شده را نگه می‌دارند. برای بستن یکی از آن‌ها، آن را dump کنید، `access_type` سطح بالا را حذف کنید (یا روی `none` بگذارید)، مطمئن شوید فهرست `clients` همه‌ی کسانی را که باید دسترسی داشته باشند نام می‌برد، و دوباره apply کنید:
+**از Umbrella 21.2.1 به بعد: پیش‌فرض دسترسی export عوض شده است.** وقتی `ceph nfs export apply` یک مشخصات JSON بدون `access_type` در سطح بالا بگیرد، نوع دسترسی سطح export به‌جای `RO` برابر `none` می‌شود. تا امروز چنین exportی، مثلاً exportی که درایور NFS در OpenStack Manila می‌سازد، علاوه بر کلاینت‌های فهرست‌شده در بخش `clients`، برای هر کلاینتی که به سرور می‌رسید خواندنی بود؛ پس از این تغییر فقط کلاینت‌های فهرست‌شده دسترسی می‌گیرند. اگر ابزارتان به `RO` ضمنی تکیه داشت، `access_type` را صریح بنویسید. exportهای موجود با ارتقا تغییر نمی‌کنند و همان `RO` ذخیره‌شده را نگه می‌دارند. برای بستن یکی از آن‌ها، آن را dump کنید، `access_type` سطح بالا را حذف کنید (یا روی `none` بگذارید)، مطمئن شوید فهرست `clients` همه‌ی کسانی را که باید دسترسی داشته باشند نام می‌برد، و دوباره apply کنید:
 
 ```bash
 ceph nfs export info nfs01 /shared > shared.json
@@ -229,7 +229,7 @@ ceph nfs export info nfs01 /shared > shared.json
 ceph nfs export apply nfs01 -i shared.json
 ```
 
-apply کردن همان dump بدون تغییر، export را برای همه خواندنی نگه می‌دارد. برای shareهای Manila، نخستین تغییر access rule پس از ارتقا export را بدون `access_type` دوباره apply می‌کند و آن را می‌بندد. (منبع: شاخه‌ی umbrella در ceph/ceph، کامیت c5ef0e4 و PendingReleaseNotes آن.)
+apply کردن همان dump بدون تغییر، export را برای همه خواندنی نگه می‌دارد. برای shareهای Manila، نخستین تغییر access rule پس از ارتقا export را بدون `access_type` دوباره apply می‌کند و آن را می‌بندد. (منبع: یادداشت‌های انتشار Umbrella 21.2.1 و کامیت c5ef0e4 در ceph/ceph.)
 :::
 
 ## SMB با ماژول smb (Tentacle) {#sec-06-4-2}

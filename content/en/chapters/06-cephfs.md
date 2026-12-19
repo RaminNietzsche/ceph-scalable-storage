@@ -221,7 +221,7 @@ The nfs module's official support is for NFSv4.1 and above. NFSv3 is available i
 :::
 
 ::: {.warn}
-**Upcoming (Umbrella branch, 21.2.1): the default export access changes.** When `ceph nfs export apply` receives a JSON specification without a top-level `access_type`, the export-level access type becomes `none` instead of `RO`. Until now such an export, for example one created by the OpenStack Manila NFS driver, was readable by every client that could reach the server, in addition to the clients listed in its `clients` section; after the change only the listed clients get access. If your tooling relied on the implicit `RO`, set `access_type` explicitly. Exports that already exist are not changed by the upgrade and keep their stored `RO`. To close one, dump it, remove the top-level `access_type` (or set it to `none`), make sure its `clients` list names everyone who should have access, and apply it again:
+**Since Umbrella 21.2.1: the default export access has changed.** When `ceph nfs export apply` receives a JSON specification without a top-level `access_type`, the export-level access type becomes `none` instead of `RO`. Until now such an export, for example one created by the OpenStack Manila NFS driver, was readable by every client that could reach the server, in addition to the clients listed in its `clients` section; after the change only the listed clients get access. If your tooling relied on the implicit `RO`, set `access_type` explicitly. Exports that already exist are not changed by the upgrade and keep their stored `RO`. To close one, dump it, remove the top-level `access_type` (or set it to `none`), make sure its `clients` list names everyone who should have access, and apply it again:
 
 ```bash
 ceph nfs export info nfs01 /shared > shared.json
@@ -229,7 +229,7 @@ ceph nfs export info nfs01 /shared > shared.json
 ceph nfs export apply nfs01 -i shared.json
 ```
 
-Applying the dump unchanged leaves the export readable by everyone. For Manila shares, the next access-rule change after the upgrade re-applies the export without `access_type` and closes it. (Source: ceph/ceph umbrella branch, commit c5ef0e4 and its PendingReleaseNotes.)
+Applying the dump unchanged leaves the export readable by everyone. For Manila shares, the next access-rule change after the upgrade re-applies the export without `access_type` and closes it. (Source: Umbrella 21.2.1 release notes and ceph/ceph commit c5ef0e4.)
 :::
 
 ## SMB with the smb module (Tentacle) {#sec-06-4-2}
